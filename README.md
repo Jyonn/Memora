@@ -28,3 +28,31 @@
 三端目录将各自维护独立的 git 仓库；根目录仓库继续用于沉淀产品、架构与协作基线文档。
 
 在正式开发前，应以 `docs/` 下文档作为产品、权限、接口和信息架构的统一基线。
+
+## Demo 启动
+
+当前已经具备一套可使用的本地 Demo：
+
+1. 启动后端
+   - 目录：`memora-backend`
+   - 命令：`npm install && npm run reset-data && npm start`
+   - 地址：`http://localhost:4000`
+
+2. 启动 Web Demo
+   - 目录：`memora-frontend`
+   - 命令：`npm install && npm start`
+   - 地址：`http://localhost:4173`
+
+3. 打开网页后可直接体验
+   - 浏览公开纪念空间
+   - 切换 Demo 用户
+   - 创建纪念空间
+   - 查看空间详情
+   - 留言与线上祭扫
+   - 生成分享链接
+   - 演示管理者与创建者转移相关流程
+
+4. 小程序 Demo 骨架
+   - 目录：`memora-minigram/miniprogram`
+   - 适合在微信开发者工具中导入查看
+   - 默认对接本地后端 `http://127.0.0.1:4000`
