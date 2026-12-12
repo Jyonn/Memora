@@ -40,6 +40,8 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .skip { position: absolute; z-index: 5; padding: .65rem 1rem; inset: .4rem auto auto .4rem; background: var(--forest); color: var(--ivory); transform: translateY(-160%); }
 .skip:focus { transform: none; color: var(--ivory); }
 .site-header { border-bottom: 1px solid var(--line); }
+.pilot-note { background: var(--fern); border-bottom: 1px solid var(--line); color: var(--forest-deep); font-size: .83rem; }
+.pilot-note p { padding-block: .42rem; }
 .top { min-height: 5rem; display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
 .brand { display: inline-flex; align-items: center; gap: .75rem; text-decoration: none; align-self: flex-start; color: var(--ink); }
 .top .brand { align-self: center; }

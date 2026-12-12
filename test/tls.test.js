@@ -22,7 +22,7 @@ const close = async server => {
   await ended;
 };
 
-test("deployment path protects real HTTPS sessions and private links behind a trusted reverse proxy", {timeout:20000}, async(t)=>{
+for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects private links in "+stage+" mode", {timeout:20000}, async(t)=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-tls-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const key = join(dir,"key.pem"), crt = join(dir,"cert.pem");
@@ -47,7 +47,9 @@ test("deployment path protects real HTTPS sessions and private links behind a tr
   t.after(()=>close(proxy));
   const origin = "https://127.0.0.1:"+port;
   let otp = "";
-  const app = createApp({origin,secret:"local-https-fixture-secret",trustProxy:true,sendCode:(_email,code)=>{otp=code;}});
+  const email = "family@example.org";
+  const app = createApp({origin,secret:"local-https-fixture-secret",trustProxy:true,stage,
+    pilotOrganizers:new Set([email]),sendCode:(_email,code)=>{otp=code;}});
   appPort = await run(app.server);
   t.after(async()=>{await close(app.server);app.close();});
   function agent() {
@@ -73,7 +75,10 @@ test("deployment path protects real HTTPS sessions and private links behind a tr
   }
   const owner=agent(), guest=agent(), stranger=agent();
   assert.equal((await owner("/healthz")).body.trim(),"ok");
-  const email = "family@example.org";
+  if (stage==="pilot") {
+    assert.equal((await stranger("/login/send",{email:"outside@example.org"})).status,403);
+    assert.equal(otp,"");
+  }
   assert.equal((await owner("/login/send",{email})).status,200);
   assert.match(otp,/^\d{6}$/);
   const signed = await owner("/login/verify",{email,code:otp});
@@ -99,8 +104,11 @@ test("deployment path protects real HTTPS sessions and private links behind a tr
   assert.equal((await stranger(path)).status,404);
   assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
   assert.equal((await guest(path)).status,404);
-  const {stdout} = await exec(process.execPath,["ops/preflight.js",origin],{
+  const {stdout} = await exec(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[])],{
     env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},
   });
   assert.match(stdout,/Read-only HTTPS checks passed/);
+  await assert.rejects(exec(process.execPath,["ops/preflight.js",origin,...(stage==="public"?["--pilot"]:[])],{
+    env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},
+  }));
 });

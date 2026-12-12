@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-const raw = process.argv[2];
-if (!raw || process.argv.length!==3) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host");
+const [raw,mode,...other] = process.argv.slice(2);
+if (!raw || (mode && mode!=="--pilot") || other.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot]");
 const target = new URL(raw);
 if (target.protocol!=="https:" || target.origin!==raw) throw new Error("Use the exact canonical HTTPS origin, with no path.");
 
@@ -21,6 +21,20 @@ assert.match(home.headers.get("content-security-policy")||"",/frame-ancestors 'n
 const html = await home.text();
 assert.match(html,/<html lang="zh-CN"/);
 assert.match(html,/<title>[^<]*念归<\/title>/u);
+const robots = await get("/robots.txt");
+assert.equal(robots.status,200);
+const instructions = await robots.text();
+if (mode==="--pilot") {
+  assert.match(home.headers.get("x-robots-tag")||"",/^noindex/);
+  assert.match(html,/封闭试用 · 空间仅向受邀亲友开放/);
+  assert.match(instructions,/^Disallow: \/$/m);
+  const sitemap = await get("/sitemap.xml");
+  assert.equal(sitemap.status,404);
+  await sitemap.text();
+} else {
+  assert.match(home.headers.get("x-robots-tag")||"",/^index/);
+  assert.match(instructions,/^Sitemap:/m);
+}
 const bundle = html.match(/href="(\/styles\.css\?v=[a-f0-9]{16})"/);
 assert.ok(bundle,"Missing a versioned stylesheet");
 const css = await get(bundle[1]);

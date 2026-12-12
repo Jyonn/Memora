@@ -7,6 +7,7 @@ import { strToU8, zipSync } from "fflate";
 import { openStore } from "./store.js";
 import { authorizationUrl, friendenIdentity } from "./frienden.js";
 import { photoLimits, preparePhotos } from "./photos.js";
+import { releaseConfig } from "./release.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
 import * as view from "./views.js";
 
@@ -65,9 +66,24 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false}) {
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false, stage, pilotOrganizers}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
+  const pilot = stage==="pilot";
+  if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
   const db = openStore(dbPath);
+  try {
+    db.transaction(()=>{
+      const persistedStage = db.get("SELECT stage FROM installation WHERE slot=1").stage;
+      if (persistedStage && persistedStage!==stage) throw new Error("This database is bound to another release stage. Use a separate database.");
+      if (stage && !persistedStage) {
+        if (db.get("SELECT 1 FROM spaces LIMIT 1") || db.get("SELECT 1 FROM accounts LIMIT 1")) {
+          throw new Error("Initialize release stage using an empty database, not existing local content.");
+        }
+        db.run("UPDATE installation SET stage=? WHERE slot=1",stage);
+      }
+    });
+  } catch (err) { db.close(); throw err; }
+  const enrolled = address => !pilot || pilotOrganizers.has(address);
   if (!secret) secret = db.get("SELECT id FROM installation WHERE slot=1").id;
   const inviteKey = secret;
   const inviteToken = (id,space) => createHmac("sha256",inviteKey).update("memora:invite:v1:"+space+":"+id).digest().subarray(0,24).toString("base64url");
@@ -114,10 +130,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
     function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false} = {}) {
-      const allowed = index && !development;
+      const allowed = index && !development && !pilot;
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles}));
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
@@ -137,7 +153,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     function notFound() { return html("找不到页面",view.problem("这个页面暂时无法打开","链接可能已失效。如果这是亲友的私密纪念空间，请向对方索取新的邀请。"),404); }
     function spaceById(id) { return db.get("SELECT * FROM spaces WHERE id=?",id); }
     function accessible(s) {
-      return s && (s.owner===email || s.visibility==="public" || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)));
+      return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
+        (s.owner===email || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)))));
     }
     function listPhotos(id) { return db.all("SELECT id,caption,cover FROM photos WHERE space=? ORDER BY created,id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
@@ -151,7 +168,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const added = url.searchParams.get("added");
       const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
       return html("管理「"+s.name+"」",view.manage(s,{
-        section,totals,
+        section,totals,pilot,
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         photos:section==="photos"?listPhotos(s.id):[],
@@ -170,7 +187,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const requested = url.searchParams.get("memories") || "";
       const memoryPage = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
       const mine = browser ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC",s.id,receiptFor(s.id,browser)) : [];
-      return html(s.name,view.memorial(s,{
+      return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
         owner:s.owner===email,photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
         memoryPage,pages,
@@ -198,6 +215,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
+      if (email && !enrolled(email)) email = "";
 
       if (method !== "POST" && Object.hasOwn(assets,path)) {
         const [file,type] = assets[path];
@@ -213,9 +231,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method !== "POST" && path === "/robots.txt") {
         res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});
-        return res.end(development ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /i/\nDisallow: /handover/\nDisallow: /spaces\nDisallow: /login\nSitemap: "+origin+"/sitemap.xml\n");
+        return res.end(development || pilot ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /i/\nDisallow: /handover/\nDisallow: /spaces\nDisallow: /login\nSitemap: "+origin+"/sitemap.xml\n");
       }
-      if (method !== "POST" && path === "/sitemap.xml" && !development) {
+      if (method !== "POST" && path === "/sitemap.xml" && !development && !pilot) {
         const max = 10000;
         const sets = db.get("SELECT count(*) n FROM spaces WHERE visibility='public'").n;
         const pages = Math.ceil(sets/max);
@@ -280,7 +298,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         try { identity = await friendenIdentity(frienden,callbackUrl,authorizationCode,pending.verifier); }
         catch { return invalid("暂时无法连接友间","请稍后再试，或使用邮箱验证码登录。",502); }
         if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱，或使用念归的邮箱验证码。");
-        if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
+        if (!enrolled(identity.email)) return invalid("这个邮箱尚未加入试用","如受邀试用管理功能，请联系试用组织者。受邀访客可直接使用纪念空间邀请链接。",403);
+      if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
           return invalid("念归登录已过期","请重新登录念归，再发起绑定。");
         }
         if (pending.account && pending.account!==identity.email) return invalid("两个账号的邮箱不同","请使用和当前念归账号相同的已验证邮箱。念归不会合并两个账号。",409);
@@ -305,6 +324,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const displayEmail = bounded(form,"email",254);
         renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,frienden:Boolean(frienden),error:err.message}),err.status);
         const address = emailField(form);
+        if (!enrolled(address)) throw new InputError("这个邮箱尚未加入试用。如受邀试用管理功能，请联系试用组织者。",403);
         if (!verify) {
           limit("send-ip",client,30,60*60*1000,now);
           limit("send-email",address,5,60*60*1000,now);
@@ -346,7 +366,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const [,transferId,action] = handover;
         const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
         let pending = findRequest(now);
-        if (!pending) return notFound();
+        if (!pending || !enrolled(pending.sender)) return notFound();
         if (method!=="POST" && !action) return html("核对交接",view.handoverProof(pending));
         if (method!=="POST" || !action) return notFound();
         if (action==="decline") {
@@ -362,7 +382,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (action==="verify") return html("确认交接",view.handover(pending,proof));
         db.transaction(()=>{
-          if (!findRequest(Date.now())) throw new InputError("这份交接请求已经失效。",409);
+          if (!findRequest(Date.now()) || !enrolled(email) || !enrolled(pending.sender)) throw new InputError("这份交接请求已经失效。",409);
           if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) {
             throw new InputError("你的账号已管理 30 个空间，暂时无法接手。",409);
           }
@@ -378,7 +398,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
-          const incoming = db.all("SELECT h.id,h.expires FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now);
+          const incoming = db.all("SELECT h.id,h.expires,h.sender FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now).filter(item=>enrolled(item.sender));
           const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
           return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null));
         }
@@ -479,6 +499,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const data = await ownerForm();
           const value = data.get("visibility");
           if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
+          if (pilot && value==="public") throw new InputError("封闭试用期间，空间仅能通过邀请访问。",403);
           const outcome = db.transaction(()=>{
             s = spaceById(id);
             if (!s || s.owner!==email) return "gone";
@@ -609,6 +630,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (action==="handover") {
           const recipient = emailField(await ownerForm());
           if (recipient===email) throw new InputError("请填写另一位亲友的邮箱。");
+          if (!enrolled(recipient)) throw new InputError("试用期间，只能交接给已获准管理空间的邮箱。");
           if (db.get("SELECT 1 FROM handovers WHERE space=? AND expires>?",id,now)) {
             throw new InputError("这个空间已发出一份交接请求。请先等待确认，或取消原请求。",409);
           }
@@ -631,8 +653,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const invitation = path.match(/^\/i\/([A-Za-z\d_-]{32})$/);
       if (invitation) {
         const raw = invitation[1];
-        const invite = db.get("SELECT id,space FROM invites WHERE digest=? AND expires>?",digest(raw),now);
-        if (!invite) return notFound();
+        const invite = db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
+        if (!invite || !enrolled(invite.owner)) return notFound();
         if (method !== "POST") return html("收到邀请",view.invited(raw),200,{invited:true});
         limit("grant",client,90,3600000,now);
         db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
@@ -747,6 +769,7 @@ function start(env) {
   const origin = env.APP_ORIGIN || "http://localhost:"+port;
   const canonical = new URL(origin);
   if (canonical.origin!==origin) throw new Error("APP_ORIGIN must be an origin without a trailing slash.");
+  const release = releaseConfig(env,canonical);
   if (production && (canonical.protocol!=="https:" || (env.APP_SECRET||"").length<32 || !env.MAIL_API_KEY || !env.MAIL_FROM || !env.SUPPORT_EMAIL)) {
     throw new Error("Production requires HTTPS APP_ORIGIN, APP_SECRET, MAIL_API_KEY, MAIL_FROM and SUPPORT_EMAIL.");
   }
@@ -769,7 +792,7 @@ function start(env) {
     });
     if (!result.ok) throw new Error("Mail delivery refused");
   }
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support:env.SUPPORT_EMAIL,frienden,
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support:env.SUPPORT_EMAIL,frienden,...release,
     trustProxy:production && env.TRUST_PROXY==="1",
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId)=>mail(env.SUPPORT_EMAIL,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,

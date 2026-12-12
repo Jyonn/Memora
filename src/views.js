@@ -23,11 +23,11 @@ const notice = (message, type = "info") => message ? '<p tabindex="-1" class="no
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+(pilot?'<div class="pilot-note"><p class="shell">封闭试用 · 空间仅向受邀亲友开放</p></div>':"")+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
@@ -180,9 +180,9 @@ function workspaceDetails(s, {draft,conflict,draftRevision}, base, href) {
       'class="stack" data-guard-draft'+(draft?' data-unsaved':""));
 }
 
-function workspaceSharing(s, {invites,fresh,restricted,inviteLabel}, base) {
+function workspaceSharing(s, {invites,fresh,restricted,inviteLabel,pilot}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
-  const scope = form(base+'/visibility',
+  const scope = pilot ? '<p class="quiet">封闭试用期间，空间保持私密，只能通过邀请访问，不会被搜索引擎收录。</p>' : form(base+'/visibility',
     '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
   const share = fresh ? '<div class="invite-result"><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
   return '<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。公开空间仍可通过公开地址访问。</p>'+

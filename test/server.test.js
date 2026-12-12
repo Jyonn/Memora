@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { createApp } from "../src/server.js";
 import { openStore } from "../src/store.js";
 import { digest, token } from "../src/security.js";
+import { releaseConfig } from "../src/release.js";
 import sharp from "sharp";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -478,4 +479,52 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   responseCode(await old("/i/"+legacyToken,{}),404);
   responseCode(await old(fresh,{}),303);
   responseCode(await old(path),200);
+});
+
+test("production startup requires a named release stage and pilot organizer list", ()=>{
+  const origin = new URL("https://memora.example.org");
+  assert.throws(()=>releaseConfig({NODE_ENV:"production"},origin),/RELEASE_STAGE/);
+  assert.throws(()=>releaseConfig({NODE_ENV:"production",RELEASE_STAGE:"public"},origin),/DATABASE_PATH/);
+  const common = {NODE_ENV:"production",DATABASE_PATH:"/pilot.sqlite",RELEASE_STAGE:"pilot"};
+  assert.throws(()=>releaseConfig(common,origin),/approved organizer/);
+  assert.throws(()=>releaseConfig({...common,PILOT_ORGANIZERS:"broken@"},origin),/invalid email/);
+  assert.deepEqual(releaseConfig({...common,PILOT_ORGANIZERS:" Owner@example.org, other@example.org "},origin).pilotOrganizers,new Set(["owner@example.org","other@example.org"]));
+  assert.throws(()=>releaseConfig({...common,RELEASE_STAGE:"public",PILOT_ORGANIZERS:"owner@example.org"},origin),/Remove PILOT_ORGANIZERS/);
+});
+
+test("closed trial organizer admission is separate from private guest access and cannot become public", async(t)=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-pilot-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path = join(dir,"trial.sqlite");
+  const email = addresses[0];
+  const enrolled = new Set([email]);
+  const {client,outbox} = await setup(t,{dbPath:path,stage:"pilot",pilotOrganizers:enrolled});
+  const owner=client(), unrelated=client(), guest=client();
+  responseCode(await unrelated("/login/send",{email:addresses[1]}),403);
+  assert.equal(outbox.has(addresses[1]),false);
+  responseCode(await owner("/login/send",{email}),200);
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const created = await owner("/spaces",{name:"仅用于试用的空间"});
+  const edit = location(created).split("?")[0];
+  const base = edit.replace(/\/edit$/,"");
+  const memorial = base.replace("/spaces/","/m/");
+  responseCode(await owner(base+"/visibility",{visibility:"public"}),403);
+  assert.doesNotMatch(await (await owner(edit+"?section=sharing")).text(),/value="public"/);
+  responseCode(await owner(base+"/handover",{email:addresses[1]}),400);
+  const invite = await owner(base+"/invites",{days:"7"});
+  const invitePath = (await invite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await unrelated(memorial),404);
+  responseCode(await guest(invitePath,{}),303);
+  const visitorPage = await guest(memorial);
+  responseCode(visitorPage,200);
+  assert.match(visitorPage.headers.get("x-robots-tag"),/^noindex/);
+  assert.match(await visitorPage.text(),/仅用于试用的空间/);
+  responseCode(await unrelated("/sitemap.xml"),404);
+  assert.match(await (await unrelated("/robots.txt")).text(),/^Disallow: \/$/m);
+  assert.throws(()=>createApp({dbPath:path,stage:"public",origin,secret:"test-secret"}),/another release stage/);
+  assert.throws(()=>createApp({dbPath:path,origin,secret:"test-secret"}),/another release stage/);
+  enrolled.delete(email);
+  responseCode(await owner(edit),404);
+  responseCode(await guest(invitePath,{}),404);
+  responseCode(await guest(memorial),404);
 });

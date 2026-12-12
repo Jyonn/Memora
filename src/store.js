@@ -92,7 +92,10 @@ export function openStore(path) {
   }
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
   db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");
-  db.prepare("INSERT OR IGNORE INTO installation VALUES(1,?)").run(randomUUID());
+  db.prepare("INSERT OR IGNORE INTO installation(slot,id) VALUES(1,?)").run(randomUUID());
+  if (!db.prepare("PRAGMA table_info(installation)").all().some((col)=>col.name==="stage")) {
+    db.exec("ALTER TABLE installation ADD COLUMN stage TEXT CHECK(stage IN ('pilot','public'));");
+  }
   return {
     get: (sql, ...params) => db.prepare(sql).get(...params),
     all: (sql, ...params) => db.prepare(sql).all(...params),
