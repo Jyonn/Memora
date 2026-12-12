@@ -149,9 +149,10 @@ export function accountSecurity(email,others,message,error) {
     notice(message)+notice(error,"error")+'<p class="quiet">当前账号：'+h(email)+'</p><div class="prose"><h2>其他浏览器的登录</h2><p>'+ (others?"还有 "+others+" 个其他登录会话。":"目前没有其他登录会话。")+'同一个设备上的多个浏览器也可能分别登录。</p>'+ (others?'<details class="danger"'+(error?' open':'')+'><summary>让其他浏览器退出</summary><p>其他浏览器要重新验证后才能管理空间。当前浏览器会保留登录，访客邀请和已保存的内容不受影响。</p>'+form("/account/security/end-others",hidden("confirm","yes")+button("确认退出其他浏览器","danger-button"),"class=\"stack\"")+'</details>':"")+'</div><div class="page-actions">'+link("/spaces","回到我的空间","outline","back")+'</div>',"narrow");
 }
 
-export function sharedDevice({finished=false,error}={}) {
+export function sharedDevice({finished=false,error,webOrigin}={}) {
   return finished ? page("共享设备","已清除这个浏览器的访问权限","念归已退出登录，并清除了这个浏览器持有的邀请访问权限。",
     '<p class="quiet" data-cleared-browser>请关闭留有念归页面、回忆草稿或邀请消息的标签页。这不会撤回已提交的回忆，不能删除截图、下载或聊天里的原邀请。</p>'+
+    (webOrigin?'<div hidden data-installed-clear-relay="'+h(webOrigin)+'/device-cleared/"></div>':"")+
     '<div class="page-actions">'+link("/","回到念归","outline","back")+'</div>',"narrow") :
     page("共享设备","离开共享设备？","如果接下来还有别人使用这个浏览器，可以结束这里的登录和受邀访问。",
       notice(error,"error")+'<div class="prose"><p>请先处理其他标签页中未保存的内容。清除后，仍打开的纪念页或管理页可能会自动关闭。</p><p>这不会让其他设备退出，也不会撤销之前发出的邀请。用原邀请仍可重新进入。</p><p>已提交的回忆会保留。清除后，这个浏览器不能再通过「我的回忆」撤回它们，如有需要，请联系空间负责人。</p></div>'+

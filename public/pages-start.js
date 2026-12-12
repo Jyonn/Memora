@@ -127,6 +127,11 @@ if (root) {
       location.assign(api+reply.location);
     });
   });
+  document.addEventListener("memora-browser-cleared",()=>{
+    for (const panel of Object.values(panels)) {if (panel instanceof HTMLFormElement) panel.reset(); panel.hidden=true;}
+    frienden.hidden=true;
+    location.replace("/");
+  });
   perform("正在确认登录状态。",async()=>{
     show("email");
     const reply=await request("session");

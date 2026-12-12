@@ -1383,6 +1383,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const requestsToPages=[];
   const consentPath="/fixture/frienden";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
+    "/device-cleared/":"device-cleared/index.html","/pages-device.js":"pages-device.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
   const website=httpServer(async(req,res)=>{
@@ -1436,7 +1437,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"保存私密空间"}).click();
   await page.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   assert.equal(new URL(page.url()).origin,origin);
-  const outsider=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const visitorContext=await browser.newContext({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const outsider=await visitorContext.newPage();
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
   const id=new URL(memorial).pathname.split("/").at(-1), reading=webOrigin+"/remember/#"+id;
   const sample=await readFile(new URL("../public/assets/windowsill-small.webp",import.meta.url));
@@ -1573,6 +1575,34 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByRole("link",{name:"打开完整纪念页"}).click();
   await outsider.getByRole("heading",{name:"今天的灯已经亮了"}).waitFor();
   assert.equal(outsider.url(),memorial);
+  await outsider.goto(reading);
+  await litTitle.waitFor();
+  const anotherReader=await outsider.context().newPage(), clearTab=await outsider.context().newPage();
+  await anotherReader.goto(reading);
+  await anotherReader.getByLabel("你记得的事").fill("共享设备上的未提交草稿。");
+  await clearTab.goto(webOrigin+"/device-cleared/");
+  assert.equal(anotherReader.url(),reading);
+  assert.equal(await anotherReader.getByLabel("你记得的事").inputValue(),"共享设备上的未提交草稿。");
+  await clearTab.goto(origin+"/shared-device");
+  await clearTab.getByRole("button",{name:"清除本浏览器访问权限"}).click();
+  await clearTab.getByRole("heading",{name:"已清除这个浏览器的访问权限"}).waitFor();
+  if (process.env.BROWSER_ENGINE!=="webkit") {
+    await outsider.waitForURL(webOrigin+"/",{timeout:5000});
+    await anotherReader.waitForURL(webOrigin+"/",{timeout:5000});
+  } else {
+    for (const reader of [outsider,anotherReader]) {
+      await reader.bringToFront();
+      if (reader.url()===reading) {
+        await reader.evaluate(()=>window.dispatchEvent(new Event("focus")));
+        await reader.getByRole("alert").filter({hasText:"访问权限已结束"}).waitFor({timeout:5000});
+      }
+    }
+  }
+  assert.equal(await anotherReader.getByText("共享设备上的未提交草稿。",{exact:true}).count(),0);
+  assert.equal(await anotherReader.locator(".pages-reading img, .pages-reading textarea").count(),0);
+  assert.ok(requestsToPages.some(path=>path.startsWith("/pages-device.js?")));
+  await clearTab.close();
+  await anotherReader.close();
   await outsider.context().clearCookies();
   await outsider.goto(invitation);
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();

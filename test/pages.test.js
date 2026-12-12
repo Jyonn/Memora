@@ -65,4 +65,9 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.ok(reading.includes("img-src 'self' blob:; connect-src "+appHost));
   assert.ok(!invitation.includes("blob:"));
   assert.match(await readFile(join(output,"robots.txt"),"utf8"),/Disallow: \/remember\//);
+  const relay=await readFile(join(output,"device-cleared/index.html"),"utf8");
+  assert.ok(relay.includes('data-clear-api="'+appHost+'"'));
+  assert.match(relay,/name="robots" content="noindex, nofollow"/);
+  assert.match(relay,/src="\/pages-device\.js\?v=[a-f\d]{16}"/);
+  assert.doesNotMatch(relay,/data-reading-content|\/remember\/#|<form\b/);
 });

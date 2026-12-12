@@ -111,6 +111,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await guest(read),404);
   const invisible=await query();
   responseCode(invisible,404);
+  responseCode(await query("/access"),404);
   assert.doesNotMatch(await invisible.text(),/不透露|允许展示/);
   responseCode(await query("/photos/"+photo),404);
   responseCode(await query("/photos/"+photo+"?size=full"),404);
@@ -128,6 +129,10 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(allowed,200);
   assert.equal(allowed.headers.get("cache-control"),"no-store");
   assert.equal(allowed.headers.get("access-control-allow-origin"),webOrigin);
+  const checked=await query("/access",cookie);
+  responseCode(checked,204);
+  assert.equal(await checked.text(),"");
+  assert.equal(checked.headers.get("cache-control"),"no-store");
   const reading=await allowed.json();
   assert.equal(reading.name,"不透露的合成姓名");
   assert.equal(reading.story,"不透露的合成生平");
@@ -188,6 +193,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await query("/photos/"+photo,cookie),404);
   responseCode(await query("/photos/"+photo+"?size=full",cookie),404);
   responseCode(await query("/album?photo="+photo,cookie),404);
+  responseCode(await query("/access",cookie),404);
   responseCode(await light(cookie),404);
   responseCode(await submit({...form,submission:next.submission},cookie),404);
 });
@@ -380,6 +386,23 @@ test("leaving a shared browser clears its server grants without revoking the sha
   assert.match(await (await owner(base+"/edit?section=moderation")).text(),/留下的合成回忆/);
   responseCode(await owner("/shared-device",{confirm:"yes"}),200);
   responseCode(await owner(base+"/edit"),404);
+});
+
+test("only the shared-device completion can frame the configured website for a clear notice",async t=>{
+  const webOrigin="https://www.example.org";
+  const {client}=await setup(t,{webOrigin});
+  const guest=client();
+  for (const reply of [await guest("/shared-device"),await guest("/shared-device",{}),await guest("/shared-device",{confirm:"yes"},{source:webOrigin})]) {
+    assert.doesNotMatch(reply.headers.get("content-security-policy"),/frame-src/);
+    assert.doesNotMatch(await reply.text(),/data-installed-clear-relay/);
+  }
+  const cleared=await guest("/shared-device",{confirm:"yes"});
+  assert.equal(cleared.status,200);
+  assert.equal(cleared.headers.get("cache-control"),"no-store");
+  assert.match(cleared.headers.get("content-security-policy"),/frame-ancestors 'none';.*frame-src https:\/\/www\.example\.org$/);
+  const markup=await cleared.text();
+  assert.ok(markup.includes('data-installed-clear-relay="'+webOrigin+'/device-cleared/"'));
+  assert.doesNotMatch(markup,/\/remember\/#|\/i\/[A-Za-z\d_-]{32}/);
 });
 
 test("visitor writes recheck invitation and session rights after waiting for the form body",{timeout:15000},async t=>{

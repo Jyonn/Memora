@@ -57,10 +57,16 @@ export async function buildPages(output,{api=appHost,enableStart=false}={}) {
         createHash("sha256").update(script).digest("hex").slice(0,16)+'" defer></script></head>');
       await put(route+"/index.html",routes(html,api,enableStart));
     }
+    const relay=await source("pages-device.js"), version=createHash("sha256").update(relay).digest("hex").slice(0,16);
+    await put("pages-device.js",relay);
+    await put("device-cleared/index.html",'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
+      '<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; base-uri \'none\'; form-action \'none\'">'+
+      '<title>念归 · 共享设备</title><script defer src="/pages-device.js?v='+version+'"></script></head><body data-clear-api="'+api+'"></body></html>');
   }
   await document("404.html","找不到页面",problem("这个页面暂时无法打开","如果你收到的是亲友邀请，请回到原消息，打开收到的完整链接。"));
   await put(".nojekyll","");
-  await put("robots.txt","User-agent: *\nDisallow: /example/\nDisallow: /start/\nDisallow: /spaces/\nDisallow: /invite/\nDisallow: /remember/\n");
+  await put("robots.txt","User-agent: *\nDisallow: /example/\nDisallow: /start/\nDisallow: /spaces/\nDisallow: /invite/\nDisallow: /remember/\nDisallow: /device-cleared/\n");
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {

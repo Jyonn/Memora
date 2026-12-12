@@ -80,11 +80,17 @@ if (visit) {
   });
   window.addEventListener("hashchange",preview);
   window.addEventListener("pageshow",event=>{if(event.persisted) preview();});
-  window.addEventListener("pagehide",()=>{
+  function hideInvite() {
     revision++;
     address.value="";
     fallback.querySelector("a").removeAttribute("href");
     enter.hidden=copy.hidden=fallback.hidden=true;
+  }
+  window.addEventListener("pagehide",hideInvite);
+  document.addEventListener("memora-browser-cleared",()=>{
+    hideInvite();
+    history.replaceState(null,"",location.pathname);
+    location.replace("/");
   });
   preview();
 }

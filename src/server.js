@@ -168,8 +168,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
-    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album))?$/);
-    const route = reading?[reading[3]&&reading[3]!=="album"?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album|access))?$/);
+    const route = reading?[["light","memory"].includes(reading[3])?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
@@ -192,12 +192,13 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     res.setHeader("X-Robots-Tag","noindex, nofollow");
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
-    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false, resume, publicShare} = {}) {
+    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false, deviceCleared = false, resume, publicShare} = {}) {
       const allowed = index && !development && !pilot && status===200 && method!=="POST";
       const managed = method==="POST" && path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
       const recheck = method==="GET" && status===200 && (email || /^\/m\//.test(path) || path==="/login/code") ? "reload" :
         resume || (managed && email && status<400 ? "/spaces/"+managed[1]+"/edit?section="+sectionFor(managed[2]) : "");
       if (localPhoto) res.setHeader("Content-Security-Policy",contentPolicy.replace("img-src 'self';","img-src 'self' blob:;"));
+      if (deviceCleared && webOrigin) res.setHeader("Content-Security-Policy",contentPolicy+"; frame-src "+webOrigin);
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
       res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,sharedDevice:path!=="/shared-device"&&Boolean(email||visitor||lightBrowser),
@@ -460,6 +461,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const noAccess=()=>apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
         if (!accessible(s)) return noAccess();
         const privateReading=pilot||s.visibility==="private";
+        if (action==="access") {
+          if (!privateReading) return noAccess();
+          res.writeHead(204);
+          return res.end();
+        }
         if (action==="light") {
           if (!privateReading||!lightMemorial(id,await getForm(),{privateOnly:true})) return noAccess();
           return apiReply(200,{lit:true});
@@ -750,7 +756,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         });
         for (const name of [sessionName,visitorName,lightName,loginFlowName,oauthName]) issue(name,"",0);
         email = "";
-        return html("已清除浏览器访问权限",view.sharedDevice({finished:true}));
+        return html("已清除浏览器访问权限",view.sharedDevice({finished:true,webOrigin}),200,{deviceCleared:true});
       }
       if (path === "/account/security" || path === "/account/security/end-others") {
         if (!email) return go("/login");

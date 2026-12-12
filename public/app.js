@@ -21,12 +21,26 @@ function clearBrowserDrafts() {
 if (document.querySelector("[data-cleared-browser]")) {
   clearBrowserDrafts();
   sharedBrowser?.postMessage("cleared");
+  const relay=document.querySelector("[data-installed-clear-relay]");
+  if (relay) {
+    const frame=document.createElement("iframe"), target=new URL(relay.dataset.installedClearRelay);
+    frame.title="清除官网标签页通知";
+    frame.referrerPolicy="no-referrer";
+    frame.src=target.href;
+    const notify=event=>{
+      if (event.source!==frame.contentWindow||event.origin!==target.origin||event.data!=="memora:clear-relay-ready") return;
+      frame.contentWindow.postMessage("memora:device-cleared",target.origin);
+      window.removeEventListener("message",notify);
+    };
+    window.addEventListener("message",notify);
+    relay.append(frame);
+  }
 }
 sharedBrowser?.addEventListener("message",event=>{
   if (event.data!=="cleared") return;
   clearBrowserDrafts();
+  document.dispatchEvent(new Event("memora-browser-cleared"));
   if (historyPage) {
-    document.dispatchEvent(new Event("memora-browser-cleared"));
     historyPage.hidden = true;
     document.title = "念归";
     location.replace("/");

@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=[], composer, albumView;
+  let pending, revision=0, imageUrls=[], composer, albumView, loaded, checking;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -20,6 +20,7 @@ if (reading) {
   function clear() {
     revision++;
     pending?.abort();
+    loaded=checking=undefined;
     albumView?.dispose();
     albumView=undefined;
     composer?.dispose();
@@ -460,12 +461,26 @@ if (reading) {
       if (data.visibility==="public") {location.replace(api+"/m/"+id);return;}
       if (typeof data.name!=="string"||!Array.isArray(data.photos)||!Array.isArray(data.memories)) throw new Error("Invalid memorial");
       render(data,id,controller,current);
+      loaded=id;
     } catch {
       if (current!==revision) return;
       clear();
       fail("暂时无法打开纪念空间。请稍后重试。");
       if (focusError) error.focus();
     }
+  }
+  async function recheckVisible() {
+    if (document.hidden||!loaded||checking) return;
+    const current=revision, controller=pending;
+    const task=checking=request(loaded+"/access",controller);
+    try {
+      const response=await task;
+      if (current===revision&&response.status===404) {
+        clear();
+        fail("访问权限已结束。请重新打开亲友发来的邀请。");
+      }
+    } catch { /* Later requests still enforce access at the API. */ }
+    finally {if (checking===task) checking=undefined;}
   }
   retry.addEventListener("click",load);
   const skip=document.querySelector('a.skip[href="#main"]'), main=document.querySelector("#main");
@@ -476,5 +491,11 @@ if (reading) {
   window.addEventListener("hashchange",load);
   window.addEventListener("pagehide",clear);
   window.addEventListener("pageshow",event=>{if(event.persisted) load();});
+  window.addEventListener("focus",recheckVisible);
+  document.addEventListener("visibilitychange",recheckVisible);
+  document.addEventListener("memora-browser-cleared",()=>{
+    clear();
+    location.replace("/");
+  });
   load();
 }

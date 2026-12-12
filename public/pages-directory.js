@@ -6,7 +6,7 @@ if (directory) {
   const retry=directory.querySelector("[data-directory-retry]"), logout=directory.querySelector("[data-directory-logout]");
   const status=directory.querySelector("[data-directory-status]"), error=directory.querySelector("[data-directory-error]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let groups=[], pending=null, epoch=0;
+  let groups=[], pending=null, epoch=0, checking;
   function node(tag,text,className) {
     const element=document.createElement(tag);
     if (text!==undefined) element.textContent=text;
@@ -129,5 +129,26 @@ if (directory) {
   });
   window.addEventListener("pagehide",()=>{epoch++; pending?.abort(); clear();});
   window.addEventListener("pageshow",event=>{if (event.persisted) load();});
+  async function recheckVisible() {
+    if (document.hidden||content.hidden||checking) return;
+    const current=epoch;
+    checking=true;
+    try {
+      const response=await fetch(api+"/api/v1/session",{credentials:"include",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000)});
+      if (response.ok&&(await response.json()).authenticated===false&&current===epoch) {
+        clear();
+        location.replace("/start/");
+      }
+    } catch { /* Account and space actions still check the server session. */ }
+    finally {checking=false;}
+  }
+  window.addEventListener("focus",recheckVisible);
+  document.addEventListener("visibilitychange",recheckVisible);
+  document.addEventListener("memora-browser-cleared",()=>{
+    epoch++;
+    pending?.abort();
+    clear();
+    location.replace("/");
+  });
   load();
 }
