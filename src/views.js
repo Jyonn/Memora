@@ -300,6 +300,16 @@ export function confirmVisitorClosure(s,count,expires,proof,error) {
       button("确认停止访客访问","danger-button")+link(base+'/edit?section=sharing',"先不停止","outline")+'</div>','class="stack"'),"narrow");
 }
 
+export function confirmSpaceDeletion(s,counts,policy,expires,proof,error) {
+  const base = "/spaces/"+s.id;
+  return page("导出与删除","删除「"+h(s.name)+"」？","删除后，纪念页、照片链接和所有邀请立即失效。没有恢复期。",
+    notice(error,"error")+'<div class="prose"><p>这会删除空间正文、<strong>'+counts.photos+' 张照片</strong>、<strong>'+counts.published+' 段已展示回忆</strong>和 <strong>'+counts.pending+' 段待审核回忆</strong>。</p>'+
+    '<p class="quiet">念归会在后台清理资料。'+archiveRetention(policy)+'念归不会从中恢复已删除的空间。你或亲友事先保存的副本不会随之删除。</p></div>'+
+    '<div class="page-actions">'+link(base+'/export',"先下载空间备份","outline","arrow")+'</div>'+
+    form(base+'/delete',hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+input("输入纪念空间名称以确认","confirm","",'required maxlength="40" autocomplete="off"')+
+      '<div class="page-actions">'+link(base+'/edit?section=data',"先不删除","outline","back")+button("删除空间（不可撤回）","danger-button")+'</div>','class="stack"'),"narrow");
+}
+
 function workspaceModeration({pending,approved}, base, visibility) {
   function list(items, isPending) {
     if (!items.length) return '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
@@ -357,8 +367,7 @@ export function manage(s, options) {
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
-      '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除会立即关闭空间、照片链接和所有邀请。没有恢复期，念归会在后台清理空间资料。</p><p class="quiet">'+archiveRetention(policy)+'念归不会从中恢复已删除的空间。你或亲友另外保存的副本不会随之删除。</p>'+
-      form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("删除空间（不可撤回）","danger-button"),'class="stack"')+'</details>',
+      '<div class="subsection"><h3>删除空间</h3><p class="quiet">删除没有恢复期。你可以先下载备份，再核对将要删除的内容。</p>'+link(base+'/delete',"删除这个空间","danger-button")+'</div>',
   };
   const active = workspaceTabs.find(([id])=>id===section);
   const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":s.visibility==="public"?"公开空间":"私密空间";

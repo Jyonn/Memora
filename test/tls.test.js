@@ -182,7 +182,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   const disclosure = await owner("/privacy");
   assert.match(disclosure.body,/演练单位 &amp; 家人/);
   assert.match(disclosure.body,/mailto:support@example.org/);
-  const deleteForm = await owner(edit+"?section=data");
+  const deleteForm = await owner(base+"/delete");
   assert.match(deleteForm.body,/加密备份最多保留 <strong>30 天<\/strong>/);
   const media = nginx ? privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1] : null;
   if (media) {

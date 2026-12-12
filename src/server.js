@@ -76,6 +76,7 @@ const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
+const deletionApproval = (secret,s,session,expires,counts) => createHmac("sha256",secret).update(JSON.stringify(["delete-space-v1",s.id,s.name,s.revision,s.scope_revision,session,expires,counts])).digest("hex");
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
@@ -620,6 +621,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!stillAuthorized()) throw new InputError("管理权限已改变，请返回我的空间。",403);
           return data;
         }
+        function deletionCounts() {
+          return db.get(`SELECT (SELECT count(*) FROM photos WHERE space=?) AS photos,
+            (SELECT count(*) FROM memories WHERE space=? AND approved=1) AS published,
+            (SELECT count(*) FROM memories WHERE space=? AND approved=0) AS pending`,id,id,id);
+        }
+        function confirmDeletion(error,code = 200) {
+          const expires = String(Date.now()+600000);
+          const counts = deletionCounts();
+          return html("确认删除空间",view.confirmSpaceDeletion(s,counts,policy,expires,deletionApproval(secret,s,session,expires,counts),error),code);
+        }
         function confirmVisitorClosure(message,code = 200) {
           const expires = String(Date.now()+600000);
           const activeInvites = db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,Date.now()).n;
@@ -627,6 +638,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (action==="delete") return confirmDeletion();
           if (action==="preview" || /^preview\/album\/[A-Za-z\d_-]{16}$/.test(action)) {
             res.setHeader("Referrer-Policy","no-referrer");
             const preview = "/spaces/"+id+"/preview";
@@ -897,15 +909,21 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return after(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated");
         }
         if (action==="delete") {
-          if ((await managementForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
-          const deleted = db.transaction(()=>{
+          const data = await managementForm();
+          const expires = data.get("confirmation_until") || "";
+          const approval = data.get("confirmation_proof") || "";
+          const result = db.transaction(()=>{
+            if (!stillAuthorized() || s.owner!==email) return "gone";
+            if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(approval) ||
+                !equals(approval,deletionApproval(secret,s,session,expires,deletionCounts()))) return "stale";
+            if (data.get("confirm")?.trim()!==s.name) return "name";
             const changed = db.run("UPDATE spaces SET deleted_at=?,visibility='private',revision=revision+1,scope_revision=scope_revision+1 WHERE id=? AND owner=? AND name=? AND deleted_at IS NULL",Date.now(),id,email,s.name).changes;
             if (changed) db.run("DELETE FROM story_drafts WHERE scope=?",id);
-            return changed;
+            return changed?"deleted":"gone";
           });
-          if (!deleted) {
-            throw new InputError("空间信息有更新，请重新打开管理页面再试。",409);
-          }
+          if (result==="gone") return notFound();
+          if (result==="name") return confirmDeletion("空间名称不一致，没有删除任何内容。",400);
+          if (result==="stale") return confirmDeletion("确认已过期或空间内容有变化。没有删除任何内容，请重新核对。",409);
           return go("/spaces?done=deleted");
         }
         if (action==="handover") {

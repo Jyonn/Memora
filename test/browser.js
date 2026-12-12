@@ -721,10 +721,16 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await reader.locator("#album img").first().isVisible(),true);
   assert.deepEqual(unexpectedRequests,[]);
   await offline.close();
-  await friend.getByText("删除这个空间",{exact:true}).click();
+  await friend.getByRole("link",{name:"删除这个空间",exact:true}).click();
+  await friend.getByRole("heading",{name:"删除「周静宜」？",exact:true}).waitFor();
   await friend.setViewportSize({width:320,height:700});
   await checkLargeText(friend,"Deletion confirmation");
   await friend.getByText(/没有恢复期/).waitFor();
+  await friend.getByText("2 张照片",{exact:true}).waitFor();
+  await friend.getByText("1 段待审核回忆",{exact:true}).waitFor();
+  await friend.getByRole("link",{name:"先不删除"}).click();
+  await friend.getByRole("heading",{name:"导出与删除",exact:true}).waitFor();
+  await friend.getByRole("link",{name:"删除这个空间",exact:true}).click();
   await checkAccessibility(friend);
   await friend.getByLabel("输入纪念空间名称以确认").fill("周静宜");
   await friend.getByRole("button",{name:"删除空间（不可撤回）"}).click();

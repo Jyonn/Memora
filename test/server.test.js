@@ -53,6 +53,7 @@ function confirmationForm(markup) {
   };
 }
 const disclosureForm = markup => ({visibility:"public",...confirmationForm(markup)});
+const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationForm(await (await owner(base+"/delete")).text())});
 
 test("login codes are single-use, incorrect codes fail, and cross-origin writes are refused", async (t)=>{
   const {client,outbox} = await setup(t);
@@ -158,7 +159,7 @@ test("a repeated creation opens the same space without overwriting it or recreat
   const dashboard = await (await owner("/spaces")).text();
   assert.equal((dashboard.match(/只创建一次/g)||[]).length,1);
   assert.match(await (await owner(base.replace("/spaces/","/m/"))).text(),/原来的故事/);
-  responseCode(await owner(base+"/delete",{confirm:data.name}),303);
+  responseCode(await owner(base+"/delete",await deletionForm(owner,base,data.name)),303);
   responseCode(await owner("/spaces/create",data,json),409);
   assert.doesNotMatch(await (await owner("/spaces")).text(),/只创建一次/);
 });
@@ -340,9 +341,9 @@ test("private content and photos are protected; guests can remember and lose acc
   assert.match(folioMarkup,/default-src 'none'; style-src 'sha256-[^']+'; img-src file:/);
   assert.doesNotMatch(folioMarkup,/<script\b|<img src=https:|不得进入导出包的备注|family@example\.org/);
   assert.ok(!folioMarkup.includes(newInvite));
-  responseCode(await owner(base+"/delete",{confirm:"名字错了"}),400);
+  responseCode(await owner(base+"/delete",await deletionForm(owner,base,"名字错了")),400);
   responseCode(await owner(path),200);
-  responseCode(await owner(base+"/delete",{confirm:"周静宜"}),303);
+  responseCode(await owner(base+"/delete",await deletionForm(owner,base,"周静宜")),303);
   responseCode(await owner(path),404);
   responseCode(await owner(photo),404);
 });
@@ -374,7 +375,19 @@ test("deletion hides all entry points before deferred database cleanup", async t
   assert.match(await (await guest("/sitemap.xml")).text(),new RegExp(memorial));
   responseCode(await recipient("/handover/"+transfer),200);
   responseCode(await recipient("/collaborate/"+collaboration),200);
-  responseCode(await owner(base+"/delete",{confirm:name}),303);
+  const confirmation = await deletionForm(owner,base,name);
+  responseCode(await owner(base+"/delete",{confirm:name}),409);
+  responseCode(await guest(memorial+"/memory",{memory:"刚刚收到、尚未审核的回忆"}),303);
+  const stale = await owner(base+"/delete",confirmation);
+  responseCode(stale,409);
+  assert.match(await stale.text(),/1 段待审核回忆/);
+  assert.equal(db.get("SELECT deleted_at FROM spaces WHERE id=?",id).deleted_at,null);
+  const otherTab = client();
+  await otherTab("/login/send",{email:addresses[0]});
+  await otherTab("/login/verify",{email:addresses[0],code:outbox.get(addresses[0])});
+  const reviewed = await deletionForm(owner,base,name);
+  responseCode(await otherTab(base+"/delete",reviewed),409);
+  responseCode(await owner(base+"/delete",reviewed),303);
   assert.ok(db.get("SELECT deleted_at FROM spaces WHERE id=?",id).deleted_at);
   assert.equal(db.get("SELECT id FROM photos WHERE id=?",photo).id,photo);
   assert.equal(db.get("SELECT 1 FROM story_drafts WHERE scope=?",id),undefined);
