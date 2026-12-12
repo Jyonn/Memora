@@ -538,6 +538,15 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
   background: var(--paper);
 }
 .family-edition .button, .family-edition .field :is(input, textarea, select) { border-radius: 0; }
+.auth-folio.family-edition .auth-print { background: #191a19; margin-top: 0; }
+.auth-folio.family-edition .auth-print img { filter: grayscale(1); }
+.auth-folio.family-edition .auth-print figcaption { color: #e0e2dc; padding: .6rem .85rem; }
+.auth-folio.family-edition .auth-print .print-number { color: inherit; }
+.creation-form > :is(.draft-note, .saved-copy, .creation-extras) { inline-size: 100%; min-inline-size: 0; }
+.creation-form > .quiet:empty { display: none; }
+.creation-extras { border-block: 1px solid var(--line); }
+.creation-extras summary { min-height: 2.75rem; padding-block: .62rem; cursor: pointer; font-weight: 600; }
+.creation-extras .stack { margin-block: .4rem 1rem; }
 .dashboard.family-edition { max-width: 70rem; padding-block: clamp(1.8rem,5vw,4rem) 4rem; }
 .directory-masthead { min-height: clamp(15rem,29vw,24rem); display: flex; flex-direction: column; justify-content: space-between; gap: 1.4rem; padding: clamp(1.15rem,4.2vw,3.65rem); color: #f4f4f0; background: #191a19; }
 .directory-imprint { font: .71rem/1.45 var(--editorial); letter-spacing: .16em; overflow-wrap: anywhere; }

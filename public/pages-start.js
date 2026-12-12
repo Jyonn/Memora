@@ -4,13 +4,17 @@ if (root) {
   const createNext = new URLSearchParams(location.search).get("next")==="create";
   const panels = Object.fromEntries([...root.querySelectorAll("[data-step]")].map(panel=>[panel.dataset.step,panel]));
   const error = root.querySelector("[data-start-error]"), status = root.querySelector("[data-start-status]");
-  const frienden=root.querySelector("[data-start-frienden]");
+  const heading=root.closest(".auth-content").querySelector("[data-auth-title]"), intro=root.closest(".auth-content").querySelector("[data-auth-intro]");
+  const entryCopy=[heading.textContent,intro.textContent];
+  const stepCopy={code:["查看你的邮箱","输入最新的六位验证码。回到这个页面时，不需要重新发信。"],
+    ready:["欢迎回到念归",""],create:["先写下一个名字","只有你能看到刚创建的空间。照片、年份和故事可以以后再补。"]};
+  const frienden=root.querySelector("[data-start-frienden]"), fallback=root.querySelector("[data-start-fallback]");
   let friendenAvailable=false;
   if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";
   const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
   const create=panels.create, createLabel=create.querySelector("[data-create-submit]"), createSubmit=createLabel.closest("button");
   const checkCreation=create.querySelector("[data-check-creation]"), reviewDirectory=create.querySelector("[data-review-directory]"), recovery=create.querySelector("[data-creation-recovery]");
-  const saveDraft=create.querySelector("[data-save-draft]"), openDraft=create.querySelector("[data-open-draft]"), manageDraft=create.querySelector("[data-manage-draft]");
+  const saveDraft=create.querySelector("[data-save-draft]"), openDraft=create.querySelector("[data-open-draft]"), savedDraft=create.querySelector("[data-start-draft]"), extras=create.querySelector("[data-creation-extras]");
   const draftSummary=create.querySelector("[data-draft-summary]"), comparison=create.querySelector("[data-compare-draft]"), useDraft=create.querySelector("[data-use-draft]");
   const draftFields=["name","years","story"], versionPattern=/^[A-Za-z\d_-]{16}$/;
   const draftDate=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
@@ -18,9 +22,14 @@ if (root) {
   let hasDraft=false, draftVersion="", draftExpiry, compared, missingDraft=false;
   let active = false, ticket = "", creation, timer, until = 0, canVerify = false;
   function show(name,moveFocus=false) {
+    [heading.textContent,intro.textContent]=stepCopy[name]||entryCopy;
+    intro.hidden=!intro.textContent;
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
     frienden.hidden=name!=="email"||!friendenAvailable;
-    if (moveFocus) panels[name].querySelector("input:not([disabled]),button:not([disabled])")?.focus();
+    fallback.hidden=name==="create"||name==="ready";
+    if (moveFocus) {
+      (name==="email"?panels.email.elements.email:heading).focus();
+    }
   }
   function controls() {
     const wait = Math.max(0,Math.ceil((until-Date.now())/1000));
@@ -35,7 +44,7 @@ if (root) {
     checkCreation.hidden=phase!=="uncertain";
     checkCreation.disabled=active;
     for (const name of draftFields) create.elements[name].readOnly=active||Boolean(creation);
-    openDraft.hidden=manageDraft.hidden=draftSummary.hidden=!hasDraft;
+    savedDraft.hidden=!hasDraft;
     draftSummary.textContent=draftExpiry?"已保存的草稿保留至 "+draftDate.format(draftExpiry)+"。创建空间不会删除这份草稿。":"你有一份已保存的私人草稿。";
     openDraft.disabled=saveDraft.disabled=useDraft.disabled=active||Boolean(creation);
     saveDraft.textContent=missingDraft?"确认保存为新草稿":compared?"用当前文字替换私人草稿":"保存私人草稿";
@@ -75,7 +84,8 @@ if (root) {
     catch (fail) {
       if (flowController.signal.aborted) return;
       status.textContent = "";
-      error.textContent = onError?.(fail)||(typeof fail.payload?.error==="string"?fail.payload.error:"暂时无法连接念归。请稍后重试，或使用下方的原登录入口。");
+      error.textContent = onError?.(fail)||(typeof fail.payload?.error==="string"?fail.payload.error:
+        fallback.hidden?"暂时无法连接念归。请稍后重试。":"暂时无法连接念归。请稍后重试，或使用下方的备用登录页。");
       error.hidden = false;
       error.focus();
     } finally { active=false; controls(); }
@@ -156,6 +166,7 @@ if (root) {
   }
   function adoptDraft(draft) {
     for (const name of draftFields) create.elements[name].value=draft[name];
+    if (draft.years||draft.story) extras.open=true;
     draftVersion=draft.version;
     draftExpiry=draft.expires;
     compareDraft(null);

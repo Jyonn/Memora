@@ -79,8 +79,8 @@ export function authProblem(title,message,email,returnTo) {
 }
 
 function authFolio(title,intro,content) {
-  return '<div class="shell auth-folio"><section class="auth-content">'+dash("我的念归")+'<h1>'+title+'</h1><p class="intro">'+intro+'</p>'+content+'</section>'+
-    '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候</span><span class="print-number">家庭底片 · No. 062</span></figcaption></figure></div>';
+  return '<div class="shell auth-folio family-edition"><section class="auth-content">'+dash("我的念归")+'<h1 data-auth-title tabindex="-1">'+title+'</h1><p class="intro" data-auth-intro>'+intro+'</p>'+content+'</section>'+
+    '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候 · 虚构示例</span><span class="print-number" aria-hidden="true">MEMORA / 01</span></figcaption></figure></div>';
 }
 
 export function pagesStart(api) {
@@ -93,17 +93,16 @@ export function pagesStart(api) {
     '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
     '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
-    '<form class="stack" autocomplete="off" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+
-    '<aside class="draft-note" aria-label="私人草稿"><p class="quiet">还没想好名字？可以先存一段私人草稿。只在登录后可见，保留 30 天，不会创建空间。</p>'+
-    '<p class="quiet" hidden data-draft-summary></p><div class="page-actions"><button class="button outline" type="button" hidden data-open-draft>继续私人草稿</button>'+
-    '<a class="button quiet-button" href="'+h(api)+'/spaces/new" hidden data-manage-draft>管理已存草稿</a></div></aside>'+fields({})+
+    '<form class="stack creation-form" autocomplete="off" hidden data-step="create">'+nameField({})+
+    '<p class="quiet" id="creation-recovery" hidden data-creation-recovery></p><div class="page-actions">'+button('<span data-create-submit>保存私密空间</span>',"primary","arrow")+
+    '<button class="button outline" type="button" hidden data-check-creation>核对保存结果</button><a class="button quiet-button" href="/spaces/" target="_blank" rel="noopener" hidden data-review-directory>在新标签页核对空间</a></div>'+
+    '<aside class="draft-note" aria-label="私人草稿" hidden data-start-draft><p class="quiet" data-draft-summary></p><div class="page-actions"><button class="button outline" type="button" data-open-draft>继续私人草稿</button>'+
+    '<a class="button quiet-button" href="'+h(api)+'/spaces/new">管理已存草稿</a></div></aside>'+
     '<details class="saved-copy" hidden data-compare-draft><summary>核对已保存的私人草稿</summary><dl><dt>名字</dt><dd data-draft-name></dd><dt>年份</dt><dd data-draft-years></dd><dt>故事</dt><dd data-draft-story></dd></dl>'+
     '<button class="button outline" type="button" data-use-draft>改用已保存的草稿</button></details>'+
-    '<p class="quiet" id="creation-recovery" hidden data-creation-recovery></p><div class="page-actions">'+button('<span data-create-submit>保存私密空间</span>',"primary","arrow")+
-    '<button class="button outline" type="button" data-save-draft>保存私人草稿</button>'+
-    '<button class="button outline" type="button" hidden data-check-creation>核对保存结果</button><a class="button quiet-button" href="/spaces/" target="_blank" rel="noopener" hidden data-review-directory>在新标签页核对空间</a></div>'+
+    creationExtras({},'<button class="button outline" type="button" data-save-draft>保存私人草稿</button>')+
     '</form>'+
-    '<p class="form-help">'+link(api+"/login","改用原登录入口","quiet-button")+'</p></div>');
+    '<p class="form-help" data-start-fallback>'+link(api+"/login","改用备用登录页","quiet-button")+'</p></div>');
 }
 
 export function friendenWeb(next,back) {
@@ -271,10 +270,20 @@ export function confirmTeamRemoval(s,member) {
     form(member ? base+"/team/"+member.id+"/remove" : base+"/team/leave",hidden("confirm","yes")+'<div class="page-actions">'+button("确认"+verb,"danger-button")+link(base+'/edit'+(member?"?section=team":""),"暂不更改","outline")+'</div>','class="stack"'),"narrow");
 }
 
-function fields(s) {
-  return input("纪念的人 · 必填","name",s.name,'required maxlength="40" placeholder="姓名、称呼，或家人熟悉的名字"')+
-    input("生卒年份 · 选填","years",s.years,'maxlength="30" placeholder="例如：1942–2023"',"不确定的话，可以留空。")+
+function nameField(s) {
+  return input("纪念的人 · 必填","name",s.name,'required maxlength="40" placeholder="姓名、称呼，或家人熟悉的名字"');
+}
+
+function extraFields(s) {
+  return input("生卒年份 · 选填","years",s.years,'maxlength="30" placeholder="例如：1942–2023"',"不确定的话，可以留空。")+
     area("想留下的故事 · 选填","story",s.story,'maxlength="5000" rows="6" placeholder="从一个你还记得的片段写起，也可以以后再补。"');
+}
+
+function fields(s) { return nameField(s)+extraFields(s); }
+
+function creationExtras(s,saveDraft) {
+  return '<details class="creation-extras" data-creation-extras'+(s.years||s.story?' open':'')+'><summary>现在补充年份或故事</summary><div class="stack">'+
+    extraFields(s)+'<p class="quiet">还没想好名字，也可以只保存草稿。草稿仅自己可见，保留 30 天，不会创建空间。</p>'+saveDraft+'</div></details>';
 }
 
 function draftNotice(stored, loaded, path, discard) {
@@ -305,13 +314,15 @@ export function create({stored,loaded,status,error,entered,current,missing,ticke
   const values = entered || loaded || {};
   const draftPath="/spaces/new/draft";
   return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
-    notice(error,"error")+notice(status)+draftNotice(stored,loaded,"/spaces/new?draft=open",draftPath+"/discard")+
+    notice(error,"error")+notice(status)+
     (current?draftComparison(current):"")+
     form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",values.version??"")+
-      hidden("reviewed_draft",current?.version??"")+privateDraftFeedback()+fields(values)+
+      hidden("reviewed_draft",current?.version??"")+privateDraftFeedback()+nameField(values)+
       '<p class="notice error" role="alert" tabindex="-1" hidden data-create-error></p><div class="page-actions">'+
-      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current),missing)+link("/spaces","返回","quiet-button")+
-      '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>','class="stack" data-guard-draft data-create-form'+(entered?' data-unsaved':"")),"narrow");
+      button("保存私密空间","primary","arrow")+link("/spaces","返回","quiet-button")+
+      '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>'+
+      creationExtras(values,keepDraft(draftPath,Boolean(current),missing)),'class="stack creation-form" data-guard-draft data-create-form'+(entered?' data-unsaved':""))+
+    draftNotice(stored,loaded,"/spaces/new?draft=open",draftPath+"/discard"),"narrow family-edition");
 }
 
 export const memorialAlbumPreviewSize = 6;

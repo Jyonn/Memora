@@ -260,6 +260,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.setViewportSize({width:1440,height:1000});
   await family.getByLabel("六位验证码").fill(outbox.get(email));
   await family.getByRole("button",{name:"登入念归"}).click();
+  await family.getByRole("heading",{name:"先写下一个名字",exact:true}).waitFor();
+  assert.equal(await family.getByLabel("想留下的故事").isVisible(),false);
+  await family.getByText("现在补充年份或故事",{exact:true}).click();
   await family.getByLabel("想留下的故事").fill("还没想好名字，先留下一段。");
   const lostNewDraft=dropNextPostReply("/spaces/new/draft");
   await family.getByRole("button",{name:"保存私人草稿"}).click();
@@ -324,10 +327,14 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await directory.setViewportSize({width:320,height:760});
   await directory.goto(origin+"/spaces");
   assert.equal(await directory.getByRole("searchbox",{name:"查找空间"}).count(),0);
-  for (const [name,years] of [["合成纪念甲","1951–2020"],["合成纪念乙","1961–2021"]]) {
+  for (const [name,years] of [["合成纪念甲","1951–2020"],["合成纪念乙",""]]) {
     await directory.goto(origin+"/spaces/new");
     await directory.getByLabel("纪念的人").fill(name);
-    await directory.getByLabel("生卒年份").fill(years);
+    assert.equal(await directory.getByLabel("生卒年份").isVisible(),false);
+    if (years) {
+      await directory.getByText("现在补充年份或故事",{exact:true}).click();
+      await directory.getByLabel("生卒年份").fill(years);
+    }
     await directory.getByRole("button",{name:"保存私密空间"}).click();
     await directory.getByRole("heading",{name,exact:true}).waitFor();
   }
@@ -1531,7 +1538,20 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.reload();
   await page.getByLabel("六位验证码").fill(outbox.get(email));
   await page.getByRole("button",{name:"登入念归"}).click();
+  const creationTitle=page.getByRole("heading",{name:"先写下一个名字",exact:true});
+  await creationTitle.waitFor();
+  assert.equal(await creationTitle.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await page.getByRole("link",{name:"改用备用登录页"}).count(),0);
   const firstStory=page.getByLabel("想留下的故事 · 选填");
+  assert.equal(await firstStory.isVisible(),false);
+  await page.getByRole("button",{name:"保存私密空间"}).waitFor();
+  await checkLayout(page);
+  await checkLargeText(page,"Name-only creation");
+  await checkAccessibility(page);
+  const creationScreens=resolve(process.env.SCREENSHOT_DIR||"test-results");
+  await mkdir(creationScreens,{recursive:true});
+  await page.screenshot({path:resolve(creationScreens,"name-only-creation-mobile.png"),fullPage:true});
+  await page.getByText("现在补充年份或故事",{exact:true}).click();
   const draftSave=origin+"/api/v1/spaces/new/draft/save", draftRead=origin+"/api/v1/spaces/new/draft";
   await firstStory.fill("没有名字也能先保存的合成草稿。");
   const saveDraft=page.getByRole("button",{name:"保存私人草稿",exact:true});
@@ -1551,6 +1571,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.deepEqual(loadedDrafts,[]);
   await resumeDraft.click();
   await page.getByRole("status").filter({hasText:"已打开私人草稿"}).waitFor();
+  assert.equal(await firstStory.isVisible(),true);
   assert.equal(await firstStory.inputValue(),"没有名字也能先保存的合成草稿。");
   assert.deepEqual(loadedDrafts,["GET"]);
   const secondDraft=await familyContext.newPage();
@@ -2509,6 +2530,11 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(page.url(),start);
   await assertHostOnly(page.context(),"session");
   if (dualHttps) assert.deepEqual([...cookieNamesAtPages],[]);
+  await page.getByLabel("纪念的人 · 必填").fill("只留下名字的合成空间");
+  assert.equal(await page.getByLabel("想留下的故事 · 选填").isVisible(),false);
+  await page.getByRole("button",{name:"保存私密空间"}).click();
+  await page.getByRole("heading",{name:"只留下名字的合成空间",exact:true}).waitFor();
+  await page.getByRole("region",{name:"没有有效的亲友邀请"}).waitFor();
   page.setDefaultTimeout(7500);
   await page.goto(origin+"/spaces");
   await page.getByRole("link",{name:"解除友间绑定"}).click();
