@@ -530,7 +530,17 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare}) {
+export function memoryAudience({owner,scope}) {
+  const readers = scope==="public" ? "任何人都可以看到，也可能被搜索引擎收录" :
+    scope==="restricted" ? "目前只有负责人能看到" : "只有获准访问空间的亲友和管理者能看到";
+  return owner ? "这段文字将直接展示。"+readers+"。" : "这段文字会先交给空间负责人。审核通过后，"+readers+"。";
+}
+
+export function memorySubmit(owner,reviewed) {
+  return reviewed ? (owner?"核对范围后发布":"核对范围后提交") : (owner?"发布留言":"提交给家人");
+}
+
+export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const media = cover ? (cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id) : "";
@@ -568,8 +578,8 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
         '<a class="light-reopen" href="'+base+'?check=light#light" hidden data-light-reopen>重新打开纪念页</a>',
         'data-light-form'))+'</div></div>'+
     '<h3 class="entry-title" id="memories">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>record(m)).join("")+'</ul>'+pagination:'<p class="quiet">还没有展示的回忆。</p>')+
-    (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
-    form(base+'/memory',hidden("submission",submission)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(owner?"发布留言":"提交给家人","primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
+    (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet" id="memory-audience" data-memory-audience>'+memoryAudience(memoryScope)+'</p><p class="quiet">'+(s.visibility==="private"&&!owner?"负责人以后可能调整可见范围。":"")+'请勿写下联系方式等私人信息；未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
+    form(base+'/memory',hidden("submission",submission)+hidden("memory_scope",memoryScope.proof)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off" aria-describedby="memory-audience"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(memorySubmit(owner,memoryAudienceChanged),"primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
     (localDraft?'<div class="memory-draft" hidden data-local-draft="'+h(localDraft)+'"><label><input type="checkbox" aria-describedby="memory-draft-note"> 暂存在此标签页</label><p class="quiet" id="memory-draft-note">两小时内可在此标签页刷新后找回。草稿留在浏览器里，不会上传。共享设备上请勿开启。</p><p class="quiet" role="status" data-local-draft-status></p></div>':""),'class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
     '<div id="my-memories" class="own-memories">'+(reported?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
     (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || reported?" open":"")+'><summary>反馈此空间的问题</summary>'+

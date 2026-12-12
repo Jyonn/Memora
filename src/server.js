@@ -226,6 +226,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
         (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,time)))));
     }
+    function memoryAudience(s) {
+      const owner = s.owner===email;
+      const scope = db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)?"restricted":pilot?"private":s.visibility;
+      return {owner,scope,proof:creationProof(secret,["memory-audience-v1",s.id,s.owner,owner,scope])};
+    }
     function listPhotos(id) { return db.all(`SELECT p.id,p.caption,p.description,p.cover,t.photo IS NOT NULL AS preview,c.photo IS NOT NULL AS coverImage
       FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id LEFT JOIN photo_covers c ON c.photo=p.id
       WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id`,id); }
@@ -308,7 +313,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
         owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
-        memoryPage,pages, submission:preview?"":token(),
+        memoryPage,pages, submission:preview?"":token(), memoryScope:preview?null:memoryAudience(s),
         reportTicket,publicShare,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
@@ -1382,6 +1387,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (prior) {
             if (equals(prior.content_proof,proof)) return finish("memoryReceived");
             throw new InputError("先前版本已交给家人，这次修改没有保存。可先复制当前文字，再到「我的回忆」查看或撤回先前版本。",409);
+          }
+          const audience = memoryAudience(s);
+          if (!equals(form.get("memory_scope")||"",audience.proof)) {
+            const error = "请重新核对这段回忆的可见范围。文字没有提交。";
+            if (memoryJson) return remembranceReply(409,{error,audience:view.memoryAudience(audience),proof:audience.proof,
+              submit:view.memorySubmit(audience.owner,true)});
+            return remembrance(s,{panel:"memory",error,draft:{body,author:form.get("author")||""},
+              ...(submission?{submission}:{}),memoryAudienceChanged:true},409);
           }
           limit("memory-ip",client,30,3600000,time);
           const visitorKey = identify();

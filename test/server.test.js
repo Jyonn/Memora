@@ -58,6 +58,11 @@ const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationFo
 const removalForm = async (owner,path,fields) => ({...fields,...confirmationForm(await (await owner(path)).text())});
 const photoUploadTicket = async (owner,base) => (await (await owner(base+"/edit?section=photos")).text()).match(/name="upload_ticket" value="([^"]+)"/)[1];
 const storyScope = async (owner,edit) => (await (await owner(edit+"?section=details")).text()).match(/name="story_scope" value="([a-f\d]{64})"/)[1];
+const memoryFields = markup => ({
+  submission:markup.match(/name="submission" value="([A-Za-z\d_-]{32})"/)[1],
+  memory_scope:markup.match(/name="memory_scope" value="([a-f\d]{64})"/)[1],
+});
+const leaveMemory = async (visitor,read,fields) => visitor(read+"/memory",{...memoryFields(await (await visitor(read)).text()),...fields});
 const sharingPath = base => base+"/edit?section=sharing";
 const inviteForm = async (owner,base,fields) => {
   const page = await (await owner(sharingPath(base))).text();
@@ -229,7 +234,7 @@ test("visitor writes recheck invitation and session rights after waiting for the
   responseCode(await owner("/account/security/end-others",{confirm:"yes"}),303);
   assert.equal((await signedOut()).code,404);
   for (const table of ["memories","reports","lights"]) assert.equal(db.get("SELECT count(*) n FROM "+table+" WHERE space=?",id).n,0);
-  responseCode(await owner(read+"/memory",{memory:"仍有权限的浏览器可以继续"}),303);
+  responseCode(await leaveMemory(owner,read,{memory:"仍有权限的浏览器可以继续"}),303);
   assert.deepEqual({...db.get("SELECT approved,body FROM memories WHERE space=?",id)},{approved:1,body:"仍有权限的浏览器可以继续"});
 });
 
@@ -442,7 +447,7 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await guest(path+"/light",{}),303);
   responseCode(await guest(path+"/light",{}),303);
   assert.match(await (await guest(path)).text(),/今天的灯已经亮了/);
-  responseCode(await guest(path+"/memory",{author:"小满",memory:"春日还是会想你。"}),303);
+  responseCode(await leaveMemory(guest,path,{author:"小满",memory:"春日还是会想你。"}),303);
   const ownView = await (await guest(path)).text();
   assert.match(ownView,/我的回忆/);
   assert.match(ownView,/待家人审核/);
@@ -461,12 +466,12 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await owner(approve,{review_scope:"private"}),303);
   assert.match(await (await guest(path)).text(),/春日还是会想你。/);
   assert.match(await (await otherGuest(path)).text(),/春日还是会想你。/);
-  responseCode(await guest(path+"/memory",{author:"小满",memory:"很快会撤回的留言。"}),303);
+  responseCode(await leaveMemory(guest,path,{author:"小满",memory:"很快会撤回的留言。"}),303);
   const extra = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   assert.notEqual(extra,withdraw);
   responseCode(await guest(extra,{}),303);
   assert.ok(!(await (await owner(moderation)).text()).includes("很快会撤回的留言。"));
-  responseCode(await guest(path+"/memory",{author:"小满",memory:"已展示也可以撤回。"}),303);
+  responseCode(await leaveMemory(guest,path,{author:"小满",memory:"已展示也可以撤回。"}),303);
   const publishedWithdrawal = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   const approvedPath = (await (await owner(moderation)).text()).match(/action="([^"]+\/approve)"/)[1];
   responseCode(await owner(approvedPath,{review_scope:"private"}),303);
@@ -497,7 +502,7 @@ test("private content and photos are protected; guests can remember and lose acc
   const newInvitation = await issueInvite(owner,base,{label:"不得进入导出包的备注"});
   const newInvite = (await newInvitation.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(newInvite,{}),303);
-  responseCode(await guest(path+"/memory",{author:"另一位亲友",memory:pending}),303);
+  responseCode(await leaveMemory(guest,path,{author:"另一位亲友",memory:pending}),303);
   responseCode(await guest(base+"/export"),404);
   const previewResponse = await owner(base+"/preview?done=accepted");
   responseCode(previewResponse,200);
@@ -632,7 +637,7 @@ test("deletion hides all entry points before deferred database cleanup", async t
   responseCode(await recipient("/collaborate/"+collaboration),200);
   const confirmation = await deletionForm(owner,base,name);
   responseCode(await owner(base+"/delete",{confirm:name}),409);
-  responseCode(await guest(memorial+"/memory",{memory:"刚刚收到、尚未审核的回忆"}),303);
+  responseCode(await leaveMemory(guest,memorial,{memory:"刚刚收到、尚未审核的回忆"}),303);
   const stale = await owner(base+"/delete",confirmation);
   responseCode(stale,409);
   assert.match(await stale.text(),/1 段待审核回忆/);
@@ -919,6 +924,38 @@ test("handover requires the chosen account and independently shared proof; exist
   await issueInvite(recipient,base);
 });
 
+test("a change in the memory audience preserves the original draft and earlier receipt",async t=>{
+  const {client,outbox}=await setup(t);
+  const owner=client(), guest=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"回忆验收"})).split("/edit")[0];
+  const read=base.replace("/spaces/","/m/"), write=read+"/memory", visibility=base+"/visibility";
+  const invitation=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invitation,{}),303);
+  const readForm=async()=>memoryFields(await (await guest(read)).text());
+  const first={...await readForm(),memory:"已经交给家人。"};
+  const pending={...await readForm(),memory:"尚待我核对可见范围。",author:"亲友"};
+  responseCode(await guest(write,first),303);
+  const gate=await owner(visibility,{visibility:"public"});
+  responseCode(await owner(visibility,disclosureForm(await gate.text())),303);
+  const replay=await guest(write,first,{accept:"application/json"});
+  responseCode(replay,200);
+  assert.match((await replay.json()).location,/done=memoryReceived/);
+  const fallback=await guest(write,pending);
+  responseCode(fallback,409);
+  const reviewed=await fallback.text();
+  assert.match(reviewed,/审核通过后，任何人都可以看到/);
+  assert.match(reviewed,/尚待我核对可见范围。<\/textarea>/);
+  assert.match(reviewed,/核对范围后提交/);
+  assert.equal(memoryFields(reviewed).submission,pending.submission);
+  assert.doesNotMatch(await (await owner(base+"/edit?section=moderation")).text(),/尚待我核对可见范围/);
+  responseCode(await guest(write,{...pending,...memoryFields(reviewed)}),303);
+  const queue=await (await owner(base+"/edit?section=moderation")).text();
+  assert.equal(queue.split("尚待我核对可见范围。").length-1,1);
+  assert.doesNotMatch(await (await client()(read)).text(),/尚待我核对可见范围/);
+});
+
 test("memory moderation respects the reviewed audience and requires a separate removal confirmation",async t=>{
   const {client,outbox} = await setup(t);
   const owner=client(), guest=client(), stranger=client(), email=addresses[0];
@@ -930,7 +967,7 @@ test("memory moderation respects the reviewed audience and requires a separate r
   const invite=invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   const story="她总是先叫我们吃饭。";
-  responseCode(await guest(memorial+"/memory",{memory:story,author:"亲友"}),303);
+  responseCode(await leaveMemory(guest,memorial,{memory:story,author:"亲友"}),303);
   const screen = await (await owner(review)).text();
   const approve=screen.match(/action="([^"]+\/approve)"/)[1];
   const remove=screen.match(/href="([^"]+\/memories\/[^"]+\/delete)"/)[1];
@@ -1149,8 +1186,8 @@ test("a prospective public preview shows the reviewed inventory without granting
   const privateInvite = await issueInvite(owner,base,{label:"不公开的备注"});
   const invitation=(await privateInvite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invitation,{}),303);
-  responseCode(await owner(read+"/memory",{memory:"已经展示的回忆"}),303);
-  responseCode(await guest(read+"/memory",{memory:"这一段先不公开"}),303);
+  responseCode(await leaveMemory(owner,read,{memory:"已经展示的回忆"}),303);
+  responseCode(await leaveMemory(guest,read,{memory:"这一段先不公开"}),303);
   const gate=await owner(action,{visibility:"public"});
   const check=await gate.text();
   assert.match(check,/1 张照片，包括说明和画面描述/);
@@ -1666,7 +1703,7 @@ test("closing visitor access ends public entry and every invite without deleting
   const a = await makeInvite(), b = await makeInvite();
   responseCode(await first(a,{}),303);
   responseCode(await second(b,{}),303);
-  responseCode(await first(read+"/memory",{memory:"这段回忆保留。"}),303);
+  responseCode(await leaveMemory(first,read,{memory:"这段回忆保留。"}),303);
   const photo = token(12);
   db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photo,id,"照片保留",Buffer.from("fixture"),now);
   const publish = await owner(base+"/visibility",{visibility:"public"});
@@ -1815,7 +1852,7 @@ test("family collaborators can curate but never change sharing, ownership or dat
   assert.match(await (await owner(memorial)).text(),/由协管添加/);
   const guestInvite = (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await visitor(guestInvite,{}),303);
-  responseCode(await visitor(memorial+"/memory",{author:"朋友",memory:"一段等待审核的回忆"}),303);
+  responseCode(await leaveMemory(visitor,memorial,{author:"朋友",memory:"一段等待审核的回忆"}),303);
   const review = await (await helper(edit+"?section=moderation")).text();
   const approve = review.match(/action="([^"]+\/approve)"/)[1];
   responseCode(await helper(approve,{review_scope:"private"}),303);

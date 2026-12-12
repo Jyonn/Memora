@@ -673,6 +673,8 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
   const tabSwitch = tabDraft?.querySelector("input");
   const tabFeedback = tabDraft?.querySelector("[data-local-draft-status]");
   const submission = memoryForm.elements.submission;
+  const scope = memoryForm.elements.memory_scope;
+  const audience = document.querySelector("[data-memory-audience]");
   let tabKey, expires = 0, expireTimer;
   const beforeExit = event => { event.preventDefault(); event.returnValue = true; };
   let active = false;
@@ -690,6 +692,11 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
             body.value = saved.body;
             author.value = saved.author;
             submission.value = saved.submission;
+            if (saved.scope!==scope.value) {
+              action.textContent = "核对范围后提交";
+              error.textContent = "已找回暂存文字，请重新核对可见范围。 "+audience.textContent;
+              error.hidden = false;
+            }
             tabFeedback.textContent = "已找回此标签页暂存的文字。请核对后再提交。";
           }
           scheduleExpiry();
@@ -723,7 +730,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     }
     expires ||= Date.now()+2*60*60*1000;
     try {
-      sessionStorage.setItem(tabKey,JSON.stringify({body:body.value,author:author.value,submission:submission.value,expires}));
+      sessionStorage.setItem(tabKey,JSON.stringify({body:body.value,author:author.value,submission:submission.value,scope:scope.value,expires}));
       scheduleExpiry();
       if (tabFeedback.textContent!=="已暂存在此标签页。") tabFeedback.textContent = "已暂存在此标签页。";
     } catch {
@@ -788,6 +795,12 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
         body.value = "";
         author.value = "";
         location.assign(next);
+      } else if (request.status===409 && /^[a-f\d]{64}$/.test(request.response?.proof||"") && typeof request.response?.audience==="string" &&
+          typeof request.response?.submit==="string") {
+        scope.value = request.response.proof;
+        audience.textContent = request.response.audience;
+        action.textContent = request.response.submit;
+        fail(request.response.error+" "+request.response.audience);
       } else if (request.status===404 && !request.response?.error) {
         fail("现在无法打开纪念空间。这次未确认提交，请先复制文字，再打开亲友发来的邀请。");
       } else {
