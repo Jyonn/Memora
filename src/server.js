@@ -90,6 +90,8 @@ function moderationPosition(params) {
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const photoTextProof = (secret,space,session,photo) =>
   creationProof(secret,["photo-text-v1",space,session,photo.id,photo.caption,photo.description]);
+const removalProof = (secret,s,session,kind,expires,item) =>
+  creationProof(secret,["remove-item-v1",kind,s.id,s.owner,session,expires,item]);
 const inviteCreationProof = (secret,s,session,expires,nonce) =>
   creationProof(secret,["invite-ticket-v1",s.id,s.scope_revision,session,expires,nonce]);
 const lightProof = (secret,id,expires,nonce) => creationProof(secret,["light-ticket-v1",id,expires,nonce]);
@@ -761,6 +763,29 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const activeInvites = db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,Date.now()).n;
           return html("停止访客访问",view.confirmVisitorClosure(s,activeInvites,expires,visitorClosureProof(secret,s,session,expires),message),code);
         }
+        function photoForRemoval(photoId) {
+          const item = db.get("SELECT id,caption,description,cover FROM photos WHERE id=? AND space=?",photoId,id);
+          if (!item) return null;
+          const next = item.cover ? db.get("SELECT id,caption FROM photos WHERE space=? AND id<>? ORDER BY coalesce(position,created),created,id LIMIT 1",id,photoId) : null;
+          return {...item,next:next || null};
+        }
+        function memoryForRemoval() {
+          const item = db.get("SELECT id,body,author,approved FROM memories WHERE id=? AND space=?",mod[1],id);
+          return item ? {...item,visibility:item.approved?s.visibility:null} : null;
+        }
+        function confirmRemoval(kind,item,message,code = 200) {
+          const expires = String(Date.now()+600000);
+          const check = {expires,proof:removalProof(secret,s,session,kind,expires,item),message};
+          const resume = method==="POST"?edit+"?section="+section:undefined;
+          if (kind==="photo") return html("移除照片",view.confirmPhotoRemoval(s,item,check),code,{resume});
+          const position = moderationPosition(url.searchParams), mode = item.approved?"published":"pending";
+          return html("移除回忆",view.confirmMemoryRemoval(s,item,{...check,mode,page:position.mode===mode?position.page:1}),code,{resume});
+        }
+        function confirmedRemoval(kind,item,data) {
+          const expires = data.get("confirmation_until") || "", proof = data.get("confirmation_proof") || "";
+          return /^\d{13}$/.test(expires) && Number(expires)>Date.now() && /^[a-f0-9]{64}$/.test(proof) &&
+            equals(proof,removalProof(secret,s,session,kind,expires,item));
+        }
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action==="delete") return confirmDeletion();
@@ -789,13 +814,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return html("管理邀请",view.confirmInviteChange(s,current,inviteAction[2]));
           }
           if (photoAction && photoAction[2]==="delete") {
-            const record = db.get("SELECT id,caption,description,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
-            return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
+            const record = photoForRemoval(photoAction[1]);
+            return record ? confirmRemoval("photo",record) : notFound();
           }
           if (mod?.[2]==="delete") {
-            const record = db.get("SELECT id,body,author,approved FROM memories WHERE id=? AND space=?",mod[1],id);
-            const position = moderationPosition(url.searchParams);
-            return record ? html("移除回忆",view.confirmMemoryRemoval(s,record,{...position,mode:record.approved?"published":"pending"})) : notFound();
+            const record = memoryForRemoval();
+            return record ? confirmRemoval("memory",record) : notFound();
           }
           if (action!=="export") return notFound();
           const headers = {"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',
@@ -1072,10 +1096,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             description = field(data,"description",{max:220,label:"画面描述"});
             textProof = data.get("text_proof") || "";
           }
-          if (operation==="delete" && (await managementForm()).get("remove")!=="yes") return notFound();
+          const removal = operation==="delete" ? await managementForm() : null;
+          if (removal && removal.get("remove")!=="yes") return notFound();
           const outcome = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
-            const record = db.get("SELECT id,caption,description FROM photos WHERE id=? AND space=?",photoId,id);
+            const record = removal ? photoForRemoval(photoId) : db.get("SELECT id,caption,description FROM photos WHERE id=? AND space=?",photoId,id);
             if (!record) return "changed";
             if (operation==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photoId,id);
             else if (operation==="caption") {
@@ -1084,6 +1109,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               db.run("UPDATE photos SET caption=?,description=? WHERE id=? AND space=?",caption,description,photoId,id);
             }
             else {
+              if (!confirmedRemoval("photo",record,removal)) return record;
               db.run("DELETE FROM photos WHERE id=? AND space=?",photoId,id);
               db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
             }
@@ -1093,6 +1119,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (outcome==="changed") return after("photoChanged");
           if (outcome==="conflict") return management(s,{section,status:"",error:"这里的照片文字已有更新。你的输入还在，没有覆盖已保存的版本。",
             photoDraft:{id:photoId,caption,description,conflict:true}},409);
+          if (typeof outcome==="object") return confirmRemoval("photo",outcome,"确认已失效，或照片、封面已有变化。没有移除照片，请重新核对。",409);
           if (operation==="caption") return go(edit+"?section=photos&done=caption#photo-"+photoId);
           return after(operation==="cover"?"cover":"removed");
         }
@@ -1103,10 +1130,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const changed = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
             if (mod[2]==="approve" && data.get("review_scope")!==s.visibility) throw new InputError("空间展示范围已变化。请核对当前范围后，再决定是否展示这段回忆。",409);
+            if (mod[2]==="delete") {
+              const item = memoryForRemoval();
+              if (!item) return {changes:0};
+              if (!confirmedRemoval("memory",item,data)) return {item};
+            }
             const changed = mod[2]==="approve" ? db.run("UPDATE memories SET approved=1 WHERE id=? AND space=? AND approved=0",mod[1],id) : db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
             if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return changed;
           });
+          if (changed.item) return confirmRemoval("memory",changed.item,"确认已失效，或这段回忆的展示状态已有变化。没有移除回忆，请重新核对。",409);
           return go(moderationHref("/spaces/"+id,mode,page)+"&done="+(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated"));
         }
         if (action==="delete") {

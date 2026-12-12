@@ -209,13 +209,15 @@ function photoList(photos, base, manage, preview) {
   }).join("")+'</ul>';
 }
 
-export function confirmPhotoRemoval(s, photo) {
+export function confirmPhotoRemoval(s, photo, {expires,proof,message}) {
   const base = "/spaces/"+s.id;
   const back = base+"/edit?section=photos#photo-"+photo.id;
-  return page("整理相册","移除这张照片？",photo.cover?"这张照片是当前封面。移除后，相册里的第一张照片会成为新封面。":"移除后，亲友将不能再从纪念空间打开它。此操作不可恢复。",
+  const consequence = photo.cover ? (photo.next ? (photo.next.caption ? '移除后，「'+h(photo.next.caption)+'」会成为新封面。' : '移除后，剩余照片中排在最前的那张会成为新封面。') : '移除后，纪念空间将没有封面照片。') : '';
+  return page("整理相册","移除这张照片？","移除后，亲友将不能再从纪念空间打开它。此操作不可恢复。",
+    notice(message,"error")+(photo.cover?'<p class="quiet">这张照片是当前封面。'+consequence+'</p>':'')+
     '<figure class="album-photo removal-print"><img src="/m/'+s.id+'/photo/'+photo.id+'" alt="'+h(photo.description||photo.caption||"要移除的照片")+'">'+
     (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
-    form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
+    form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
 
 export function album(s, photos, index, {example=false,preview,publish} = {}) {
@@ -412,11 +414,12 @@ function workspaceModeration({mode,current,pages,approved,pending,items}, base, 
     '<h3>'+(isPending?"等待审核的回忆":"已经展示的回忆")+'</h3>'+list+pagesNav;
 }
 
-export function confirmMemoryRemoval(s,item,{mode=item.approved?"published":"pending",page:current=1} = {}) {
+export function confirmMemoryRemoval(s,item,{mode,page:current,expires,proof,message}) {
   const base = "/spaces/"+s.id;
-  return page("审核回忆","移除这段回忆？",item.approved?"移除后，亲友将不能再从纪念空间读到这段回忆。":"移除后，这段回忆将从待审核列表移除，不会展示给其他亲友。",
-    '<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">移除后不可恢复。</p>'+
-    form(moderationAction(base+'/memories/'+item.id+'/delete',mode,current),hidden("confirm","yes")+'<div class="page-actions">'+link(moderationLink(base,mode,current),"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
+  const impact = !item.approved ? "这段回忆仍在等待审核，还未向亲友展示。" : item.visibility==="public" ? "这段回忆已公开展示。移除后，念归不再展示，但无法收回外部副本。" : "这段回忆已向获准访问的亲友展示。移除后，他们将不能再从纪念空间读到它。";
+  return page("审核回忆","移除这段回忆？",impact,
+    notice(message,"error")+'<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">移除后不可恢复。</p>'+
+    form(moderationAction(base+'/memories/'+item.id+'/delete',mode,current),hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+link(moderationLink(base,mode,current),"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
 function workspaceHandover({handover,handoverProof,error},base) {

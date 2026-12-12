@@ -55,6 +55,7 @@ function confirmationForm(markup) {
 }
 const disclosureForm = markup => ({visibility:"public",...confirmationForm(markup)});
 const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationForm(await (await owner(base+"/delete")).text())});
+const removalForm = async (owner,path,fields) => ({...fields,...confirmationForm(await (await owner(path)).text())});
 const sharingPath = base => base+"/edit?section=sharing";
 const inviteForm = async (owner,base,fields) => {
   const page = await (await owner(sharingPath(base))).text();
@@ -684,7 +685,8 @@ test("smaller photo previews obey the same invite and removal rules as the full 
   responseCode(await guest(path+"?size=preview"),200);
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   responseCode(await guest(path+"?size=preview"),404);
-  responseCode(await owner(base+"/photos/"+path.split("/").at(-1)+"/delete",{remove:"yes"}),303);
+  const remove = base+"/photos/"+path.split("/").at(-1)+"/delete";
+  responseCode(await owner(remove,await removalForm(owner,remove,{remove:"yes"})),303);
   responseCode(await owner(path+"?size=preview"),404);
 });
 
@@ -904,6 +906,7 @@ test("memory moderation respects the reviewed audience and requires a separate r
   const screen = await (await owner(review)).text();
   const approve=screen.match(/action="([^"]+\/approve)"/)[1];
   const remove=screen.match(/href="([^"]+\/memories\/[^"]+\/delete)"/)[1];
+  const reviewedPending = await removalForm(owner,remove,{confirm:"yes"});
   assert.match(screen,/这是私密空间/);
   const visibility = await (await owner(base+"/visibility",{visibility:"public"})).text();
   responseCode(await owner(base+"/visibility",disclosureForm(visibility)),303);
@@ -913,13 +916,30 @@ test("memory moderation respects the reviewed audience and requires a separate r
   assert.doesNotMatch(await (await stranger(memorial)).text(),new RegExp(story));
   responseCode(await owner(approve,{review_scope:"public"}),303);
   assert.match(await (await stranger(memorial)).text(),new RegExp(story));
+  const changed = await owner(remove,reviewedPending);
+  responseCode(changed,409);
+  const reviewedPublished = await changed.text();
+  assert.match(reviewedPublished,/已公开展示/);
+  assert.match(reviewedPublished,/没有移除回忆/);
+  assert.match(reviewedPublished,/queue=published/);
+  responseCode(await owner(base+"/visibility",{visibility:"private"}),303);
+  const privateAgain = await owner(remove+"?queue=published",{confirm:"yes",...confirmationForm(reviewedPublished)});
+  responseCode(privateAgain,409);
+  assert.match(await privateAgain.text(),/已向获准访问的亲友展示/);
+  const publishAgain = await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await publishAgain.text())),303);
   responseCode(await stranger(remove),404);
   const confirmation = await owner(remove);
   responseCode(confirmation,200);
   assert.match(await confirmation.text(),new RegExp(story));
   responseCode(await owner(remove,{}),400);
   assert.match(await (await stranger(memorial)).text(),new RegExp(story));
-  responseCode(await owner(remove,{confirm:"yes"}),303);
+  const secondLogin = client();
+  responseCode(await secondLogin("/login/send",{email}),200);
+  responseCode(await secondLogin("/login/verify",{email,code:outbox.get(email)}),303);
+  responseCode(await secondLogin(remove,{confirm:"yes",...confirmationForm(reviewedPublished)}),409);
+  responseCode(await owner(remove,{confirm:"yes",...confirmationForm(reviewedPublished),confirmation_until:String(Date.now()-1)}),409);
+  responseCode(await owner(remove+"?queue=published",{confirm:"yes",...confirmationForm(reviewedPublished)}),303);
   assert.doesNotMatch(await (await stranger(memorial)).text(),new RegExp(story));
 });
 
@@ -978,7 +998,7 @@ test("moderation renders only the requested queue page and returns there after a
   const remove = second.match(/href="([^\"]+\/delete\?queue=published&amp;page=2)"/)[1].replaceAll("&amp;","&");
   const confirmation = await (await owner(remove)).text();
   assert.match(confirmation,/queue=published&amp;page=2/);
-  const done = await owner(remove,{confirm:"yes"});
+  const done = await owner(remove,{confirm:"yes",...confirmationForm(confirmation)});
   responseCode(done,303);
   assert.equal(location(done),published+"&done=moderated");
   const current = await (await owner(location(done))).text();
@@ -1188,13 +1208,24 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   const remove = base+"/photos/"+firstId+"/delete";
   responseCode(await outsider(caption,{caption:"未授权编辑"}),404);
   responseCode(await outsider(remove),404);
-  const texts = async () => {
+  const texts = async (photoId=firstId) => {
     const album = await (await owner(base+"/edit?section=photos")).text();
-    return album.split('<li id="photo-'+firstId+'">')[1].match(/name="text_proof" value="([a-f0-9]{64})"/)[1];
+    return album.split('<li id="photo-'+photoId+'">')[1].match(/name="text_proof" value="([a-f0-9]{64})"/)[1];
   };
   const text_proof = await texts();
+  const outdatedRemoval = await removalForm(owner,remove,{remove:"yes"});
   const description="窗边摆着一壶茶，三位家人围桌而坐。";
   responseCode(await owner(caption,{caption:"搬来新家，1998 年春",description,text_proof}),303);
+  const reviewedAgain = await owner(remove,outdatedRemoval);
+  responseCode(reviewedAgain,409);
+  const removalReview = await reviewedAgain.text();
+  assert.match(removalReview,/没有移除照片/);
+  assert.match(removalReview,/搬来新家，1998 年春/);
+  assert.match(removalReview,/「又见到春天」会成为新封面/);
+  responseCode(await owner(base+"/photos/"+lastId+"/caption",{caption:"又见到春天的午后",text_proof:await texts(lastId)}),303);
+  const successorChanged = await owner(remove,{remove:"yes",...confirmationForm(removalReview)});
+  responseCode(successorChanged,409);
+  assert.match(await successorChanged.text(),/「又见到春天的午后」会成为新封面/);
   responseCode(await owner(caption,{caption:"搬来新家，1998 年春",description,text_proof}),303);
   const blocked = await owner(caption,{caption:"旧标签里的文字",description:"另一段草拟描述",text_proof});
   responseCode(blocked,409);
@@ -1223,7 +1254,14 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   assert.match(await (await owner(remove)).text(),/这张照片是当前封面/);
   responseCode(await owner(remove,{}),404);
   responseCode(await owner(media[0]),200);
-  responseCode(await owner(remove,{remove:"yes"}),303);
+  const beforeCoverChange = await removalForm(owner,remove,{remove:"yes"});
+  responseCode(await owner(base+"/photos/"+lastId+"/cover",{}),303);
+  const changedCover = await owner(remove,beforeCoverChange);
+  responseCode(changedCover,409);
+  assert.doesNotMatch(await changedCover.text(),/这张照片是当前封面/);
+  responseCode(await owner(media[0]),200);
+  responseCode(await owner(base+"/photos/"+firstId+"/cover",{}),303);
+  responseCode(await owner(remove,await removalForm(owner,remove,{remove:"yes"})),303);
   responseCode(await owner(media[0]),404);
   assert.match(await (await owner(read)).text(),new RegExp('class="memorial-print".*'+media[1]));
 });
@@ -1287,7 +1325,8 @@ test("a photo batch can be confirmed again without duplicates, even when the alb
   assert.match(await (await owner(location(replayed))).text(),/不会重复添加/);
   assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,24);
   const original = db.get("SELECT id FROM photos WHERE space=? AND cover=1",space).id;
-  responseCode(await owner(action.replace("/upload","/"+original+"/delete"),{remove:"yes"}),303);
+  const remove = action.replace("/upload","/"+original+"/delete");
+  responseCode(await owner(remove,await removalForm(owner,remove,{remove:"yes"})),303);
   responseCode(await owner(action,batch(),json),200);
   assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,23);
   assert.equal(db.get("SELECT id FROM photos WHERE id=?",original),undefined);
