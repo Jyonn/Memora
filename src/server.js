@@ -732,6 +732,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const size=url.searchParams.get("size");
           const photo=size==="full"?
             db.get("SELECT image FROM photos WHERE id=? AND space=?",photoId,id):
+            size==="cover"?
+              db.get("SELECT c.image FROM photos p JOIN photo_covers c ON c.photo=p.id WHERE p.id=? AND p.space=?",photoId,id):
             size==="preview"?
               db.get("SELECT t.image FROM photos p JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id):
               db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
@@ -756,7 +758,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const memories=db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 4",id);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
           ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasPersonalMemories:true,hasReport:true,hasMoreMemories:memories.length>3}:{}),
-          cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
+          cover:cover?summary(cover):null,coverHasDisplay:Boolean(cover?.coverImage),photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
           memories:memories.slice(0,3)});
       }
       if (path==="/api/invites/visit" && api) {

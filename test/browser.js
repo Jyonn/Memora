@@ -1532,13 +1532,15 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"保存私密空间"}).click();
   await page.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   assert.equal(new URL(page.url()).origin,origin);
-  const visitorContext=await browser.newContext({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const visitorContext=await browser.newContext({viewport:{width:320,height:760},deviceScaleFactor:2,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const outsider=await visitorContext.newPage();
   outsider.setDefaultTimeout(7000);
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
   const id=new URL(memorial).pathname.split("/").at(-1), reading=webOrigin+"/remember/#"+id;
   const sample=await readFile(new URL("../public/assets/windowsill-small.webp",import.meta.url));
   const smallSample=await sharp(sample).resize({width:48}).webp().toBuffer(), previewed=token(12);
+  const middleSample=await sharp(sample).resize({width:144}).webp().toBuffer(), coverId=token(12);
+  const described="窗边摆着一壶茶，阳光落在摊开的相册上。";
   assert.equal((await outsider.goto(memorial)).status(),404);
   await outsider.goto(reading);
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
@@ -1554,9 +1556,12 @@ test("static Pages signs in across origins and creates a private memorial",{time
     }
     db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),collaboratorSpace,owner,recipient,now,now+600000,"unused",now);
     db.run("UPDATE spaces SET story=? WHERE id=?","每次路过窗台，都想起她种的花。",id);
-    db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",token(12),id,"一张合成窗台照片",sample,now);
+    db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",coverId,id,"一张合成窗台照片",sample,now);
+    db.run("INSERT INTO photo_previews VALUES(?,?)",coverId,smallSample);
+    db.run("INSERT INTO photo_covers VALUES(?,?)",coverId,middleSample);
     for (let n=2;n<=8;n++) db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",n===8?laterRemoved:n===7?previewed:token(12),id,"合成相册第 "+n+" 张",sample,now+n);
     db.run("INSERT INTO photo_previews VALUES(?,?)",previewed,smallSample);
+    db.run("UPDATE photos SET description=? WHERE id=?",described,previewed);
     for (const [body,approved] of [["已经审核的合成回忆",1],["不应展示的合成回忆",0]]) {
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
     }
@@ -1658,6 +1663,16 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
   await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===7&&
     [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
+  const coverVariant=origin+"/api/v1/memorials/"+id+"/photos/"+coverId+"?size=cover";
+  assert.ok(observed.includes(coverVariant));
+  assert.equal(await outsider.locator(".pages-reading .memorial-print img").evaluate(img=>img.naturalWidth),144);
+  await outsider.route(coverVariant,route=>route.abort("internetdisconnected"),{times:1});
+  await outsider.reload();
+  await outsider.getByText("当前显示的是较小的封面预览。",{exact:true}).waitFor();
+  assert.equal(await outsider.locator(".pages-reading .memorial-print img").evaluate(img=>img.naturalWidth),48);
+  assert.equal(observed.some(url=>url.includes(coverId+"?size=full")),false);
+  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===7&&
+    [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.naturalWidth>0));
   const author=outsider.getByLabel("署名 · 选填"), draft=outsider.getByLabel("你记得的事");
   const submitMemory=outsider.getByRole("button",{name:"提交给家人"});
   const openPersonal=outsider.getByRole("button",{name:"查看我的回忆"});
@@ -1702,9 +1717,15 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.route(photoUrl+"?size=full",route=>route.abort(),{times:1});
   await outsider.getByRole("link",{name:"合成相册第 7 张"}).click();
   await outsider.getByRole("status").filter({hasText:"第 7 张 / 共 8 张"}).waitFor();
-  const print=outsider.locator(".reading-album .contact-print"), printImage=print.getByRole("img",{name:"合成相册第 7 张"});
+  const print=outsider.locator(".reading-album .contact-print"), printImage=print.getByRole("img",{name:described});
   await print.getByRole("status").filter({hasText:"当前显示的是预览"}).waitFor();
   assert.equal(await printImage.evaluate(image=>image.naturalWidth),48);
+  assert.equal(await print.getByText("合成相册第 7 张",{exact:true}).isVisible(),true);
+  const visualDescription=print.getByText(described,{exact:true});
+  assert.equal(await visualDescription.isVisible(),false);
+  await print.getByText("画面描述",{exact:true}).focus();
+  await outsider.keyboard.press("Enter");
+  await visualDescription.waitFor();
   assert.equal(observed.filter(url=>url===photoUrl+"?size=preview").length,1);
   assert.equal(observed.filter(url=>url.includes("size=full")).length,1);
   await checkLargeText(outsider,"Pages photo preview and recovery");
@@ -1721,12 +1742,14 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const fullLoaded=print.getByRole("status").filter({hasText:"大图已加载"});
   await fullLoaded.waitFor();
   assert.ok(await printImage.evaluate(image=>image.naturalWidth>48));
+  assert.equal(await visualDescription.isVisible(),true);
   assert.equal(await fullLoaded.evaluate(status=>status===document.activeElement),true);
   assert.equal(await outsider.evaluate(url=>fetch(url).then(()=>true,()=>false),previewBlob),false);
   const legacyUrl=origin+"/api/v1/memorials/"+id+"/photos/"+laterRemoved;
   await outsider.route(legacyUrl+"?size=full",route=>route.abort(),{times:1});
   await outsider.keyboard.press("ArrowRight");
   await outsider.getByRole("status").filter({hasText:"第 8 张 / 共 8 张"}).waitFor();
+  assert.equal(await print.getByText("画面描述",{exact:true}).count(),0);
   await print.getByRole("status").filter({hasText:"你可以重新加载大图"}).waitFor();
   assert.equal(await print.getByRole("img").count(),0);
   assert.equal(observed.includes(legacyUrl+"?size=preview"),false);
@@ -1773,7 +1796,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   }
   await turnByTouch(1);
   await outsider.getByRole("status").filter({hasText:"第 7 张 / 共 8 张"}).waitFor();
-  await print.getByRole("img",{name:"合成相册第 7 张"}).waitFor();
+  await printImage.waitFor();
   await turnByTouch(-1);
   await outsider.getByRole("status").filter({hasText:"第 8 张 / 共 8 张"}).waitFor();
   await print.getByRole("img",{name:"合成相册第 8 张"}).waitFor();

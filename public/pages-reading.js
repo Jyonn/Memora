@@ -80,10 +80,11 @@ if (reading) {
     return fetch(api+"/api/v1/memorials/"+path,{...options,credentials:"include",cache:"no-store",redirect:"error",
       referrerPolicy:"no-referrer",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
   }
-  function picture(photo,id,controller,current,cover=false,{full=false,hasPreview=false,urls=imageUrls}={}) {
+  function picture(photo,id,controller,current,cover=false,{full=false,hasPreview=false,coverHasDisplay=false,urls=imageUrls}={}) {
     const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print");
     const frame=full?node("div",undefined,"contact-window"):figure;
     const placeholder=node("span","正在加载照片。","quiet");
+    const coverDegraded=cover?node("p","当前显示的是较小的封面预览。","quiet reading-cover-quality"):null;
     const recovery=node("div",undefined,"contact-recovery"), message=node("p",undefined,"quiet");
     const reload=node("button","重新加载大图","button outline");
     const address=id+"/photos/"+photo.id;
@@ -92,7 +93,16 @@ if (reading) {
     const release=url=>{if (urls.delete(url)) URL.revokeObjectURL(url);};
     frame.append(placeholder);
     if (full) figure.append(frame);
-    if (photo.caption) figure.append(node("figcaption",photo.caption));
+    const caption=photo.caption?node("figcaption",photo.caption):null;
+    if (caption) figure.append(caption);
+    if (coverDegraded) {coverDegraded.hidden=true;figure.append(coverDegraded);}
+    const description=full&&photo.description&&photo.description!==photo.caption?node("details",undefined,"photo-description"):null;
+    if (description) {
+      description.append(node("summary","画面描述"),node("p",photo.description));
+      figure.append(description);
+    }
+    const largerCover=cover&&coverHasDisplay&&!navigator.connection?.saveData&&!matchMedia("(prefers-reduced-data: reduce)").matches&&
+      (matchMedia("(min-width: 561px)").matches||devicePixelRatio>1);
     if (full) {
       message.setAttribute("role","status");
       message.tabIndex=-1;
@@ -102,7 +112,7 @@ if (reading) {
       figure.append(recovery);
       reload.addEventListener("click",()=>load(true));
     }
-    async function show(size) {
+    async function show(size,optional=false) {
       let url;
       try {
         const response=await request(address+size,controller);
@@ -113,7 +123,7 @@ if (reading) {
           if (access.status===404) {
             closeRestricted("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
           } else if (access.status===204) {
-            return "missing";
+            return optional?"unavailable":"missing";
           }
           return "unavailable";
         }
@@ -147,7 +157,11 @@ if (reading) {
         message.textContent="正在重新加载大图。";
       }
       try {
-        const result=await show(full?"?size=full":"");
+        let result=await show(full?"?size=full":largerCover?"?size=cover":"",largerCover);
+        if (largerCover&&result==="unavailable"&&active()) {
+          result=await show("");
+          if (active()&&result==="shown") coverDegraded.hidden=false;
+        }
         if (!active()) return;
         if (result==="shown") {
           if (retrying) {
@@ -173,6 +187,8 @@ if (reading) {
           shown?.remove();
           if (shown) release(shown.src);
           shown=undefined;
+          caption?.remove();
+          description?.remove();
           placeholder.textContent="这张照片已无法打开。";
           placeholder.hidden=false;
           message.textContent="你可以继续翻看其他照片。";
@@ -961,7 +977,7 @@ if (reading) {
     original.href=base;
     if (data.years) display.append(node("p",data.years,"years"));
     display.append(node("p","私密纪念空间","quiet"));
-    if (data.cover&&idPattern.test(data.cover.id)) display.append(picture(data.cover,id,controller,current,true));
+    if (data.cover&&idPattern.test(data.cover.id)) display.append(picture(data.cover,id,controller,current,true,{coverHasDisplay:data.coverHasDisplay===true}));
     const story=section("记得的那些日子");
     chapter(story.firstElementChild,"reading-story");
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));

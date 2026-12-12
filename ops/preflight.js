@@ -270,8 +270,9 @@ if (revokeProbe) {
     const readingPath="/api/v1/memorials/"+path.split("/").at(-1);
     const imageId=photo.split("/").at(-1);
     const readingMedia=readingPath+"/photos/"+imageId;
+    const sized=media.endsWith("?size=cover")?[readingMedia+"?size=cover"]:[];
     const records=readingPath+"/my-memories", report=readingPath+"/report", photoReport=report+"/photo/"+imageId;
-    const destinations=[readingPath,readingMedia,records,report,photoReport];
+    const destinations=[readingPath,readingMedia,...sized,records,report,photoReport];
     if (pages) {
       phase="website handoff";
       const opted=await get(receipt+"?reader=web",{headers:{cookie}});
@@ -298,9 +299,11 @@ if (revokeProbe) {
       assert.equal(data.visibility,"private");
       assert.equal(data.name,"念归撤销验收");
       assert.ok(data.photos.some(item=>readingMedia.endsWith("/"+item.id)));
-      const picture=await getReading(readingMedia,{cookie,expected:200});
-      assert.match(picture.headers.get("content-type")||"",/^image\/webp$/);
-      assert.ok((await picture.arrayBuffer()).byteLength>0);
+      for (const route of [readingMedia,...sized]) {
+        const picture=await getReading(route,{cookie,expected:200});
+        assert.match(picture.headers.get("content-type")||"",/^image\/webp$/);
+        assert.ok((await picture.arrayBuffer()).byteLength>0);
+      }
       phase="personal memories and feedback forms";
       const onlyMine=await getReading(records,{cookie,expected:200});
       assert.deepEqual(await onlyMine.json(),{items:[],page:1,pages:1,total:0});

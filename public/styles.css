@@ -303,6 +303,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .pages-reading h2[id^="reading-"] { scroll-margin-block-start: 1rem; }
 }
 .pages-reading .memorial-print { margin-top: 1.2rem; }
+.reading-cover-quality { margin-top: .35rem; font-size: .82rem; }
+.reading-album .photo-description { margin-top: .4rem; }
 .pages-reading .memorial-section { margin-block: 1.5rem; }
 .pages-reading .reading-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pages-reading .reading-print { padding: .35rem; border: 1px solid var(--line); background: var(--ivory); }
