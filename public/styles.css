@@ -688,6 +688,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 }
 .invitation-cover {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   align-items: center;
   min-width: 0;
@@ -697,6 +698,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 }
 .invitation-cover .invitation-envelope { align-self: start; border-color: #666862; }
 .invitation-cover .invitation-label, .invitation-cover .invitation-edition { color: #d9dcd3; }
+.invitation-cover .invitation-edition { overflow-wrap: anywhere; }
 .invitation-cover h1 {
   font-size: clamp(2.55rem, 6vw, 5.15rem);
   line-height: 1.07;
@@ -741,7 +743,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 .reading-edition .reading-album.album-edition { padding: 0 0 1rem; border: 0; border-block: 1px solid var(--line); background: var(--paper); }
 .reading-edition .reading-album.album-edition > h3 { margin-top: .85rem; }
 @media (max-width: 44rem) {
-  .invitation-paper { grid-template-columns: 1fr; }
+  .invitation-paper { grid-template-columns: minmax(0, 1fr); }
   .invitation-cover h1 { margin-block: 1.15rem; }
   .album-edition.album-sheet .photo-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
 }
