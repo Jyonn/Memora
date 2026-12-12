@@ -327,6 +327,13 @@ function shareTools(id,{copy,confirmation,share,title}) {
     '<span class="quiet" role="status" data-copy-status></span>';
 }
 
+function invitationMessage(address) {
+  const text = "想邀请你来念归，一起记得。打开下面的链接，无需注册。\n"+address;
+  return '<details class="invitation-message"><summary>带一段邀请说明</summary><p class="quiet">可直接发给亲友。下方的文字修改不会保存到念归。</p>'+
+    '<label class="field"><span>给亲友的邀请文字</span><textarea id="invitation-message" rows="4" spellcheck="false" autocomplete="off" maxlength="1000" data-invitation-note="'+h(address)+'">'+h(text)+'</textarea></label>'+
+    '<div class="page-actions" data-share-tools><button type="button" class="button outline" data-copy="invitation-message" data-copied="邀请文字已复制" hidden>复制邀请文字</button><span class="quiet" role="status" data-copy-status></span></div></details>';
+}
+
 function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTicket,inviteLabel,inviteDays,pilot,publicAddress}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
   const scope = pilot ? '<p class="quiet">封闭试用期间，空间保持私密，只能通过邀请访问，不会被搜索引擎收录。</p>' : form(base+'/visibility',
@@ -340,7 +347,7 @@ function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTick
     '<a class="text-link" href="'+h(publicAddress)+'" target="_blank" rel="noopener">打开公开页（新标签页）</a></div></section>':"";
   const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions" data-share-tools>'+
     shareTools("invite-address",{copy:"复制链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+
-    link(base+'/invites/'+fresh.id+'/scan',"当面扫码","outline")+'</div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
+    link(base+'/invites/'+fresh.id+'/scan',"当面扫码","outline")+'</div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p>'+invitationMessage(fresh.address)+'</div>' : "";
   return share+publicShare+'<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。'+(publicAddress?"受邀亲友在链接有效期内，改回私密后仍可凭这份邀请进入。":"")+'</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',hidden("invite_ticket",inviteTicket)+input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+

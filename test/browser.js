@@ -366,7 +366,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("button",{name:"生成邀请链接"}).click();
   const inviteLink = await family.getByLabel("复制这条邀请链接").inputValue();
   assert.notEqual(inviteLink,publicLink);
-  const inviteTools = family.locator(".share-ready [data-share-tools]");
+  const inviteTools = family.locator(".share-ready > [data-share-tools]");
   await family.waitForLoadState("domcontentloaded");
   await publicRegion.getByRole("button",{name:"复制公开链接"}).click();
   await publicRegion.getByRole("status").filter({hasText:"公开链接已复制"}).waitFor();
@@ -379,6 +379,20 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.deepEqual(await family.evaluate(()=>window.memoraShareTest.shares),[
     {title:"念归 · 公开纪念空间",url:publicLink},{title:"念归 · 亲友邀请",url:inviteLink},
   ]);
+  await family.getByText("带一段邀请说明",{exact:true}).click();
+  const note = family.getByLabel("给亲友的邀请文字");
+  const suggested = await note.inputValue();
+  assert.ok(suggested.endsWith("\n"+inviteLink));
+  assert.doesNotMatch(suggested,/周静宜|公开时发的合成邀请/);
+  await note.fill("等方便时再来看看。\n"+inviteLink);
+  await family.getByRole("button",{name:"复制邀请文字"}).click();
+  await family.getByRole("status").filter({hasText:"邀请文字已复制"}).waitFor();
+  assert.equal(await family.evaluate(()=>window.memoraShareTest.copies.at(-1)),"等方便时再来看看。\n"+inviteLink);
+  await note.fill("不小心删掉了邀请地址。");
+  await family.getByRole("button",{name:"复制邀请文字"}).click();
+  await family.getByRole("status").filter({hasText:"没有完整的原链接"}).waitFor();
+  assert.equal(await family.evaluate(()=>window.memoraShareTest.copies.length),3);
+  await note.fill(suggested);
   await family.evaluate(()=>{window.memoraShareTest.rejectCopy=true;});
   await publicRegion.getByRole("button",{name:"复制公开链接"}).click();
   await publicRegion.getByRole("status").filter({hasText:"请手动复制"}).waitFor();

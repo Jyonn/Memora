@@ -53,6 +53,11 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const source = document.getElementById(button.dataset.copy);
     const status = (button.closest("[data-share-tools], .invite-result") || button.parentElement).querySelector("[data-copy-status]");
+    if (source.hasAttribute("data-invitation-note") && !source.value.split(/\s+/).includes(source.dataset.invitationNote)) {
+      status.textContent = "邀请文字中没有完整的原链接。请把原链接单独放一行，或使用「复制链接」。";
+      source.focus();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(source.value);
       status.textContent = button.dataset.copied || "链接已复制";
