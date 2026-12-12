@@ -48,6 +48,36 @@ function selectShareAddress(source) {
     return source.selectionStart===0 && source.selectionEnd===source.value.length;
   } catch { return false; }
 }
+const spaceSearch = document.querySelector("[data-space-search]");
+if (spaceSearch) {
+  const field = spaceSearch.querySelector("input");
+  const status = spaceSearch.querySelector("[data-space-search-status]");
+  const normalize = value=>value.normalize("NFKC").toLowerCase().replace(/[\s·•\-–—]+/g,"");
+  const groups = [...document.querySelectorAll("[data-space-group]")].map(group=>({group,items:[...group.querySelectorAll("[data-space-title]")]
+    .map(item=>({item,words:normalize(item.dataset.spaceTitle)+" "+normalize(item.dataset.spaceYears)}))}));
+  function filterSpaces() {
+    const query = normalize(field.value);
+    let count = 0;
+    for (const {group,items} of groups) {
+      let matches = 0;
+      for (const {item,words} of items) {
+        item.hidden = Boolean(query) && !words.includes(query);
+        if (!item.hidden) matches++;
+      }
+      group.hidden = matches===0;
+      count += matches;
+    }
+    status.textContent = !query ? "" : count ? "找到 "+count+" 个空间。" : "没有找到匹配的空间。可以清除搜索或少输几个字。";
+  }
+  spaceSearch.hidden = false;
+  field.addEventListener("input",filterSpaces);
+  field.addEventListener("keydown",event=>{
+    if (event.key!=="Escape" || !field.value) return;
+    field.value = "";
+    filterSpaces();
+  });
+  filterSpaces();
+}
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.hidden = false;
   button.addEventListener("click", async () => {

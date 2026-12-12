@@ -97,6 +97,12 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .space-list, .invite-list, .entry-list, .photo-grid { list-style: none; padding: 0; }
 .space-list li, .invite-list li { display: flex; justify-content: space-between; align-items: center; gap: .65rem 1.1rem; padding-block: 1rem; border-bottom: 1px solid var(--line); }
 .space-list h2 { overflow-wrap: anywhere; font-size: 1.6rem; }
+.owned-spaces, .shared-spaces { margin-top: 1.6rem; }
+.space-list h3 { overflow-wrap: anywhere; font-size: 1.38rem; }
+.space-search { margin-top: 1.5rem; padding-block: .8rem; border-block: 1px solid var(--line); }
+.space-search .field { max-width: 30rem; }
+.space-search p { margin-top: .35rem; }
+.space-search p:empty { display: none; }
 .dashboard-queue { display: block; color: var(--forest-deep); padding-block: .25rem; }
 .incoming { border-left: 2px solid var(--forest); padding: .7rem 1rem; margin-top: 1.5rem; background: var(--fern); }
 .incoming h2 { font-size: 1.35rem; }

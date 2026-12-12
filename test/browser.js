@@ -246,6 +246,37 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const createdY=await family.getByRole("status").filter({hasText:"私密空间已创建"}).evaluate(el=>el.getBoundingClientRect().top+scrollY);
   const indexY=await mobileMenu.evaluate(el=>el.getBoundingClientRect().top+scrollY);
   assert.ok(createdY<indexY);
+  const directory = await familyContext.newPage();
+  directory.setDefaultTimeout(8000);
+  await directory.setViewportSize({width:320,height:760});
+  await directory.goto(origin+"/spaces");
+  assert.equal(await directory.getByRole("searchbox",{name:"查找空间"}).count(),0);
+  for (const [name,years] of [["合成纪念甲","1951–2020"],["合成纪念乙","1961–2021"]]) {
+    await directory.goto(origin+"/spaces/new");
+    await directory.getByLabel("纪念的人").fill(name);
+    await directory.getByLabel("生卒年份").fill(years);
+    await directory.getByRole("button",{name:"保存私密空间"}).click();
+    await directory.getByRole("heading",{name,exact:true}).waitFor();
+  }
+  await directory.goto(origin+"/spaces");
+  const search = directory.getByRole("searchbox",{name:"查找空间",exact:true});
+  await search.fill("１９５１ — ２０２０");
+  await directory.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
+  assert.equal(await directory.getByRole("link",{name:"管理：合成纪念甲"}).isVisible(),true);
+  assert.equal(await directory.getByRole("link",{name:"管理：合成纪念乙"}).count(),0);
+  assert.equal(directory.url(),origin+"/spaces");
+  await search.fill("没有对应的名字");
+  await directory.getByRole("status").filter({hasText:"没有找到匹配的空间"}).waitFor();
+  await checkLargeText(directory,"Find memorial spaces");
+  await checkAccessibility(directory);
+  await search.press("Escape");
+  assert.equal(await search.inputValue(),"");
+  assert.equal(await directory.getByRole("link",{name:"管理：周静宜"}).isVisible(),true);
+  await search.fill("静宜");
+  await directory.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
+  await directory.getByRole("link",{name:"管理：周静宜"}).click();
+  await directory.waitForURL(management,{waitUntil:"domcontentloaded"});
+  await directory.close();
   assert.equal(await family.locator(".top nav").evaluate(nav=>nav.getBoundingClientRect().height<54),true);
   await family.setViewportSize({width:1440,height:1000});
   const sections = family.getByRole("navigation",{name:"空间管理",exact:true});

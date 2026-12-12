@@ -390,7 +390,7 @@ test("a repeated creation opens the same space without overwriting it or recreat
   assert.equal(rerender.match(/name="creation_ticket" value="([^"]+)"/)[1],ticket);
   const base = original.location.split("/edit")[0];
   const dashboard = await (await owner("/spaces")).text();
-  assert.equal((dashboard.match(/只创建一次/g)||[]).length,1);
+  assert.equal((dashboard.match(/data-space-title="只创建一次"/g)||[]).length,1);
   assert.match(await (await owner(base.replace("/spaces/","/m/"))).text(),/原来的故事/);
   responseCode(await owner(base+"/delete",await deletionForm(owner,base,data.name)),303);
   responseCode(await owner("/spaces/create",data,json),409);

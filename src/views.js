@@ -88,13 +88,18 @@ export function login({email, phase, next, error, sent, development, rehearsal, 
 }
 
 export function dashboard(items, email, message, incoming = [], frienden, {shared=[],requests=[]} = {}) {
+  const filter = items.length+shared.length>=3 ? '<section class="space-search" hidden data-space-search aria-label="查找空间">'+
+    '<label class="field"><span>查找空间</span><input type="search" maxlength="80" placeholder="输入名字或年份" aria-describedby="space-search-help" autocomplete="off"></label>'+
+    '<p class="quiet" id="space-search-help">只查找你负责或协管的空间。</p><p role="status" class="quiet" data-space-search-status></p></section>' : '';
+  const manageLink = (s, collaborative=false) => '<a class="button outline" href="/spaces/'+s.id+'/edit" aria-label="'+(collaborative?"打开协管空间":"管理")+'：'+h(s.name)+'">'+(collaborative?"打开协管空间":"管理")+icon("arrow")+'</a>';
   return page("我的念归","我的纪念空间","这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     (requests.length ? '<section class="incoming"><h2>收到的协管邀请</h2><ul class="space-list">'+requests.map(item=>'<li><div><h3>家人邀请你协管</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/collaborate/"+item.id,"核对协管邀请","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
-    (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span>'+
-      (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
-    (shared.length?'<section class="shared-spaces"><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link("/spaces/"+s.id+"/edit","打开协管空间","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
+    filter+
+    (items.length ? '<section class="owned-spaces" data-space-group><h2>我负责的空间</h2><ul class="space-list">'+items.map(s=>'<li data-space-title="'+h(s.name)+'" data-space-years="'+h(s.years)+'"><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h3><a href="/m/'+s.id+'">'+h(s.name)+'</a></h3><span class="quiet">'+h(s.years||date(s.created))+'</span>'+
+      (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s)+'</li>').join("")+'</ul></section>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
+    (shared.length?'<section class="shared-spaces" data-space-group><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li data-space-title="'+h(s.name)+'" data-space-years="'+h(s.years)+'"><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.years?'<span class="quiet">'+h(s.years)+'</span>':'')+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s,true)+'</li>').join("")+'</ul></section>':"")+
     '<p class="quiet account-note">当前账号：'+h(email)+' · <a href="/account/security">账号安全</a></p>'+
     (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
