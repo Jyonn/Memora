@@ -21,4 +21,6 @@
 
 在站外运行 `npm run check:domain-split`，核对 DNSPod 每台权威服务器上的主域 CNAME 和 API A 记录、Pages 首页证书、后端健康状态，以及 API 是否只放行配置的官网来源。该命令不写 DNS、不登录、不发送邮件；任何一项未通过都会返回非零。不要用通过的 DNS 检查代替实际收件、试用和离线恢复验收。
 
+可先手动启动 `Publish Memora public pages`，勾选 `verify_opening_only`，只检查不发布。该模式与正式互动发布共用同一门槛：除双域检查外，还核对正式隐私说明、匿名访问管理目录和私密图片被拒绝，以及写入端点的来源预检。它只发送读取和 `OPTIONS` 请求，不会发邮件、登录、创建或撤销邀请。启用互动版后，每次发布都会先通过同一检查；任一项失败会停止在上传前并保留已发布版本。筹备版本可独立发布，不需要打开 API。真人试用、真实收件、备份恢复和友间批准仍不能用这项检查替代。
+
 参见 [GitHub Pages 自定义域名](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) 和 [GitHub Actions 发布来源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。

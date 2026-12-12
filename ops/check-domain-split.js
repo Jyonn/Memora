@@ -5,7 +5,7 @@ import { appHost } from "./build-pages.js";
 const webHost = "memora.jyonn.space", zone = "jyonn.space", repository = "jyonn.github.io";
 const cloud = "175.178.125.57", apiHost = new URL(appHost).hostname, origin = "https://"+webHost;
 
-export async function checkSplit({dns,fetchPage}, report=console.log) {
+export async function checkSplit({dns,fetchPage,opening=false}, report=console.log) {
   let failures=0;
   async function check(label,run) {
     try { if (await run()) {report("OK      "+label); return true;} }
@@ -49,12 +49,40 @@ export async function checkSplit({dns,fetchPage}, report=console.log) {
     const reply=await fetchPage(appHost+"/api/v1/session",{headers:{Origin:"https://other.example.org"}});
     return reply.status===403&&!reply.headers.has("access-control-allow-origin");
   });
+  if (opening) {
+    await check("API privacy notice identifies the operator, support contact, and retention ceiling",async()=>{
+      const reply=await fetchPage(appHost+"/privacy");
+      if (reply.status!==200) return false;
+      const markup=await reply.text();
+      const retention=markup.match(/data-backup-retention="([1-9]\d{0,2})"/);
+      return /data-service-operator>[^<]+<\/dd>/.test(markup)&&/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(markup)&&Boolean(retention&&Number(retention[1])<=365);
+    });
+    const api=(path,options)=>fetchPage(appHost+"/api/v1/"+path,options);
+    const exact=reply=>reply.headers.get("access-control-allow-origin")===origin&&reply.headers.get("access-control-allow-credentials")==="true";
+    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],["memorials/________________/access",404],["memorials/________________/photos/________________?size=full",404]]) {
+      await check("Anonymous Pages request is denied: "+path,async()=>{
+        const reply=await api(path,{headers:{Origin:origin}});
+        return reply.status===code&&exact(reply)&&reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie")&&
+          typeof (await reply.json()).error==="string";
+      });
+    }
+    for (const path of ["login/send","login/verify","spaces","invites/visit","memorials/________________/memory"]) {
+      await check("Only the website may preflight a write: "+path,async()=>{
+        const headers={Origin:origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"};
+        const good=await api(path,{method:"OPTIONS",headers});
+        const denied=await api(path,{method:"OPTIONS",headers:{...headers,Origin:"https://other.example.org"}});
+        return good.status===204&&exact(good)&&good.headers.get("access-control-allow-methods")==="POST"&&!good.headers.has("set-cookie")&&
+          denied.status===403&&!denied.headers.has("access-control-allow-origin")&&!denied.headers.has("set-cookie");
+      });
+    }
+  }
   report("Read-only. Verify real email, identity and recovery separately before enabling the official entry.");
   return failures===0;
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
-  if (process.argv.length!==2) throw new Error("Usage: npm run check:domain-split");
+  const [mode,...extra]=process.argv.slice(2);
+  if (extra.length||(mode&&mode!=="--opening")) throw new Error("Usage: npm run check:domain-split -- [--opening]");
   const find=new Resolver({timeout:2000,tries:2});
   const dns={
     authority:domain=>find.resolveNs(domain),
@@ -65,5 +93,5 @@ if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
       return direct.resolve(name,type);
     },
   };
-  process.exitCode=await checkSplit({dns,fetchPage:(url,options)=>fetch(url,{...options,redirect:"error",signal:AbortSignal.timeout(6500)})})?0:1;
+  process.exitCode=await checkSplit({dns,opening:mode==="--opening",fetchPage:(url,options)=>fetch(url,{...options,credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6500)})})?0:1;
 }

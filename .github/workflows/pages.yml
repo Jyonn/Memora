@@ -1,6 +1,11 @@
 name: Publish Memora public pages
 on:
   workflow_dispatch:
+    inputs:
+      verify_opening_only:
+        description: Check the public launch gates without changing the deployed site
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -22,11 +27,16 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - run: node --test test/pages.test.js
+      - run: node --test test/pages.test.js test/domain-split.test.js
+      - name: Verify interactive launch prerequisites
+        if: inputs.verify_opening_only || vars.MEMORA_PAGES_START == '1'
+        run: npm run check:domain-split -- --opening
       - run: npm run build:pages -- pages-output
+        if: '!inputs.verify_opening_only'
         env:
           MEMORA_PAGES_START: '${{ vars.MEMORA_PAGES_START }}'
       - name: Confirm the artifact matches the selected opening mode
+        if: '!inputs.verify_opening_only'
         env:
           MEMORA_PAGES_START: '${{ vars.MEMORA_PAGES_START }}'
         run: |
@@ -40,7 +50,9 @@ jobs:
             test ! -e pages-output/remember
           fi
       - uses: actions/upload-pages-artifact@v4
+        if: '!inputs.verify_opening_only'
         with:
           path: pages-output
       - id: deployment
+        if: '!inputs.verify_opening_only'
         uses: actions/deploy-pages@v4
