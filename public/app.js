@@ -64,8 +64,12 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   let active;
   let confirmationPending = false;
   let currentFiles = [];
+  const batchLimit = Math.min(Number(photoForm.dataset.remaining),6);
+  const byteLimit = 24 * 1024 * 1024;
+  const fileLimit = 8 * 1024 * 1024;
+  const canPreview = typeof URL.createObjectURL === "function";
   photoForm.classList.add("photo-upload-enhanced");
-  const canConvertHeic = typeof URL.createObjectURL === "function" && typeof HTMLCanvasElement.prototype.toBlob === "function";
+  const canConvertHeic = canPreview && typeof HTMLCanvasElement.prototype.toBlob === "function";
   if (canConvertHeic) {
     picker.accept += ",image/heic,image/heif,.heic,.heif";
     formatHelp.textContent = "HEIC 照片会尝试在本机转换为 JPG，原片不会上传。如果浏览器打不开，可先另存为 JPG 或 PNG。";
@@ -127,26 +131,36 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
       if (canvas) canvas.width = canvas.height = 1;
     }
   }
-  const fileKey = file => [file.name,file.size,file.lastModified].join(":");
+  function previewFor(file) {
+    if (!canPreview) return "";
+    const kind = isHeic(file) ? "image/heic" : ["image/jpeg","image/png","image/webp"].includes(file.type) ? file.type : "";
+    return kind ? URL.createObjectURL(file.slice(0,file.size,kind)) : "";
+  }
   const renderSelection = focus => {
-    const files = currentFiles.map(entry=>entry.file);
-    const remaining = Number(photoForm.dataset.remaining);
-    const oversized = files.findIndex(file => file.size > 8 * 1024 * 1024 || !file.size);
-    const tooMany = files.length > Math.min(remaining,6);
-    const total = files.reduce((sum,file)=>sum+file.size,0);
-    const issue = tooMany ? "目前最多还能选择 " + Math.min(remaining,6) + " 张，请重新选择。" :
-      oversized >= 0 ? "第 " + (oversized+1) + " 张是空文件或超过 8 MB，请重新选择。" :
-      total > 24 * 1024 * 1024 ? "所选照片合计超过 24 MB，请分批上传。" : "";
-    fileStatus.textContent = issue || "已选 " + files.length + " 张。";
+    fileStatus.textContent = "已选 " + currentFiles.length + " / " + batchLimit + " 张";
     details.replaceChildren();
     uploadError.hidden = true;
-    picker.required = !files.length;
-    picker.setCustomValidity(issue);
-    selection.hidden = !files.length;
+    picker.required = !currentFiles.length;
+    selection.hidden = !currentFiles.length;
     oneCaption.hidden = true;
-    for (const [index,entry] of currentFiles.slice(0,24).entries()) {
+    for (const [index,entry] of currentFiles.entries()) {
       const {file} = entry;
       const row = document.createElement("li");
+      const print = document.createElement("div");
+      print.className = "selection-print";
+      print.setAttribute("aria-hidden","true");
+      const folio = document.createElement("span");
+      folio.className = "print-number";
+      folio.textContent = String(index+1).padStart(2,"0");
+      print.append(folio);
+      if (entry.preview) {
+        const image = new Image();
+        image.alt = "";
+        image.decoding = "async";
+        image.addEventListener("error",()=>image.remove(),{once:true});
+        image.src = entry.preview;
+        print.prepend(image);
+      }
       const label = document.createElement("label");
       label.className = "field";
       const title = document.createElement("span");
@@ -164,11 +178,12 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
       remove.setAttribute("aria-label","移除第 " + (index+1) + " 张照片：" + file.name);
       remove.addEventListener("click",()=>{
         if (active) return;
+        if (entry.preview) URL.revokeObjectURL(entry.preview);
         currentFiles.splice(index,1);
         renderSelection(index);
       });
       label.append(title,name,input);
-      row.append(label,remove);
+      row.append(print,label,remove);
       details.append(row);
     }
     if (focus !== undefined) {
@@ -178,9 +193,21 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   };
   oneCaption.hidden = true;
   picker.addEventListener("change", () => {
-    const captions = new Map(currentFiles.map(({file,caption})=>[fileKey(file),caption]));
-    currentFiles = Array.from(picker.files,file=>({file,caption:captions.get(fileKey(file)) || ""}));
+    const picked = Array.from(picker.files);
     picker.value = "";
+    if (!picked.length) return;
+    const invalid = picked.findIndex(file=>!file.size || file.size>fileLimit);
+    const total = picked.reduce((sum,file)=>sum+file.size,currentFiles.reduce((sum,entry)=>sum+entry.file.size,0));
+    const issue = currentFiles.length+picked.length>batchLimit ? "这一批最多可放 " + batchLimit + " 张。请少选几张，或先上传已选照片。" :
+      invalid>=0 ? "这次所选的第 " + (invalid+1) + " 张是空文件或超过 8 MB。请重新选择。" :
+      total>byteLimit ? "这一批照片合计不能超过 24 MB。请少选几张，或先上传已选照片。" : "";
+    if (issue) {
+      uploadError.textContent = issue + " 这次没有加入，原来的照片和说明未改动。";
+      uploadError.hidden = false;
+      uploadError.focus();
+      return;
+    }
+    currentFiles.push(...picked.map(file=>({file,caption:"",preview:previewFor(file)})));
     renderSelection();
   });
   function lockSelection(disabled) {

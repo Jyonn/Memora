@@ -226,12 +226,22 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const table = testHeic
     ? {name:"table.HEIC",mimeType:"image/heic",buffer:await readFile("test/fixtures/synthetic-family-table.heic")}
     : {name:"table.webp",mimeType:"image/webp",buffer:await readFile("public/assets/archive-table.webp")};
-  await family.getByLabel("选择照片").setInputFiles([
-    {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")},
-    {name:"camera.HEIC",mimeType:"image/heic",buffer:Buffer.from("unsupported fixture")},
-    table,
-  ]);
+  const picker = family.getByLabel("选择照片");
+  await picker.focus();
+  const chooser = family.waitForEvent("filechooser");
+  await family.keyboard.press("Space");
+  const windowFile = {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")};
+  await (await chooser).setFiles(windowFile);
   await family.getByLabel("第 1 张说明 · 选填").fill("窗边的枝叶");
+  const localPreview = family.locator(".selection-print img").first();
+  await family.waitForFunction(()=>document.querySelector(".selection-print img")?.naturalWidth>0);
+  assert.match(await localPreview.getAttribute("src"),/^blob:/);
+  await picker.setInputFiles(Array.from({length:6},(_,i)=>({...windowFile,name:"extra-"+i+".webp"})));
+  await family.getByRole("alert").filter({hasText:"这次没有加入，原来的照片和说明未改动"}).waitFor();
+  assert.equal(await family.locator("[data-selection-list] li").count(),1);
+  await picker.setInputFiles([{name:"camera.HEIC",mimeType:"image/heic",buffer:Buffer.from("unsupported fixture")},table]);
+  assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"窗边的枝叶");
+  await family.getByRole("status").filter({hasText:"已选 3 / 6 张"}).waitFor();
   await family.getByLabel("第 3 张说明 · 选填").fill("家里的饭桌");
   const uploadEndpoint = memorial.replace("/m/","/spaces/")+"/photos/upload";
   const unexpected = [];
@@ -245,6 +255,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(family);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"album-retry-mobile.png"),fullPage:true});
+  await family.setViewportSize({width:320,height:700});
+  await checkLargeText(family,"Queued photo previews");
+  await family.setViewportSize({width:390,height:844});
   await family.getByRole("button",{name:"移除第 2 张照片：camera.HEIC"}).click();
   assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"窗边的枝叶");
   assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");

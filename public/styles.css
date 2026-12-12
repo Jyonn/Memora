@@ -176,11 +176,22 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .photo-upload { background: var(--ivory); border: 1px solid var(--line); padding: clamp(.85rem,2.2vw,1.35rem); }
 .photo-upload .single-caption, .photo-selection { width: 100%; min-width: 0; }
 .photo-upload ::file-selector-button { font: inherit; font-size: .88rem; border: 1px solid var(--line); background: var(--fern); color: var(--ink); padding: .38rem .58rem; margin-right: .6rem; cursor: pointer; }
-.photo-upload-enhanced input[type=file] { color: transparent; }
-.photo-selection ol { margin-block: .55rem 0; display: grid; gap: .6rem; padding-left: 1.3rem; }
-.photo-selection li { position: relative; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
-.photo-selection li .field > span { padding-inline-end: 4rem; }
-.photo-selection li > button { position: absolute; inset: -.55rem -.2rem auto auto; padding-inline: .35rem; }
+.photo-upload-enhanced .photo-picker { position: relative; width: fit-content; max-width: 100%; }
+.photo-upload-enhanced .photo-picker input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
+.photo-upload-enhanced .photo-picker > span { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .4rem .85rem; border: 1px solid var(--control); border-radius: .34rem; color: var(--forest-deep); cursor: pointer; }
+.photo-upload-enhanced .photo-picker:focus-within > span { outline: 2px solid var(--forest); outline-offset: 3px; }
+.photo-upload-enhanced .photo-picker:has(input:disabled) > span { opacity: .6; cursor: wait; }
+.photo-selection ol { margin: .55rem 0 0; padding: 0; list-style: none; }
+.photo-selection li { display: grid; grid-template-columns: clamp(3rem,16%,5.5rem) minmax(0,1fr) auto; align-items: start; gap: .65rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.photo-selection .field { min-width: 0; overflow-wrap: anywhere; }
+.selection-print { display: grid; padding: .2rem; border: 1px solid var(--line); background: var(--paper); }
+.selection-print img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--soft); }
+.selection-print .print-number { padding: .1rem .12rem; color: var(--muted); font-size: .7rem; }
+.photo-selection li > button { padding-inline: .35rem; }
+@media (max-width: 400px) {
+  .photo-selection li { grid-template-columns: minmax(0,20%) minmax(0,1fr); }
+  .photo-selection li > button { grid-column: 2; justify-self: start; }
+}
 .photo-formats { font-size: .84rem; }
 .photo-selection li small, .managed-photos figcaption { overflow-wrap: anywhere; }
 .photo-selection > p { color: var(--forest-deep); }
