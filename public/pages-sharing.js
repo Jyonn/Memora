@@ -5,6 +5,7 @@ if (workspace) {
   const list=workspace.querySelector("[data-invite-list]"), ready=workspace.querySelector("[data-share-result]");
   const address=ready.querySelector("input"), fallback=workspace.querySelector("[data-share-settings]");
   const title=workspace.querySelector("[data-share-name]"), publicHint=workspace.querySelector("[data-public-hint]");
+  const stop=workspace.querySelector("[data-sharing-stop]"), stopLink=stop.querySelector("[data-stop-visitors]");
   const audience=workspace.querySelector("[data-sharing-audience]"), preview=workspace.querySelector("[data-sharing-preview]");
   const expired=workspace.querySelector("[data-expired-invites]"), expiredList=expired.querySelector("[data-expired-list]");
   const renewal=workspace.querySelector("[data-renew-expiry]");
@@ -46,6 +47,8 @@ if (workspace) {
     main.hidden=fallback.hidden=true;
     fallback.removeAttribute("href");
     preview.removeAttribute("href");
+    stop.hidden=true;
+    stopLink.removeAttribute("href");
     audience.textContent="";
     publiclyVisible=false;
     list.replaceChildren();
@@ -95,6 +98,7 @@ if (workspace) {
   function draw({invites,expired:old=[],public:visible}) {
     if (typeof visible==="boolean") publiclyVisible=visible;
     publicHint.hidden=!publiclyVisible;
+    stop.hidden=!publiclyVisible&&!invites.length;
     list.replaceChildren();
     audience.textContent=publiclyVisible?"公开空间 · 任何人都可以访问。":invites.length?"私密空间 · 有 "+invites.length+" 条有效邀请。亲友凭邀请访问。":"私密空间 · 还没有有效邀请，仅负责人和协管可以访问。";
     drawExpired(old);
@@ -110,15 +114,20 @@ if (workspace) {
         if (current!==counter) return;
         if (show(data.invite,visibility)) status.textContent="已打开原邀请，未延长有效期。";
       })));
-      const confirm=node("details",undefined,"manage-fold"), wording=node("p","此链接及已用它进入的浏览器都会失去访问权限。其他邀请不受影响。","quiet");
-      confirm.append(node("summary","撤销这条邀请"),wording,button("确认撤销",()=>run("正在撤销邀请。",async current=>{
+      const confirm=node("details",undefined,"manage-fold"), summary=node("summary","撤销这条邀请");
+      summary.setAttribute("aria-label","撤销这条邀请："+label);
+      const wording=node("p","此链接会失效，通过它取得的访客权限也会撤销。其他邀请不受影响。"+
+        (publiclyVisible?"空间仍是公开的，公开地址不会关闭。":"如果空间在其他设备上改为公开，撤销也不会关闭公开地址。"),"quiet");
+      confirm.append(summary,wording,button("确认撤销",()=>run("正在撤销邀请。",async current=>{
+        if (shown===invite.id) hideLink();
         const data=await request("/"+invite.id+"/revoke",new URLSearchParams({confirm:"yes"}));
         if (current!==counter) return;
         draw(data);
         status.textContent="已撤销这条邀请。";
         status.tabIndex=-1;
         status.focus();
-      })),button("保留邀请",()=>{confirm.open=false;confirm.querySelector("summary").focus();},"quiet-button"));
+      },cause=>!cause.status||cause.status>=500?"没收到撤销确认，已收起这条链接。请先刷新列表核对，或重试撤销同一条邀请。":null)),
+      button("保留邀请",()=>{confirm.open=false;summary.focus();},"quiet-button"));
       actions.append(confirm);
       item.append(caption,actions);
       group.append(item);
@@ -195,6 +204,7 @@ if (workspace) {
     if (!idPattern.test(id)) {fail("请从「我的纪念空间」选择要分享的空间。");return;}
     controller=new AbortController();
     fallback.href=api+"/spaces/"+id+"/edit?section=sharing";
+    stopLink.href=api+"/spaces/"+id+"/visitors/close";
     fallback.hidden=false;
     run("正在核对邀请权限。",async (current,visibility)=>{
       const data=await request("");

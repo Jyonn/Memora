@@ -155,9 +155,10 @@ export function pagesSharing(api) {
     '<button class="button outline" type="button" hidden data-recheck-invites>重新核对邀请</button>'+
     '<section hidden data-share-space><h2 data-share-name></h2><section class="sharing-review" aria-labelledby="sharing-review-title">'+
     '<h3 id="sharing-review-title">发出之前，先看看</h3><p class="quiet" data-sharing-audience></p>'+
-    '<p class="quiet" hidden data-public-hint>撤销邀请不会关闭公开地址；修改可见范围请打开完整权限管理。</p>'+
+    '<p class="quiet" hidden data-public-hint>撤销邀请不会关闭公开地址；如需一起关闭，请用「核对并停止访客访问」。</p>'+
     '<div class="page-actions"><a class="button outline" target="_blank" rel="noopener noreferrer" data-sharing-preview>预览亲友看到的页面（新标签页）'+icon("arrow")+'</a></div>'+
     '<p class="quiet">预览不生成邀请。回来后，已填写的备注和有效期仍在。</p></section>'+
+    '<div class="sharing-stop" hidden data-sharing-stop><p class="quiet">如果链接被误转，可以一次撤销所有邀请；公开地址也会一起关闭。下一步先核对，不会立即停止访问。</p><a class="text-link" data-stop-visitors>核对并停止访客访问</a></div>'+
     '<section class="invite-result share-ready" hidden data-share-result><h3 tabindex="-1">可发给亲友的邀请</h3><p class="quiet" data-share-expiry></p>'+
     '<label class="field"><span>邀请链接</span><input readonly spellcheck="false" autocomplete="off" id="pages-share-address"></label><div class="page-actions" data-share-tools>'+
     shareTools("pages-share-address",{copy:"复制邀请链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+'</div></section>'+
@@ -168,7 +169,7 @@ export function pagesSharing(api) {
     '<details class="manage-fold" hidden data-expired-invites><summary>最近到期的邀请 <span data-expired-count></span></summary>'+
     '<p class="quiet">最多展示最近 30 天内到期的 20 条邀请。旧邀请不能再打开。</p><div data-expired-list></div></details>'+
     '<template data-renew-expiry>'+inviteDuration(7)+'</template></section>'+
-    '<div class="page-actions"><a class="button outline" hidden data-share-settings>打开完整权限管理</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>',"narrow");
+    '<div class="page-actions"><a class="button outline" hidden data-share-settings>打开完整权限管理</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>',"narrow family-edition");
 }
 
 export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false, expired=false, syntheticCode, syntheticEmails}) {
@@ -596,7 +597,8 @@ export function confirmInviteChange(s,invite,operation) {
       button("生成新邀请","primary","plus")+link(base+'/edit?section=sharing',"暂不续发","outline")+'</div>','class="stack"'),"narrow");
   return page("访问与邀请",replacing?"更换这条邀请？":"撤销这条邀请？",
     '邀请「'+h(invite.label||"未命名邀请")+'」，原有效期至 '+preciseDate(invite.expires)+'。',
-    '<p class="quiet">原链接和通过它进入的访客权限会立即失效。其他邀请不受影响。'+(replacing?"新链接保留原有效期，请重新发给亲友。":"已经保存到其他设备上的副本不会随之删除。")+'</p>'+
+    '<p class="quiet">原链接和通过它进入的访客权限会立即失效。其他邀请不受影响。'+(s.visibility==="public"?"空间仍是公开的，公开地址不会关闭。":"")+
+    (replacing?"新链接保留原有效期，请重新发给亲友。":"已经保存到其他设备上的副本不会随之删除。")+'</p>'+
     form(base+'/invites/'+invite.id+'/'+operation,hidden("confirm","yes")+'<div class="page-actions">'+
       button(replacing?"确认更换":"确认撤销",replacing?"primary":"danger-button")+
       link(base+'/edit?section=sharing',"先保留原邀请","outline")+'</div>','class="stack"'),"narrow");

@@ -2333,6 +2333,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await setAudienceBackground(false);
   await sharingAudience.filter({hasText:"公开空间 · 任何人都可以访问"}).waitFor();
   await sharingTab.getByText(/撤销邀请不会关闭公开地址/).waitFor();
+  await sharingTab.getByLabel("撤销这条邀请：合成双域邀请").click();
+  await sharingTab.getByText(/其他邀请不受影响。空间仍是公开的/).waitFor();
   await sharingTab.close();
   await writerInBackground.bringToFront();
   await writerInBackground.evaluate(()=>window.dispatchEvent(new Event("focus")));
@@ -2391,6 +2393,18 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await draft.fill("这段未提交的文字留给自己复制。");
   await tabDraft.check();
   await page.goto(sharing);
+  const stopVisits=page.getByRole("link",{name:"核对并停止访客访问"});
+  assert.equal(await stopVisits.getAttribute("href"),origin+"/spaces/"+id+"/visitors/close");
+  await stopVisits.click();
+  await page.getByRole("heading",{name:"停止访客访问？"}).waitFor();
+  await page.goBack();
+  await page.getByRole("button",{name:"再次分享"}).click();
+  await invitationAddress.waitFor();
+  assert.equal(await invitationAddress.inputValue(),invitation);
+  await page.getByLabel("撤销这条邀请：合成双域邀请").click();
+  await page.getByRole("button",{name:"保留邀请",exact:true}).click();
+  assert.equal(await invitationAddress.inputValue(),invitation);
+  assert.equal(await page.getByRole("button",{name:"确认撤销",exact:true}).isVisible(),false);
   const observingShare=await page.context().newPage();
   await observingShare.goto(sharing);
   await observingShare.getByRole("button",{name:"再次分享"}).click();
@@ -2400,9 +2414,23 @@ test("static Pages signs in across origins and creates a private memorial",{time
     document.dispatchEvent(new Event("visibilitychange"));
   },hidden);
   await observationVisibility(true);
-  await page.getByText("撤销这条邀请",{exact:true}).click();
-  await page.getByRole("button",{name:"确认撤销"}).click();
+  await page.getByLabel("撤销这条邀请：合成双域邀请").click();
+  const revokePath="/api/v1/spaces/"+id+"/invites/";
+  const revocable=openStore(dbPath);
+  let revokeId;
+  try {revokeId=revocable.get("SELECT id FROM invites WHERE space=? AND label=?",id,"合成双域邀请").id;}
+  finally {revocable.close();}
+  const droppedRevoke=dropNextPostReply(revokePath+revokeId+"/revoke");
+  const confirmRevoke=page.getByRole("button",{name:"确认撤销",exact:true});
+  await confirmRevoke.click();
+  assert.equal(await droppedRevoke,200);
+  await page.getByRole("alert").filter({hasText:"没收到撤销确认，已收起这条链接"}).waitFor();
+  assert.equal(await invitationAddress.inputValue(),"");
+  await checkLargeText(page,"Lost invitation revocation receipt");
+  await checkAccessibility(page);
+  await confirmRevoke.click();
   await page.getByText("没有有效邀请。",{exact:true}).waitFor();
+  assert.equal(await stopVisits.isVisible(),false);
   await observationVisibility(false);
   await observingShare.getByText("没有有效邀请。",{exact:true}).waitFor();
   assert.equal(await observingShare.getByLabel("邀请链接",{exact:true}).inputValue(),"");

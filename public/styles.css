@@ -184,6 +184,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .sharing-review { border-block: 1px solid var(--line); padding-block: .85rem; margin-block: .7rem 1.35rem; }
 .sharing-review h3 { margin-block-end: .3rem; }
 .sharing-review .page-actions { margin-block: .55rem; }
+.sharing-stop { margin-block: -.6rem 1.25rem; padding-block-end: .5rem; border-bottom: 1px solid var(--line); }
 .invitation-message { border-top: 1px solid var(--line); margin-top: .65rem; padding-top: .35rem; color: var(--forest-deep); }
 .invitation-message summary { min-height: 2.75rem; padding-block: .48rem; cursor: pointer; }
 .invitation-message p { margin-bottom: .55rem; }
