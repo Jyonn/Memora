@@ -588,7 +588,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 @media (max-width: 46rem) {
   .workspace-cover.has-print { grid-template-columns: minmax(0,1fr); }
   .workspace-print { border-inline-start: 0; border-top: 1px solid #51534e; }
-  .workspace-print img { height: clamp(15rem,72vw,27rem); }
+  .workspace-print img { inline-size: auto; block-size: auto; max-block-size: min(74svh, 36rem); margin-inline: auto; }
   .directory-body :is(.owned-spaces, .shared-spaces) li { flex-direction: column; align-items: start; }
 }
 .reading-edition { max-width: none; padding: 0 0 clamp(2rem, 6vw, 5rem); }
@@ -764,15 +764,15 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 .cover-review .edition-cover.has-cover { grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr); }
 .cover-review .edition-cover { background: var(--plate-ink); color: var(--plate-paper); }
 .cover-review .edition-cover .memorial-identity { padding: 1.25rem; }
-@media (max-width: 45rem), (max-height: 28rem) {
+@media (max-width: 48rem), (max-height: 28rem) {
   .edition-cover.has-cover, .cover-review .edition-cover.has-cover { grid-template-columns: 1fr; }
   .edition-cover .memorial-identity { padding: 1.1rem 1.25rem 1.45rem; }
   .edition-cover :is(h1,.cover-sample-name) { font-size: clamp(2.5rem, 12vw, 4rem); }
-  .edition-image .memorial-print img { height: auto; max-height: 75svh; }
+  .edition-image .memorial-print img { inline-size: auto; block-size: auto; max-block-size: min(74svh, 36rem); margin-inline: auto; }
   .edition-example .edition-cover .memorial-identity,
   .edition-example .edition-image { grid-area: auto; width: auto; }
   .edition-example .edition-image { grid-row: 1; }
-  .edition-example .edition-image .memorial-print img { height: auto; aspect-ratio: 1.16; object-position: 85% center; }
+  .edition-example .edition-image .memorial-print img { inline-size: 100%; aspect-ratio: 1.16; object-position: 85% center; }
   .edition-example .edition-image .memorial-print::after { display: none; }
   .reading-edition .folio-index { border-inline-end: 0; }
 }
@@ -811,7 +811,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
   .auth-print { display: none; }
   .remembrance-header.has-cover { grid-template-columns: 1fr; }
   .memorial-identity { padding-inline: 0; }
-  .memorial-print img { max-height: 20.5rem; }
+  .memorial-print:not(.edition-image .memorial-print) img { max-height: 20.5rem; }
   .folio { grid-template-columns: minmax(0,1fr); gap: 1.45rem; margin-top: 0; }
   .folio-index { top: 0; z-index: 1; background: var(--paper); border-right: 0; border-bottom: 1px solid var(--line); padding-block: .25rem; }
   .folio-index p { display: none; }
@@ -838,7 +838,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
   .top nav { gap: .55rem; }
   .top nav a.button { padding-inline: .45rem; gap: .3rem; }
   .workspace-head .page-actions .button { padding-inline: .66rem; gap: .35rem; }
-  .memorial-print img { max-height: 17rem; }
+  .memorial-print:not(.edition-image .memorial-print) img { max-height: 17rem; }
   .light-panel { grid-template-columns: 1fr; }
   .light-photo { min-height: 8.25rem; }
   :is(.folio, .album-sheet) .photo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,9rem),1fr)); }

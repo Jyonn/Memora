@@ -1490,6 +1490,61 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
   assert.equal(page.url(),address+"#album");
 });
 
+test("family covers follow their own proportions without cropping",{timeout:30000,skip:slowMobile},async t=>{
+  const {browser,origin,dbPath}=await open(t);
+  const db=openStore(dbPath), now=Date.now(), id=token(12), publicName="周静宜", longName="用于检查超长姓名换行并且不会遮住肖像的合成纪念空间";
+  const original=await readFile("public/assets/zhou-portrait.webp");
+  const portrait=await sharp(original).extract({left:775,top:0,width:660,height:960}).webp().toBuffer();
+  const photo=token(12);
+  try {
+    db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'public',?)",id,"cover@example.org",publicName,"1948 – 2023","",now);
+    db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photo,id,"合成封面",portrait,now);
+  } finally { db.close(); }
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const path=origin+"/m/"+id;
+  await page.goto(path);
+  const cover=page.locator(".edition-image .memorial-print img");
+  const measure=()=>cover.evaluate(async img=>{
+    await img.decode();
+    const {width,height}=img.getBoundingClientRect();
+    return {width,height,ratio:img.naturalWidth/img.naturalHeight,fit:getComputedStyle(img).objectFit};
+  });
+  const tall=await measure();
+  assert.ok(tall.height>460,"The first portrait should not shrink to the old thumbnail height.");
+  assert.ok(Math.abs(tall.width/tall.height-tall.ratio)<.01);
+  assert.equal(tall.fit,"contain");
+  await checkLayout(page);
+  await checkLargeText(page,"Portrait memorial with a long name");
+  await checkAccessibility(page);
+  const screenshots=resolve(process.env.SCREENSHOT_DIR||"test-results");
+  await mkdir(screenshots,{recursive:true});
+  await page.screenshot({path:resolve(screenshots,"portrait-cover-mobile.png")});
+  await page.setViewportSize({width:1440,height:1000});
+  assert.equal((await measure()).fit,"contain");
+  await checkLayout(page);
+  await page.screenshot({path:resolve(screenshots,"portrait-cover-desktop.png")});
+  const state=openStore(dbPath);
+  try {state.run("UPDATE photos SET image=? WHERE id=?",original,photo);} finally {state.close();}
+  await page.setViewportSize({width:390,height:844});
+  await page.reload();
+  const wide=await measure();
+  assert.ok(wide.width>=380);
+  assert.ok(Math.abs(wide.width/wide.height-wide.ratio)<.01);
+  assert.equal(wide.fit,"contain");
+  await checkLayout(page);
+  await page.screenshot({path:resolve(screenshots,"landscape-cover-mobile.png")});
+  const removed=openStore(dbPath);
+  try {
+    removed.run("UPDATE spaces SET name=? WHERE id=?",longName,id);
+    removed.run("DELETE FROM photos WHERE id=?",photo);
+  } finally {removed.close();}
+  await page.reload();
+  await page.getByRole("heading",{name:longName,exact:true}).waitFor();
+  assert.equal(await cover.count(),0);
+  await checkLayout(page);
+  await checkLargeText(page,"Long name without a cover");
+});
+
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
@@ -1897,7 +1952,12 @@ test("static Pages signs in across origins and creates a private memorial",{time
     [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
   const coverVariant=origin+"/api/v1/memorials/"+id+"/photos/"+coverId+"?size=cover";
   assert.ok(observed.includes(coverVariant));
-  assert.equal(await outsider.locator(".pages-reading .memorial-print img").evaluate(img=>img.naturalWidth),144);
+  const privatePrint=outsider.locator(".pages-reading .memorial-print img");
+  assert.equal(await privatePrint.evaluate(img=>img.naturalWidth),144);
+  assert.ok(await privatePrint.evaluate(img=>{
+    const {width,height}=img.getBoundingClientRect();
+    return Math.abs(width/height-img.naturalWidth/img.naturalHeight)<.01&&getComputedStyle(img).objectFit==="contain";
+  }));
   await outsider.route(coverVariant,route=>route.abort("internetdisconnected"),{times:1});
   await outsider.reload();
   await outsider.getByText("当前显示的是较小的封面预览。",{exact:true}).waitFor();
