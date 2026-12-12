@@ -20,6 +20,9 @@ export function openStore(path) {
       created INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS restrictions (
+      space TEXT PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE, created INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS invites (
       id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
       space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, expires INTEGER NOT NULL,

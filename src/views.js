@@ -78,11 +78,28 @@ export function create(s = {}, error) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid">'+photos.map(p=>'<li><figure><a href="'+base+'/photo/'+p.id+'" aria-label="'+h(p.caption||"查看照片")+'"><img src="'+base+'/photo/'+p.id+'" alt="'+h(p.caption||"纪念相册照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
+  return '<ul class="photo-grid">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+base+'/photo/'+p.id+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+(p.cover?'<span class="badge">封面</span>':form(manage+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")))+form(manage+'/photos/'+p.id+'/delete',button("移除照片","quiet-button"))+'</div>' : "")+'</li>').join("")+'</ul>';
 }
 
-export function manage(s, {invites, photos, pending, approved, fresh, status, error, draft}) {
+export function album(s, photos, index) {
+  const base = "/m/"+s.id, photo = photos[index];
+  return page("纪念相册",h(s.name),"照片 "+(index+1)+" / "+photos.length,
+    '<div class="page-actions">'+link(base+'#album',"返回相册","outline","back")+'</div>'+
+    '<figure class="album-photo"><img src="'+base+'/photo/'+photo.id+'" alt="'+h(photo.caption||"纪念照片")+'">'+
+    (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
+    '<nav class="page-actions" aria-label="翻阅照片">'+(index>0?link(base+'/album/'+photos[index-1].id,"上一张","outline","back"):"")+
+    (index+1<photos.length?link(base+'/album/'+photos[index+1].id,"下一张","outline","arrow"):"")+'</nav>',"album");
+}
+
+export function confirmPublic(s) {
+  const base = "/spaces/"+s.id;
+  return page("确认可见范围","公开纪念空间？","公开后，不需要邀请就能打开这个空间。当前的照片、故事和已通过审核的留言都可能被搜索引擎收录。",
+    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p>'+
+    form(base+'/visibility','<input type="hidden" name="visibility" value="public"><input type="hidden" name="confirm" value="yes"><div class="page-actions">'+button("确认公开","primary")+link(base+'/edit#sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
+}
+
+export function manage(s, {invites, photos, pending, approved, fresh, status, error, draft, restricted}) {
   const base = "/spaces/"+s.id, view = "/m/"+s.id;
   const shareMessage = fresh ? '<div class="invite-result"><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh)+'"></label><button class="button outline" data-copy="invite-address">复制链接</button><span role="status" data-copy-status></span><p class="quiet">关闭页面后将不再显示完整链接。如有需要，可以重新生成一条。</p></div>' : "";
   const modList = (items, isPending) => items.length ? '<ul class="entry-list">'+items.map(m=>'<li><div><strong>'+h(m.author)+'</strong><span class="quiet">'+date(m.created)+'</span></div><p>'+h(m.body)+'</p><div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',button("通过并展示","outline")):"")+form(base+'/memories/'+m.id+'/delete',button("移除留言","quiet-button"))+'</div></li>').join("")+'</ul>' : '<p class="quiet">'+(isPending?"目前没有待审核的留言。":"还没有展示中的留言。")+'</p>';
@@ -90,11 +107,11 @@ export function manage(s, {invites, photos, pending, approved, fresh, status, er
     '<div class="page-actions">'+link(view,"查看纪念空间","outline","arrow")+'<a class="text-link" href="/spaces">返回我的空间</a>'+(pending.length?'<a class="text-link" href="#moderation">'+pending.length+' 条待审核留言</a>':"")+'</div>'+notice(status)+notice(error,"error")+
     '<nav class="section-nav" aria-label="管理章节"><a href="#details">基本信息</a><a href="#sharing">访问与邀请</a><a href="#photos">照片</a><a href="#moderation">留言审核</a><a href="#data">数据管理</a></nav>'+
     '<section class="manage-section" id="details"><h2>基本信息</h2>'+form(base+'/edit',fields(draft||s)+button("保存修改","primary"),'class="stack"')+'</section>'+
-    '<section class="manage-section" id="sharing"><h2>访问与邀请</h2>'+form(base+'/visibility',
+    '<section class="manage-section" id="sharing"><h2>访问与邀请</h2>'+(restricted ? '<p class="notice">此空间暂时停止分享，仅创建者可访问。如有疑问，请联系念归。</p>' : form(base+'/visibility',
       '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"')+
     '<div class="subsection"><h3>邀请亲友</h3><p>邀请有效期为 30 天，可转发。不想继续分享时可以撤销，已通过那条链接进入的访客也会失去访问权限。公开空间仍可通过公开地址访问。</p>'+
     form(base+'/invites',input("邀请备注 · 仅你可见","label","",'maxlength="40" placeholder="例如：家人群、老同学"')+button("生成邀请链接","primary","plus"),'class="stack invite-form"')+shareMessage+
-    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+date(i.expires)+'</small></span>'+form(base+'/invites/'+i.id+'/revoke',button("撤销这条邀请","quiet-button"))+'</li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+'</div></section>'+
+    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+date(i.expires)+'</small></span>'+form(base+'/invites/'+i.id+'/revoke',button("撤销这条邀请","quiet-button"))+'</li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+'</div>')+'</section>'+
     '<section class="manage-section" id="photos"><h2>照片</h2><p>支持 JPG、PNG 和 WebP，单张不超过 8 MB，最多 24 张。上传时会移除照片的原始元数据。</p>'+
     form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp" required')+input("照片说明 · 选填","caption","",'maxlength="120" placeholder="这是什么时候拍的？"')+button("上传照片","outline"),'class="stack" enctype="multipart/form-data"')+photoList(photos,view,base)+'</section>'+
     '<section class="manage-section" id="moderation"><h2>留言审核</h2><h3>待审核 · '+pending.length+'</h3>'+modList(pending,true)+'<h3>已展示</h3>'+modList(approved,false)+'</section>'+

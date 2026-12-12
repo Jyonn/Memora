@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import axe from "axe-core";
 import { createApp } from "../src/server.js";
 
@@ -19,7 +19,10 @@ async function open(t) {
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{ await new Promise((finish)=>app.server.close(finish)); app.close(); });
-  const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",headless:true});
+  const useWebkit = process.env.BROWSER_ENGINE==="webkit";
+  const browser = useWebkit
+    ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
+    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",headless:true,timeout:10000});
   t.after(()=>browser.close());
   return {browser,origin,outbox};
 }
@@ -66,7 +69,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await checkLayout(narrow);
   await checkAccessibility(friend);
   assert.ok(await family.locator(".hero-photo img").evaluate(img=>img.complete && img.naturalWidth>0));
-  assert.match(await friend.locator(".hero-photo img").evaluate(img=>img.currentSrc),/windowsill-small/);
+  if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".hero-photo img").evaluate(img=>img.currentSrc),/windowsill-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
   await friend.screenshot({path:resolve(screenshots,"home-mobile.png"),fullPage:true});
   await family.keyboard.press("Tab");
@@ -88,6 +91,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await checkAccessibility(family);
   const management = family.url().split("?")[0];
   const memorial = await family.getByRole("link",{name:"查看纪念空间"}).getAttribute("href");
+  await family.getByRole("radio",{name:/^公开/}).check();
+  await family.getByRole("button",{name:"保存访问设置"}).click();
+  await family.getByRole("heading",{name:"公开纪念空间？"}).waitFor();
+  await family.getByRole("link",{name:"先不公开"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await family.getByLabel("选择照片").setInputFiles("public/assets/windowsill-small.webp");
   await family.getByLabel("照片说明").fill("窗边的枝叶");
@@ -103,6 +110,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await narrow.getByRole("button",{name:"打开纪念空间"}).click();
   await checkLayout(narrow);
   await friend.screenshot({path:resolve(screenshots,"memorial-mobile.png"),fullPage:true});
+  await friend.getByRole("link",{name:"窗边的枝叶",exact:true}).click();
+  await checkLayout(friend);
+  await friend.getByRole("link",{name:"返回相册",exact:true}).click();
   await friend.getByRole("button",{name:"点亮这盏灯"}).click();
   await friend.getByText("今天的灯已经亮了").waitFor();
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");

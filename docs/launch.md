@@ -17,7 +17,7 @@
 
 ## 举报与隐私
 
-页面下方的反馈会保存到数据库，配置生产邮件后通知值守邮箱。管理员用 npm run reports -- list 查看待处理反馈、用 npm run reports -- review 报告编号 归档处理结果。紧急情况下，可用 npm run reports -- restrict 空间编号 将内容切回私密并撤销所有邀请，然后联系创建者。不要把反馈内容或数据库导出到对外工单。
+页面下方的反馈会保存到数据库，配置生产邮件后通知值守邮箱。管理员用 npm run reports -- list 查看待处理反馈、用 npm run reports -- review 报告编号 归档处理结果。紧急情况下，可用 npm run reports -- restrict 空间编号 将内容切回私密，撤销所有邀请并禁止重新分享，然后联系创建者。问题处理后可用 npm run reports -- release 空间编号 恢复分享能力；空间仍为私密，创建者须主动重新公开或邀请。不要把反馈内容或数据库导出到对外工单。
 
 ## 封闭测试放行条件
 

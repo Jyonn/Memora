@@ -139,6 +139,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .photo-grid a { display: block; }
 .photo-grid img { width: 100%; aspect-ratio: 1.35; object-fit: contain; background: var(--soft); }
 .photo-grid figcaption { margin-top: .3rem; overflow-wrap: anywhere; }
+.album-photo { margin-block: 1.3rem; }
+.album-photo img { width: 100%; max-height: 75vh; object-fit: contain; background: var(--soft); }
+.album-photo figcaption { margin-top: .64rem; overflow-wrap: anywhere; color: var(--muted); }
 .photo-tools { display: flex; flex-wrap: wrap; align-items: center; }
 .entry-list li { border-bottom: 1px solid var(--line); padding-block: .95rem; }
 .entry-list li > div { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .75rem; overflow-wrap: anywhere; }

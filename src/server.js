@@ -100,6 +100,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         photos:listPhotos(s.id),
         pending:db.all("SELECT * FROM memories WHERE space=? AND approved=0 ORDER BY created",s.id),
         approved:db.all("SELECT * FROM memories WHERE space=? AND approved=1 ORDER BY created DESC",s.id),
+        restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
         status:status(),...extra,
       }),code);
     }
@@ -264,13 +265,23 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return go(edit+"?done=saved#details");
         }
         if (action==="visibility") {
-          const value = (await getForm()).get("visibility");
+          const data = await getForm();
+          const value = data.get("visibility");
           if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
+          if (value==="public") {
+            if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
+            const live = spaceById(id);
+            if (!live) return notFound();
+            if (live.visibility!=="public" && data.get("confirm")!=="yes") {
+              return html("确认公开",view.confirmPublic(live));
+            }
+          }
           db.run("UPDATE spaces SET visibility=? WHERE id=?",value,id);
           return go(edit+"?done=access#sharing");
         }
         if (action==="invites") {
           const label = field(await getForm(),"label",{max:40,label:"邀请备注"});
+          if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
           if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
           const raw = token();
           db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",token(12),digest(raw),id,now+30*dayMs,label);
@@ -349,6 +360,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const base = "/m/"+id;
         if (method !== "POST") {
           if (!action) return remembrance(s);
+          const album = action.match(/^album\/([A-Za-z\d_-]{16})$/);
+          if (album) {
+            const photos = listPhotos(id);
+            const index = photos.findIndex(photo=>photo.id===album[1]);
+            if (index<0) return notFound();
+            return html("相册 · "+s.name,view.album(s,photos,index));
+          }
           const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);
           const photo = match && db.get("SELECT image FROM photos WHERE id=? AND space=?",match[1],id);
           if (!photo) return notFound();

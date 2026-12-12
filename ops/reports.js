@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 const [command,id] = process.argv.slice(2);
 const validId = /^[A-Za-z\d_-]{16}$/;
-if (!["list","review","restrict"].includes(command) || (command!=="list" && !validId.test(id||""))) {
-  throw new Error("Usage: npm run reports -- list | review REPORT_ID | restrict SPACE_ID");
+if (!["list","review","restrict","release"].includes(command) || (command!=="list" && !validId.test(id||""))) {
+  throw new Error("Usage: npm run reports -- list | review REPORT_ID | restrict SPACE_ID | release SPACE_ID");
 }
 const db = new DatabaseSync(resolve(process.env.DATABASE_PATH||"data/memora.sqlite"),{readOnly:command==="list"});
 try {
@@ -17,10 +17,14 @@ try {
     if (!record) throw new Error("Report not found.");
     db.prepare("INSERT OR IGNORE INTO report_reviews VALUES(?,?)").run(id,Date.now());
     console.log("Report marked reviewed: "+id);
+  } else if (command==="release") {
+    if (!db.prepare("DELETE FROM restrictions WHERE space=?").run(id).changes) throw new Error("No sharing restriction found.");
+    console.log("Sharing restriction released; space remains private: "+id);
   } else {
     db.exec("BEGIN IMMEDIATE");
     try {
       if (!db.prepare("UPDATE spaces SET visibility='private' WHERE id=?").run(id).changes) throw new Error("Space not found.");
+      db.prepare("INSERT OR IGNORE INTO restrictions VALUES(?,?)").run(id,Date.now());
       const {changes} = db.prepare("DELETE FROM invites WHERE space=?").run(id);
       db.exec("COMMIT");
       console.log("Space is now private; revoked invites: "+changes);
