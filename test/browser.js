@@ -29,7 +29,7 @@ async function freePort() {
   return port;
 }
 
-async function open(t,{webOrigin,webInviteReading,frienden,https}={}) {
+async function open(t,{webOrigin,webInviteReading,frienden,friendenOnly=false,backupDays=30,https}={}) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
   if (!port) {
     port = await freePort();
@@ -38,7 +38,7 @@ async function open(t,{webOrigin,webInviteReading,frienden,https}={}) {
   const outbox = new Map();
   const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
   const dbPath = resolve(tempDir,"app.sqlite");
-  const app = createApp({dbPath,origin,webOrigin,webInviteReading,frienden,trustProxy:Boolean(https),secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({dbPath,origin,webOrigin,webInviteReading,frienden,friendenOnly,trustProxy:Boolean(https),secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   if (https) https.upstream=port;
@@ -1552,7 +1552,7 @@ test("family covers follow their own proportions without cropping",{timeout:3000
   await checkLargeText(page,"Long name without a cover");
 });
 
-test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
+async function openPages(t,options={}) {
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
   const cookieNamesAtPages=new Set();
@@ -1601,11 +1601,59 @@ test("static Pages signs in across origins and creates a private memorial",{time
     if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
     return Response.json({email:"pages-frienden@example.org",email_verified:true,sub:"sermo:1:81"});
   }};
-  const {browser,origin,outbox,dbPath,dropNextPostReply,expireInvite}=await open(t,{webOrigin,webInviteReading:true,frienden,https:transport?.fixture});
+  const server=await open(t,{webOrigin,webInviteReading:true,frienden,https:transport?.fixture,...options});
+  const {origin,browser}=server;
   await buildPages(output,{api:origin,enableStart:true});
   const familyContext=await browser.newContext({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const page=await familyContext.newPage();
   page.setDefaultTimeout(7000);
+  return {...server,page,familyContext,webOrigin,transport,requestsToPages,cookieNamesAtPages};
+}
+
+test("static Pages signs in with Frienden alone and discloses single-copy storage",{timeout:30000,skip:slowMobile},async t=>{
+  const {page,origin,webOrigin,outbox,cookieNamesAtPages}=await openPages(t,{friendenOnly:true,backupDays:0});
+  await page.goto(webOrigin);
+  await page.getByRole("link",{name:"创建纪念空间",exact:true}).click();
+  for (const choice of ["拒绝授权","同意邮箱授权"]) {
+    const entry=page.getByRole("link",{name:"使用友间登录"});
+    await entry.waitFor();
+    assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
+    assert.equal(await page.getByRole("link",{name:"改用备用登录页"}).count(),0);
+    await checkAccessibility(page);
+    await entry.click();
+    await page.getByRole("button",{name:"前往友间授权"}).click();
+    await page.getByRole("link",{name:choice}).click();
+    if (choice==="拒绝授权") {
+      await page.getByRole("heading",{name:"未完成授权"}).waitFor();
+      await page.getByRole("link",{name:"返回念归",exact:true}).click();
+    }
+  }
+  await page.getByText(/服务器故障可能导致资料永久丢失/).waitFor();
+  await checkLargeText(page,"Single-copy creation");
+  await checkAccessibility(page);
+  await page.getByLabel("纪念的人 · 必填").fill("仅友间登录");
+  await page.getByRole("button",{name:"保存私密空间"}).click();
+  await page.getByRole("region",{name:"没有有效的亲友邀请"}).waitFor();
+  const management=page.url().split("?")[0];
+  for (const section of ["handover","team"]) {
+    await page.goto(management+"?section="+section);
+    if (section==="handover") await page.getByText("发起交接",{exact:true}).click();
+    await page.getByText(/在友间已验证的邮箱/).waitFor();
+    await checkLayout(page);
+  }
+  await page.goto(origin+"/spaces");
+  await page.getByText(/已绑定友间/).waitFor();
+  assert.equal(await page.getByRole("link",{name:"解除友间绑定"}).count(),0);
+  await page.goto(webOrigin+"/spaces/");
+  await page.getByRole("button",{name:"退出登录"}).click();
+  await page.getByRole("link",{name:"使用友间登录"}).waitFor();
+  assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
+  assert.equal(outbox.size,0);
+  if (dualHttps) assert.deepEqual([...cookieNamesAtPages],[]);
+});
+
+test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
+  const {browser,page,familyContext,webOrigin,transport,requestsToPages,cookieNamesAtPages,origin,outbox,dbPath,dropNextPostReply,expireInvite}=await openPages(t);
   await page.goto(webOrigin);
   await page.getByRole("link",{name:"创建纪念空间",exact:true}).click();
   const email="pages@example.org";
@@ -2599,14 +2647,22 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"保存私人草稿",exact:true}).click();
   assert.equal(await storyDraftReply,200);
   await page.getByRole("alert").filter({hasText:"没收到草稿保存确认"}).waitFor();
-  await page.getByRole("button",{name:"保存私人草稿",exact:true}).click();
+  const [retryDraft]=await Promise.all([
+    page.waitForResponse(response=>response.url()===origin+"/api/v1/spaces/"+id+"/story/draft/save"&&response.request().method()==="POST"),
+    page.getByRole("button",{name:"保存私人草稿",exact:true}).click()
+  ]);
+  assert.equal(retryDraft.status(),200);
+  const receipt=await retryDraft.json();
+  assert.match(receipt.version,/^[A-Za-z\d_-]{16}$/);
   await page.getByRole("status").filter({hasText:"私人草稿已保存"}).waitFor();
   assert.equal(await textbox.inputValue(),"只在官网留作草稿，不更新纪念页。");
   assert.equal(await page.getByRole("button",{name:"核对后更新正文"}).isDisabled(),true);
   const inspectStory=openStore(dbPath);
   try {
     assert.doesNotMatch(inspectStory.get("SELECT story FROM spaces WHERE id=?",id).story,/只在官网|仅保存在后端/);
-    assert.equal(inspectStory.get("SELECT story FROM story_drafts WHERE account=? AND scope=?",email,id).story,"只在官网留作草稿，不更新纪念页。");
+    const persisted=inspectStory.get("SELECT story,version FROM story_drafts WHERE account=? AND scope=?",email,id);
+    assert.equal(persisted.version,receipt.version);
+    assert.equal(persisted.story,"只在官网留作草稿，不更新纪念页。");
   } finally {inspectStory.close();}
   await page.reload();
   await textbox.waitFor();
@@ -2642,15 +2698,9 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
   const start=webOrigin+"/start/?next=create";
-  // Only Chromium resolves the HTTPS fixture hosts, not Playwright's Node fetch.
-  await page.route(origin+"/api/v1/session",route=>route.fulfill({
-    headers:{"Access-Control-Allow-Origin":webOrigin,"Access-Control-Allow-Credentials":"true","Cache-Control":"no-store"},
-    json:{authenticated:false,frienden:true,friendenOnly:true,challenge:false,canVerify:false,wait:0}
-  }),{times:1});
   await page.goto(start);
   await page.getByRole("link",{name:"使用友间登录"}).waitFor();
-  assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
-  assert.equal(await page.getByRole("link",{name:"改用备用登录页"}).count(),0);
+  assert.equal(await page.getByLabel("邮箱地址").isVisible(),true);
   await checkAccessibility(page);
   await page.getByRole("link",{name:"使用友间登录"}).click();
   assert.equal(page.url(),origin+"/auth/frienden/web?next=create");

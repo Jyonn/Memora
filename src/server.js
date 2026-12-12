@@ -489,7 +489,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         }
       }
       return html("管理「"+s.name+"」",view.manage(s,{
-        section,totals,pilot,role,stored,loaded,policy,inviteTicket,fresh,
+        section,totals,pilot,role,stored,loaded,policy,inviteTicket,fresh,friendenOnly,
         storyScope:section==="details"?storyAudienceProof(secret,s.id,session,restricted?"restricted":s.visibility):"",
         publicAddress:section==="sharing" && !pilot && !restricted && s.visibility==="public" ? origin+"/m/"+s.id : "",
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)

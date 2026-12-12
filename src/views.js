@@ -690,22 +690,26 @@ export function confirmMemoryRemoval(s,item,{mode,page:current,expires,proof,mes
     form(moderationAction(base+'/memories/'+item.id+'/delete',mode,current),hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+link(moderationLink(base,mode,current),"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
-function workspaceHandover({handover,handoverProof,error},base) {
+function workspaceHandover({handover,handoverProof,error,friendenOnly},base) {
+  const address=friendenOnly?"对方在友间已验证的邮箱":"对方登录念归的邮箱";
+  const account=friendenOnly?"与这个邮箱对应的友间账号":"这个邮箱";
   if (!handover) return '<p>如果以后想由另一位家人照料这个空间，可以请对方接手。对方确认后，你和原协管会失去管理权限，旧邀请也会失效。故事、照片和回忆会保留，私人草稿不会移交。</p>'+
-    '<details class="manage-fold"'+(error?" open":"")+'><summary>发起交接</summary><p class="quiet">请先与对方确认邮箱。交接请求有效期为 7 天，须通过邮箱登录和交接码核对。</p>'+
+    '<details class="manage-fold"'+(error?" open":"")+'><summary>发起交接</summary><p class="quiet">请填写'+address+'。对方需在 7 天内登录，核对交接码后再确认接手。</p>'+
     form(base+'/handover',input("接手人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建交接请求","outline"),'class="stack"')+'</details>';
-  return '<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用这个邮箱登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
+  return '<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用'+account+'登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
     (handoverProof?'<div class="invite-result"><label class="field"><span>本次交接码</span><input id="handover-code" data-focus readonly value="'+h(handoverProof)+'"></label><button class="button outline" data-copy="handover-code" data-copied="交接码已复制">复制交接码</button><span role="status" data-copy-status></span></div>':"")+
     '<div class="page-actions">'+(!handoverProof && handover.recoverable ? form(base+'/handover/'+handover.id+'/show',button("查看原交接码","primary")):"")+
     form(base+'/handover/cancel',hidden("request",handover.id)+button("取消交接请求","outline"))+'</div>'+
     (!handover.recoverable?'<p class="quiet">此请求的交接码无法再次显示。若已遗失，可取消请求后重新发起。</p>':'<p class="quiet">再次查看不会延长有效期。</p>')+'</div>';
 }
 
-function workspaceTeam({team,teamProof,restricted},base) {
+function workspaceTeam({team,teamProof,restricted,friendenOnly},base) {
+  const account=friendenOnly?"与这个邮箱对应的友间账号":"指定邮箱";
   return '<p>请一位家人帮忙整理相册、审核回忆。协管不能更改名字与故事、开放空间、创建链接、导出、删除或发起交接。</p>'+
     (restricted?'<p class="quiet">分享受限时，暂停新增协管及协管访问。</p>':
+    (friendenOnly?'<p class="quiet">请填写家人在友间已验证的邮箱。念归不会发送邀请邮件，请私下转交加入码。</p>':"")+
     form(base+'/team',input("家人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建协管邀请","primary","plus"),'class="stack"'))+
-    (teamProof?'<div class="invite-result"><p>发给 <strong>'+h(teamProof.recipient)+'</strong></p><label class="field"><span>本次协管加入码</span><input id="team-code" data-focus readonly value="'+h(teamProof.code)+'"></label><button class="button outline" data-copy="team-code" data-copied="加入码已复制">复制加入码</button><span role="status" data-copy-status></span><p class="quiet">请私下把加入码发给对方。请对方用指定邮箱登录，在「我的空间」核对。再次查看不会延长有效期。</p></div>':"")+
+    (teamProof?'<div class="invite-result"><p>协管邮箱：<strong>'+h(teamProof.recipient)+'</strong></p><label class="field"><span>本次协管加入码</span><input id="team-code" data-focus readonly value="'+h(teamProof.code)+'"></label><button class="button outline" data-copy="team-code" data-copied="加入码已复制">复制加入码</button><span role="status" data-copy-status></span><p class="quiet">请私下把加入码发给对方。请对方用'+account+'登录，在「我的空间」核对。再次查看不会延长有效期。</p></div>':"")+
     (team.length?'<ul class="invite-list">'+team.map(member=>'<li><span><strong>'+h(member.recipient)+'</strong><small class="quiet">'+(member.accepted?"已加入协管":"待确认 · 有效至 "+date(member.expires))+'</small></span>'+
       '<div class="page-actions">'+(member.recoverable?form(base+'/team/'+member.id+'/show',button("查看原加入码","outline")):"")+
       link(base+'/team/'+member.id+'/remove',member.accepted?"撤销协管":"取消这份协管邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">还没有协管或待确认的邀请。</p>')+
