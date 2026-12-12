@@ -27,7 +27,9 @@ export function layout(title, body, {email, index = false, home = false, support
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+(pilot?'<div class="pilot-note"><p class="shell">封闭试用 · 空间仅向受邀亲友开放</p></div>':"")+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
+  const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : "念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。";
+  const invitationPreview = invited ? '<meta property="og:title" content="念归 · 亲友邀请"><meta property="og:description" content="'+description+'">' : "";
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+invitationPreview+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+(pilot?'<div class="pilot-note"><p class="shell">封闭试用 · 空间仅向受邀亲友开放</p></div>':"")+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
@@ -326,10 +328,22 @@ export function manage(s, options) {
     (section!=="overview"?'<h2>'+active[1]+'</h2>':"")+contents[section]()+'</section></div></div>';
 }
 
+function invitationPaper(title, content, {opens = false} = {}) {
+  return '<section class="shell invitation" aria-labelledby="invitation-title"><div class="invitation-paper"><div class="invitation-envelope"><span class="invitation-label">'+icon("lock")+' '+(opens?"亲友来信":"亲友访问")+'</span><span class="invitation-edition" aria-hidden="true">MEMORA · PRIVATE</span></div><h1 id="invitation-title">'+title+'</h1>'+content+'</div></section>';
+}
+
 export function invited(key) {
-  return '<section class="shell invitation"><div class="invitation-paper"><span class="invitation-label">'+icon("lock")+' 亲友专属邀请</span><h1>有人邀请你<br>一起记得。</h1><p>打开后，可以翻看照片、读一段故事，或留下一些想念。不需要注册。</p>'+
-    form("/i/"+key,button("打开纪念空间","primary","arrow"))+
-    '<footer>这条链接可转发。请只分享给你信任的亲友。</footer></div></section>';
+  return invitationPaper('想请你，<br>一起记得。',
+    '<p class="invitation-lede">一位亲友邀请你来访。你可以翻看照片、读一段故事，或写下自己的回忆。</p>'+
+    form("/i/"+key,button("打开纪念空间","primary","arrow")+'<span>不需要注册或登录</span>','class="invitation-action"')+
+    '<footer>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
+}
+
+export function invitationUnavailable({direct = false} = {}) {
+  return invitationPaper(direct?"现在无法打开纪念空间。":"这份邀请现在无法打开。",
+    '<p class="invitation-lede">'+(direct?"如果你是受邀亲友，请回到聊天或邮件，重新打开收到的邀请链接。换了浏览器，也需要从原邀请重新进入。":"邀请可能已过期、撤销，或没有被完整转发。请向发邀请的亲友索取新链接。")+'</p>'+
+    '<div class="invitation-action">'+link("/","回到念归","outline","back")+'</div>'+
+    '<footer>'+(direct?"如果重新打开还是进不去，请确认浏览器允许站点保存 Cookie，或向亲友索取新的邀请。":"受邀访问不需要注册或登录。")+'</footer>');
 }
 
 function record(item, extra = "") {

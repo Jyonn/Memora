@@ -133,7 +133,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
 
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-    res.setHeader("Referrer-Policy","same-origin");
+    const invitationPath = path === "/i" || path.startsWith("/i/");
+    res.setHeader("Referrer-Policy",invitationPath ? "no-referrer" : "same-origin");
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
     res.setHeader("X-Robots-Tag","noindex, nofollow");
@@ -779,12 +780,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         return notFound();
       }
 
-      const invitation = path.match(/^\/i\/([A-Za-z\d_-]{32})$/);
-      if (invitation) {
-        const raw = invitation[1];
-        const invite = db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
-        if (!invite || !enrolled(invite.owner)) return notFound();
-        if (method !== "POST") return html("收到邀请",view.invited(raw),200,{invited:true});
+      if (invitationPath) {
+        const raw = path.match(/^\/i\/([A-Za-z\d_-]{32})$/)?.[1];
+        const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
+        if (!invite || !enrolled(invite.owner)) return html("邀请无法打开",view.invitationUnavailable(),404,{invited:true});
+        if (method !== "POST") {
+          // Keep the form's same-origin proof without sending the invitation path as a referrer.
+          res.setHeader("Referrer-Policy","strict-origin");
+          return html("收到邀请",view.invited(raw),200,{invited:true});
+        }
         limit("grant",client,90,3600000,now);
         db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
         return go("/m/"+invite.space);
@@ -793,7 +797,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (memorial) {
         const [,id,action] = memorial;
         let s = spaceById(id);
-        if (!accessible(s)) return notFound();
+        if (!accessible(s)) {
+          if (method!=="POST" && !action) return html("纪念空间无法打开",view.invitationUnavailable({direct:true}),404,{invited:true});
+          return notFound();
+        }
         const base = "/m/"+id;
         const withdrawal = action?.match(/^memory\/([A-Za-z\d_-]{16})\/withdraw$/);
         if (withdrawal) {

@@ -248,13 +248,19 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .receipt-tools .quiet-button { padding-inline: .25rem; }
 .receipt-pagination { margin-top: 1rem; }
 .memory-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: .9rem 1rem; margin: 1rem 0; border-left: 2px solid var(--control); background: var(--ivory); }
-.invitation { display: grid; place-items: start center; padding-block: clamp(2.2rem,8vw,6.5rem); }
-.invitation-paper { position: relative; width: min(100%,38rem); padding: clamp(1.6rem,5vw,3.7rem); background: var(--ivory); border: 1px solid var(--line); }
-.invitation-paper::before { content: ""; position: absolute; inset: .43rem; border: 1px solid var(--line); pointer-events: none; }
-.invitation-label { display: flex; align-items: center; gap: .45rem; color: var(--forest-deep); font-size: .82rem; letter-spacing: .13em; }
-.invitation h1 { font-size: clamp(2.42rem,6vw,4.2rem); line-height: 1.19; letter-spacing: -.035em; margin-block: 1.2rem 1rem; }
-.invitation-paper p { max-width: 24em; color: var(--muted); margin-bottom: 1.4rem; }
-.invitation-paper footer { border-top: 1px solid var(--line); margin-top: 1.4rem; padding-top: .65rem; color: var(--muted); font-size: .84rem; }
+.invitation { display: grid; place-items: start center; padding-block: clamp(1.65rem,7vw,6rem); }
+.invitation-paper { position: relative; width: min(100%,37rem); padding: clamp(1.55rem,5vw,3.4rem); background: radial-gradient(ellipse at 100% 0, var(--fern), transparent 55%), var(--ivory); border: 1px solid var(--line); box-shadow: .32rem .55rem 0 -.16rem var(--soft), .32rem .55rem 0 -.1rem var(--line); }
+.invitation-envelope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem 1rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
+.invitation-label { display: flex; align-items: center; gap: .45rem; color: var(--forest-deep); font-size: .86rem; letter-spacing: .12em; }
+.invitation-edition { color: var(--muted); font: .7rem/1.5 var(--editorial); letter-spacing: .17em; }
+.invitation h1 { max-width: 13em; font-size: clamp(2.05rem,6vw,3.7rem); text-wrap: balance; line-height: 1.2; letter-spacing: -.035em; margin-block: 1.35rem .9rem; }
+.invitation-lede { max-width: 27em; color: var(--muted); }
+.invitation-action { display: flex; flex-wrap: wrap; align-items: center; gap: .62rem 1rem; margin-top: 1.35rem; }
+.invitation-action span { color: var(--muted); font-size: .84rem; }
+.invitation-paper footer { border-top: 1px solid var(--line); margin-top: 1.45rem; padding-top: .72rem; color: var(--muted); font-size: .84rem; }
+@media (max-width: 460px) {
+  .invitation-action { flex-direction: column; align-items: stretch; text-align: center; }
+}
 .prose h2:not(:first-child) { margin-top: 1.75rem; }
 
 .home { background: var(--ivory); }
