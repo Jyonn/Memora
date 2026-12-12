@@ -739,6 +739,10 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
   const submission = memoryForm.elements.submission;
   const scope = memoryForm.elements.memory_scope;
   const audience = document.querySelector("[data-memory-audience]");
+  const lengthFields = [
+    {input:body,hint:document.querySelector("#memory-body-length"),label:"回忆正文"},
+    {input:author,hint:document.querySelector("#memory-author-length"),label:"署名"},
+  ];
   let tabKey, expires = 0, expireTimer;
   const beforeExit = event => { event.preventDefault(); event.returnValue = true; };
   document.addEventListener("memora-browser-cleared",()=>window.removeEventListener("beforeunload",beforeExit));
@@ -747,7 +751,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     try {
       const key = tabDraftPrefix+tabDraft.dataset.localDraft;
       const saved = JSON.parse(sessionStorage.getItem(key));
-      if (!saved || (typeof saved.body==="string" && saved.body.length<=1500 && typeof saved.author==="string" && saved.author.length<=40 && /^[A-Za-z\d_-]{32}$/.test(saved.submission))) {
+      if (!saved || (typeof saved.body==="string" && typeof saved.author==="string" && saved.body.length+saved.author.length<=90000 && /^[A-Za-z\d_-]{32}$/.test(saved.submission))) {
         tabKey = key;
         tabDraft.hidden = false;
         tabSwitch.checked = Boolean(saved);
@@ -795,6 +799,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     }
     expires ||= Date.now()+2*60*60*1000;
     try {
+      if (body.value.length+author.value.length>90000) throw new Error("Draft exceeds the temporary storage limit.");
       sessionStorage.setItem(tabKey,JSON.stringify({body:body.value,author:author.value,submission:submission.value,scope:scope.value,expires}));
       scheduleExpiry();
       if (tabFeedback.textContent!=="已暂存在此标签页。") tabFeedback.textContent = "已暂存在此标签页。";
@@ -826,7 +831,25 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     status.textContent = "";
     active = false;
   }
-  memoryForm.addEventListener("input",event=>{ if (event.target===body || event.target===author) { saveTabDraft(); guard(); } });
+  function updateLengths() {
+    let first;
+    for (const {input,hint,label} of lengthFields) {
+      const max = Number(hint.dataset.limit), used = [...input.value.trim().replace(/\r\n/g,"\n")].length;
+      const excess = used-max;
+      hint.textContent = excess>0?"超出 "+excess+" 字 · 最多 "+max+" 字":"还可写 "+(max-used)+" 字 · 最多 "+max+" 字";
+      if (excess>0) {
+        input.setAttribute("aria-invalid","true");
+        first ||= {input,message:label+"超出 "+excess+" 字。请删减后再提交，原文仍在。"};
+      } else input.removeAttribute("aria-invalid");
+    }
+    if (!first && error.dataset.lengthError) {
+      error.hidden = true;
+      delete error.dataset.lengthError;
+    }
+    return first;
+  }
+  memoryForm.addEventListener("input",event=>{ if (event.target===body || event.target===author) { updateLengths(); saveTabDraft(); guard(); } });
+  updateLengths();
   guard();
   const uncertain = "没有确认这段回忆是否已交给家人。文字仍在这里，可以再次提交；同一次提交不会重复保存。";
   const fail = message => {
@@ -838,6 +861,14 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
   memoryForm.addEventListener("submit",event=>{
     event.preventDefault();
     if (active) return;
+    const tooLong = updateLengths();
+    if (tooLong) {
+      error.dataset.lengthError = "true";
+      error.textContent = tooLong.message;
+      error.hidden = false;
+      tooLong.input.focus();
+      return;
+    }
     active = true;
     const payload = new URLSearchParams(new FormData(memoryForm));
     action.disabled = true;
@@ -876,7 +907,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     request.addEventListener("timeout",()=>fail(uncertain));
     request.send(payload);
   });
-  window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); expireTabDraft(); guard(); } });
+  window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); updateLengths(); expireTabDraft(); guard(); } });
 }
 
 const reportForm = document.querySelector("[data-report-form]");

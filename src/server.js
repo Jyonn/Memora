@@ -1469,7 +1469,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (photoReport) return photoFeedback(reportTarget(),{error:err.message,ticket:bounded(form,"report_ticket",100),reason:bounded(form,"reason",1000)},err.status);
           return remembrance(s,{error:err.message,panel:action,
             ...(action==="report"&&form.has("report_ticket")?{reportTicket:bounded(form,"report_ticket",100)}:{}),
-            draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
+            ...(action==="memory"&&/^[A-Za-z\d_-]{32}$/.test(form.get("submission")||"")?{submission:form.get("submission")}:{}),
+            draft:{author:form.get("author"),body:form.get("memory"),reason:bounded(form,"reason",1000)}},err.status);
         };
         if (action==="light") {
           const data = await getForm();
@@ -1509,12 +1510,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             const location = base+"?done="+result+"#my-memories";
             return memoryJson ? remembranceReply(200,{location}) : go(location);
           };
-          const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
-          const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
+          const body = field(form,"memory",{min:1,max:view.memoryLimits.body,label:"你记得的事",paragraph:true}).replace(/\r\n/g,"\n");
+          const oldBody = form.get("memory").trim();
+          const author = field(form,"author",{max:view.memoryLimits.author,label:"署名"}) || "一位亲友";
           const proof = submissionKey && createHmac("sha256",secret).update(JSON.stringify([id,submissionKey,author,body])).digest("hex");
           const prior = submissionKey && db.get("SELECT content_proof FROM memory_submissions WHERE space=? AND digest=? AND expires>?",id,submissionKey,time);
           if (prior) {
-            if (equals(prior.content_proof,proof)) return finish("memoryReceived");
+            const legacyProof = body!==oldBody && creationProof(secret,[id,submissionKey,author,oldBody]);
+            if (equals(prior.content_proof,proof) || (legacyProof && equals(prior.content_proof,legacyProof))) return finish("memoryReceived");
             throw new InputError("先前版本已交给家人，这次修改没有保存。可先复制当前文字，再到「我的回忆」查看或撤回先前版本。",409);
           }
           const audience = memoryAudience(s);

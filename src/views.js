@@ -663,6 +663,11 @@ export function memorySubmit(owner,reviewed) {
   return reviewed ? (owner?"核对范围后发布":"核对范围后提交") : (owner?"发布留言":"提交给家人");
 }
 
+export const memoryLimits = {body:1500,author:40};
+function memoryLengthHint(id,limit) {
+  return '<p class="quiet memory-length" id="'+id+'" data-limit="'+limit+'">最多 '+limit+' 字</p>';
+}
+
 export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
@@ -699,7 +704,10 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
         'data-light-form'))+'</div></div>'+
     '<h3 class="entry-title" id="memories">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>record(m)).join("")+'</ul>'+pagination:'<p class="quiet">还没有展示的回忆。</p>')+
     (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet" id="memory-audience" data-memory-audience>'+memoryAudience(memoryScope)+'</p><p class="quiet">'+(s.visibility==="private"&&!owner?"负责人以后可能调整可见范围。":"")+'请勿写下联系方式等私人信息；未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
-    form(base+'/memory',hidden("submission",submission)+hidden("memory_scope",memoryScope.proof)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off" aria-describedby="memory-audience"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(memorySubmit(owner,memoryAudienceChanged),"primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
+    form(base+'/memory',hidden("submission",submission)+hidden("memory_scope",memoryScope.proof)+
+      '<div>'+area("你记得的事","memory",draft?.body,'required rows="6" autocomplete="off" aria-describedby="memory-audience memory-body-length"')+memoryLengthHint("memory-body-length",memoryLimits.body)+'</div>'+
+      '<div>'+input("署名 · 选填","author",draft?.author,'autocomplete="off" aria-describedby="memory-author-length" placeholder="留空将显示为「一位亲友」"')+memoryLengthHint("memory-author-length",memoryLimits.author)+'</div>'+
+      '<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(memorySubmit(owner,memoryAudienceChanged),"primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
     (localDraft?'<div class="memory-draft" hidden data-local-draft="'+h(localDraft)+'"><label><input type="checkbox" aria-describedby="memory-draft-note"> 暂存在此标签页</label><p class="quiet" id="memory-draft-note">两小时内可在此标签页刷新后找回。草稿留在浏览器里，不会上传。共享设备上请勿开启。</p><p class="quiet" role="status" data-local-draft-status></p></div>':""),'class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
     '<div id="my-memories" class="own-memories">'+(reported?"":notice(status))+'<div class="page-actions">'+link(base+'/my-memories',"查看我的回忆","outline","arrow")+'</div></div>':"")+'</section>'+
     (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || reported?" open":"")+'><summary>反馈此空间的问题</summary>'+

@@ -36,9 +36,9 @@ export async function readBody(req, max) {
   return Buffer.concat(chunks);
 }
 
-export function field(form, key, { min = 0, max, label }) {
+export function field(form, key, { min = 0, max, label, paragraph = false }) {
   const value = String(form.get(key) || "").trim();
-  const length = [...value].length;
+  const length = [...(paragraph?value.replace(/\r\n/g,"\n"):value)].length;
   if (length < min) throw new InputError(`请填写${label}。`);
   if (length > max) throw new InputError(`${label}请控制在 ${max} 字以内。`);
   return value;

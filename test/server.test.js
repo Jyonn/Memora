@@ -1161,6 +1161,35 @@ test("a change in the memory audience preserves the original draft and earlier r
   assert.doesNotMatch(await (await client()(read)).text(),/尚待我核对可见范围/);
 });
 
+test("memory length counts emoji and line breaks consistently and the plain form retains excess text",async t=>{
+  const {client,outbox}=await setup(t);
+  const owner=client(), guest=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"长回忆合成验收"})).split("/edit")[0];
+  const read=base.replace("/spaces/","/m/");
+  const invite=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const page=await (await guest(read)).text(), form=memoryFields(page);
+  const glyph="\u{1F33F}", text=glyph.repeat(1498)+"\r\n末", author=glyph.repeat(40);
+  assert.match(page,/id="memory-body-length" data-limit="1500"/);
+  const tooLong=await guest(read+"/memory",{...form,memory:text+"尾标",author});
+  responseCode(tooLong,400);
+  const retry=await tooLong.text();
+  assert.match(retry,/请控制在 1500 字以内/);
+  assert.ok(retry.includes(text+"尾标</textarea>"));
+  assert.equal(memoryFields(retry).submission,form.submission);
+  const tooManyInName=await guest(read+"/memory",{...form,memory:text,author:author+"署"});
+  responseCode(tooManyInName,400);
+  assert.ok((await tooManyInName.text()).includes('value="'+author+'署"'));
+  responseCode(await guest(read+"/memory",{...form,memory:text,author}),303);
+  const same=await guest(read+"/memory",{...form,memory:text.replace(/\r\n/g,"\n"),author});
+  assert.match(location(same),/done=memoryReceived/);
+  const mine=await (await guest(read+"/my-memories")).text();
+  assert.equal(mine.split(glyph.repeat(1498)+"\n末").length-1,1);
+  assert.doesNotMatch(mine,/尾标/);
+});
+
 test("memory moderation respects the reviewed audience and requires a separate removal confirmation",async t=>{
   const {client,outbox} = await setup(t);
   const owner=client(), guest=client(), stranger=client(), email=addresses[0];

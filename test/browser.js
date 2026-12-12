@@ -811,6 +811,22 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(narrow);
   await checkLargeText(narrow,"Private memorial");
   if (!slowMobile) {
+    const textarea = narrow.getByLabel("你记得的事");
+    const glyph = "\u{1F33F}", over = glyph.repeat(1501);
+    await textarea.fill(over);
+    await narrow.locator("#memory-body-length").getByText("超出 1 字 · 最多 1500 字",{exact:true}).waitFor();
+    assert.equal(await textarea.getAttribute("aria-invalid"),"true");
+    await narrow.getByRole("button",{name:"提交给家人"}).click();
+    await narrow.getByRole("alert").filter({hasText:"原文仍在"}).waitFor();
+    assert.equal(await textarea.inputValue(),over);
+    assert.equal(await textarea.evaluate(input=>document.activeElement===input),true);
+    await textarea.fill(glyph.repeat(1498)+"\n末");
+    await narrow.locator("#memory-body-length").getByText("还可写 0 字 · 最多 1500 字",{exact:true}).waitFor();
+    assert.equal(await textarea.getAttribute("aria-invalid"),null);
+    await textarea.fill("");
+    await narrow.evaluate(()=>window.scrollTo(0,0));
+  }
+  if (!slowMobile) {
     const chapter = narrow.getByRole("navigation",{name:"纪念空间章节"});
     await chapter.locator('a[aria-current="location"]').getByText("故事").waitFor();
     await narrow.locator("#album").evaluate(section=>section.scrollIntoView());
