@@ -8,6 +8,7 @@ import { openStore } from "./store.js";
 import { authorizationUrl, friendenIdentity } from "./frienden.js";
 import { photoLimits, preparePhotos } from "./photos.js";
 import { releaseConfig } from "./release.js";
+import { currentDraft, saveDraft, discardDraft } from "./story-drafts.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
 import * as view from "./views.js";
 
@@ -42,6 +43,9 @@ const feedback = {
   collaboratorDeclined:"已婉拒协管邀请。",
   collaboratorRemoved:"协管邀请或权限已撤销。",
   collaboratorLeft:"你已退出这个空间的协管。",
+  draftSaved:"私人草稿已保存，纪念空间的正文没有改变。",
+  draftDiscarded:"私人草稿已删除。",
+  draftChanged:"草稿已更新或不存在，请先查看当前版本。",
 };
 const example = {
   id:"example", name:"周静宜", years:"1948 – 2023", visibility:"private",
@@ -63,7 +67,7 @@ const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
 function sectionFor(action) {
-  if (action==="edit") return "details";
+  if (action==="edit" || action.startsWith("draft")) return "details";
   if (action==="visibility" || action.startsWith("invites")) return "sharing";
   if (action.startsWith("memories/")) return "moderation";
   if (action.startsWith("photos")) return "photos";
@@ -180,8 +184,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       };
       const added = url.searchParams.get("added");
       const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
+      const stored = role==="owner" && section==="details" ? currentDraft(db,email,s.id) : null;
+      const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
       return html("管理「"+s.name+"」",view.manage(s,{
-        section,totals,pilot,role,
+        section,totals,pilot,role,stored,loaded,
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         photos:section==="photos"?listPhotos(s.id):[],
@@ -227,6 +233,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         nextCleanup = now + 60 * 60 * 1000;
         for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
+        db.run("DELETE FROM story_drafts WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -406,6 +413,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           }
           db.run("DELETE FROM invites WHERE space=?",pending.space);
           db.run("DELETE FROM collaborations WHERE space=?",pending.space);
+          db.run("DELETE FROM story_drafts WHERE scope=?",pending.space);
           db.run("DELETE FROM handovers WHERE id=?",transferId);
         });
         return go("/spaces/"+pending.space+"/edit?section=handover&done=taken");
@@ -440,7 +448,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         });
         return joined ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
-      if (path === "/spaces" || path === "/spaces/new") {
+      if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
@@ -450,14 +458,31 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const requests = db.all("SELECT c.id,c.sender,c.expires FROM collaborations c JOIN spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.expires",email,now).filter(item=>enrolled(item.sender));
           return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null,{shared,requests}));
         }
-        if (method !== "POST") return html("创建空间",view.create());
-        if (path !== "/spaces") return notFound();
+        function creation(extra={},code=200) {
+          const stored = currentDraft(db,email,"new");
+          const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
+          return html("创建空间",view.create({stored,loaded,status:status(),...extra}),code);
+        }
+        if (method !== "POST") return path==="/spaces/new" ? creation() : notFound();
+        if (path === "/spaces/new") return notFound();
         await getForm();
-        renderError = (err) => html("创建空间",view.create({name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)},err.message),err.status);
+        if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return notFound();
+        renderError = (err) => creation({error:err.message,status:"",entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
+        if (path==="/spaces/new/draft/discard") {
+          return go("/spaces/new?done="+(discardDraft(db,email,"new",form.get("draft_version"))?"draftDiscarded":"draftChanged"));
+        }
+        if (path==="/spaces/new/draft") {
+          const result = saveDraft(db,email,"new",form);
+          if (!result.saved) return creation({...result,status:""},result.status);
+          return go("/spaces/new?draft=open&done=draftSaved");
+        }
         if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
         const value = choose(form);
         const id = token(12);
-        db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
+        db.transaction(()=>{
+          db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
+          discardDraft(db,email,"new",form.get("draft_version"));
+        });
         return go("/spaces/"+id+"/edit?done=made");
       }
       const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
@@ -533,21 +558,34 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!stillAuthorized()) return notFound();
           if (uploadJson) return uploadReply(err.status,{error:err.message});
           return management(s,{section,error:err.message,status:"",
-            draft:action==="edit"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000)}:undefined,
-            draftRevision:action==="edit"?bounded(form,"revision",12):undefined,
+            draft:section==="details"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000),version:bounded(form,"draft_version",16)}:undefined,
+            draftRevision:section==="details"?bounded(form,"revision",12):undefined,
             inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
             photoCaption:action==="photos"?bounded(form,"caption",240):undefined,
             photoDraft:photoAction?.[2]==="caption"?{id:photoAction[1],caption:bounded(form,"caption",240)}:undefined,
           },err.status);
         };
+        if (action==="draft" || action==="draft/discard") {
+          const data = await managementForm();
+          if (action==="draft/discard") return after(discardDraft(db,email,id,data.get("draft_version"))?"draftDiscarded":"draftChanged");
+          const result = saveDraft(db,email,id,data);
+          if (!result.saved) return management(s,{section,status:"",draft:result.entered,draftRevision:result.entered.revision,
+            draftConflict:result.current,error:result.error},result.status);
+          return go(edit+"?section=details&draft=open&done=draftSaved");
+        }
         if (action==="edit") {
           const data = await managementForm();
           const value = choose(data);
           const rawRevision = data.get("revision") || "";
           const revision = /^\d{1,12}$/.test(rawRevision)?Number(rawRevision):0;
-          if (!db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=? AND revision=?",value.name,value.years,value.story,id,email,revision).changes) {
+          const written = db.transaction(()=>{
+            const changed = db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=? AND revision=?",value.name,value.years,value.story,id,email,revision).changes;
+            if (changed) discardDraft(db,email,id,data.get("draft_version"));
+            return changed;
+          });
+          if (!written) {
             if (!stillAuthorized()) return notFound();
-            return management(s,{section,draft:value,conflict:true,status:"",
+            return management(s,{section,draft:{...value,version:bounded(data,"draft_version",16)},conflict:true,status:"",
               error:"这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。"},409);
           }
           return after("saved");
@@ -682,7 +720,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (action==="delete") {
           if ((await managementForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
-          if (!db.run("DELETE FROM spaces WHERE id=? AND owner=? AND name=?",id,email,s.name).changes) {
+          const deleted = db.transaction(()=>{
+            const changed = db.run("DELETE FROM spaces WHERE id=? AND owner=? AND name=?",id,email,s.name).changes;
+            if (changed) db.run("DELETE FROM story_drafts WHERE scope=?",id);
+            return changed;
+          });
+          if (!deleted) {
             throw new InputError("空间信息有更新，请重新打开管理页面再试。",409);
           }
           return go("/spaces?done=deleted");

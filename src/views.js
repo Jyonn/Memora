@@ -133,9 +133,30 @@ function fields(s) {
     area("想留下的故事 · 选填","story",s.story,'maxlength="5000" rows="6" placeholder="从一个你还记得的片段写起，也可以以后再补。"');
 }
 
-export function create(s = {}, error) {
+function draftNotice(stored, loaded, path, discard) {
+  if (!stored) return "";
+  return '<aside class="draft-note" aria-label="私人草稿"><strong>'+(loaded?"正在编辑私人草稿":"有一份私人草稿")+'</strong>'+
+    '<p class="quiet">仅你可见，不会发布。保留至 '+date(stored.expires)+'。</p><div class="page-actions">'+
+    (loaded?"":link(path,"继续这份草稿","outline","arrow"))+
+    form(discard,hidden("draft_version",stored.version)+button("删除草稿","quiet-button"))+'</div></aside>';
+}
+
+function draftComparison(stored) {
+  return '<details class="saved-copy" open><summary>查看另一份已保存的私人草稿</summary><dl><dt>名字</dt><dd>'+h(stored.name||"未填写")+'</dd><dt>年份</dt><dd>'+h(stored.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(stored.story||"未填写")+'</dd></dl></details>';
+}
+
+function keepDraft(path, replacing) {
+  return '<button class="button outline" type="submit" formnovalidate formaction="'+path+'">'+(replacing?"确认替换私人草稿":"保存私人草稿")+'</button>';
+}
+
+export function create({stored,loaded,status,error,entered,current} = {}) {
+  const values = entered || loaded || {};
+  const draftPath="/spaces/new/draft";
   return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
-    notice(error,"error")+form("/spaces",fields(s)+'<div class="page-actions">'+button("保存私密空间","primary","arrow")+link("/spaces","返回","quiet-button")+'</div>','class="stack"'),"narrow");
+    notice(error,"error")+notice(status)+draftNotice(stored,loaded,"/spaces/new?draft=open",draftPath+"/discard")+
+    (current?draftComparison(current):"")+
+    form("/spaces",hidden("draft_version",current?.version??values.version??"")+fields(values)+'<div class="page-actions">'+
+      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current))+link("/spaces","返回","quiet-button")+'</div>','class="stack" data-guard-draft'+(entered?' data-unsaved':"")),"narrow");
 }
 
 function photoList(photos, base, manage) {
@@ -197,11 +218,17 @@ function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
 
-function workspaceDetails(s, {draft,conflict,draftRevision}, base, href) {
-  const saved = conflict ? '<details class="saved-copy" open><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd>'+h(s.name)+'</dd><dt>年份</dt><dd>'+h(s.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(s.story||"未填写")+'</dd></dl></details>' : "";
-  return '<p class="quiet">只需要名字。年份和故事可以以后再补。</p>'+saved+
-    form(base+'/edit',hidden("revision",draftRevision??s.revision)+fields(draft||s)+
-      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+
+function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftConflict}, base, href) {
+  const stale = loaded && !draft && loaded.revision!==s.revision;
+  const values = draft || loaded || s;
+  const saved = conflict || stale ? '<details class="saved-copy" open><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd>'+h(s.name)+'</dd><dt>年份</dt><dd>'+h(s.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(s.story||"未填写")+'</dd></dl></details>' : "";
+  return '<p class="quiet">更新正文会同步到纪念空间；保存私人草稿只留给自己。</p>'+
+    draftNotice(stored,loaded,href("details")+"&draft=open",base+"/draft/discard")+
+    (stale?'<p class="quiet">保存草稿之后，空间正文有过变化。请核对已保存的版本，再决定如何更新正文。</p>':"")+
+    saved+(draftConflict?draftComparison(draftConflict):"")+
+    form(base+'/edit',hidden("revision",draftRevision??loaded?.revision??s.revision)+
+      hidden("draft_version",draftConflict?.version??values.version??"")+fields(values)+
+      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict))+
       (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+'</div>',
       'class="stack" data-guard-draft'+(draft?' data-unsaved':""));
 }

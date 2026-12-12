@@ -26,6 +26,11 @@ export function openStore(path) {
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
     CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS story_drafts (
+      account TEXT NOT NULL REFERENCES accounts(email), scope TEXT NOT NULL, version TEXT NOT NULL,
+      revision INTEGER NOT NULL, name TEXT NOT NULL, years TEXT NOT NULL, story TEXT NOT NULL, expires INTEGER NOT NULL,
+      PRIMARY KEY(account,scope)
+    );
     CREATE TABLE IF NOT EXISTS frienden_accounts (
       subject TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE REFERENCES accounts(email)
     );

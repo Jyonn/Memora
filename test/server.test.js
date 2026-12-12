@@ -599,3 +599,47 @@ test("family collaborators can curate but never change sharing, ownership or dat
   responseCode(await owner(edit),404);
   responseCode(await visitor(memorial),404);
 });
+
+test("private story drafts never publish themselves and preserve concurrent copies", async(t)=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), foreign = client(), email=addresses[0];
+  for (const [browser,address] of [[owner,email],[foreign,addresses[1]]]) {
+    responseCode(await browser("/login/send",{email:address}),200);
+    responseCode(await browser("/login/verify",{email:address,code:outbox.get(address)}),303);
+  }
+  const blankName = "未命名时写下的私人内容";
+  const savedNew = await owner("/spaces/new/draft",{name:"",story:blankName});
+  responseCode(savedNew,303);
+  assert.doesNotMatch(await (await owner("/spaces")).text(),new RegExp(blankName));
+  assert.doesNotMatch(await (await foreign("/spaces/new?draft=open")).text(),new RegExp(blankName));
+  assert.match(await (await owner("/spaces/new?draft=open")).text(),new RegExp(blankName));
+  const sameDraft = (await (await owner("/spaces/new?draft=open")).text()).match(/name="draft_version" value="([A-Za-z\d_-]{16})"/)[1];
+  const create = await owner("/spaces",{name:"空间名字",story:"最初的正文",draft_version:sameDraft});
+  responseCode(create,303);
+  assert.doesNotMatch(await (await owner("/spaces/new?draft=open")).text(),new RegExp(blankName));
+  const edit = location(create).split("?")[0], base=edit.replace(/\/edit$/,""), publicView=base.replace("/spaces/","/m/");
+  responseCode(await owner(base+"/draft",{name:"空间名字",story:"尚未发布的第一份草稿",revision:"1"}),303);
+  const list = await (await owner(edit+"?section=details")).text();
+  assert.doesNotMatch(list,/尚未发布的第一份草稿/);
+  assert.match(list,/继续这份草稿/);
+  assert.doesNotMatch(await (await owner(publicView)).text(),/尚未发布的第一份草稿/);
+  const archive = unzipSync(new Uint8Array(await (await owner(base+"/export")).arrayBuffer()));
+  assert.doesNotMatch(strFromU8(archive["readme.txt"]),/尚未发布的第一份草稿/);
+  responseCode(await foreign(base+"/draft",{story:"伪造"}),404);
+  const conflict = await owner(base+"/draft",{name:"空间名字",story:"另一台设备的新草稿",revision:"1"});
+  responseCode(conflict,409);
+  const response = await conflict.text();
+  assert.match(response,/尚未发布的第一份草稿/);
+  assert.match(response,/另一台设备的新草稿/);
+  const savedToken = response.match(/name="draft_version" value="([A-Za-z\d_-]{16})"/)[1];
+  responseCode(await owner(base+"/draft",{name:"空间名字",story:"另一台设备的新草稿",revision:"1",draft_version:savedToken}),303);
+  responseCode(await owner(edit,{name:"空间名字",story:"另外保存的正文",revision:"1"}),303);
+  const late = await (await owner(edit+"?section=details&draft=open")).text();
+  assert.match(late,/<dd>另外保存的正文<\/dd>/);
+  assert.match(late,/>另一台设备的新草稿<\/textarea>/);
+  const tomb = await owner(base+"/draft/discard",{draft_version:savedToken});
+  assert.match(location(tomb),/draftChanged/);
+  const activeToken = late.match(/name="draft_version" value="([A-Za-z\d_-]{16})"/)[1];
+  assert.match(location(await owner(base+"/draft/discard",{draft_version:activeToken})),/draftDiscarded/);
+  assert.doesNotMatch(await (await owner(edit+"?section=details&draft=open")).text(),/另一台设备的新草稿/);
+});
