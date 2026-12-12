@@ -258,8 +258,18 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .contact-print { display: grid; gap: .65rem; background: var(--ivory); border: 1px solid var(--line); padding: clamp(.5rem,2vw,1rem); }
 .contact-window { display: grid; place-items: center; background: radial-gradient(ellipse at center,#efe7dc,var(--soft)); }
 .contact-window img { width: 100%; height: auto; max-height: min(62svh,44rem); object-fit: contain; }
+.contact-window[data-swipe-ready] { touch-action: pan-y pinch-zoom; }
+.album-gesture-hint { display: none; margin-top: .65rem; font-size: .86rem; }
+@media (any-pointer: coarse) { .album-gesture-hint { display: block; } }
 .contact-print figcaption { overflow-wrap: anywhere; display: flex; gap: .8rem; align-items: baseline; color: var(--muted); font-size: .92rem; }
 .contact-print .print-number { white-space: nowrap; }
+@media (max-width: 390px) {
+  .contact-turns { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .contact-turns p { grid-row: 1; grid-column: 1/-1; white-space: normal; }
+  .contact-turns > :first-child { grid-row: 2; grid-column: 1; }
+  .contact-turns > :last-child { grid-row: 2; grid-column: 2; }
+  .contact-print figcaption { flex-wrap: wrap; gap: .22rem .8rem; }
+}
 .privacy-contact { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.65fr); gap: .45rem .95rem; border-block: 1px solid var(--line); margin-block: .7rem 1.7rem; padding-block: .85rem; }
 .privacy-contact dt { color: var(--muted); }
 .privacy-contact dd { margin: 0; overflow-wrap: anywhere; }

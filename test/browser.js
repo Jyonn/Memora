@@ -417,6 +417,49 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await friend.getByRole("link",{name:"下一张",exact:true}).count(),0);
   await friend.screenshot({path:resolve(screenshots,"album-reading-mobile.png"),fullPage:true});
   await friend.getByRole("link",{name:"上一张",exact:true}).click();
+  if (!slowMobile) {
+    const swipe = friend.locator('[data-album-swipe][data-swipe-ready]');
+    await swipe.waitFor();
+    await friend.getByText("在照片上左右滑动，或用上方按钮翻页。").waitFor();
+    await friend.setViewportSize({width:320,height:700});
+    await checkLargeText(friend,"Mobile album reader");
+    await friend.setViewportSize({width:390,height:844});
+    const rejected = friend.url();
+    await swipe.evaluate(element=>{
+      const send = (type,x,y,pointerId=1,target=element)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:"touch",pointerId,clientX:x,clientY:y}));
+      send("pointerdown",240,390);
+      send("pointerup",202,390);
+      send("pointerdown",230,390);
+      send("pointermove",228,450);
+      send("pointerup",120,400);
+      send("pointerdown",245,390);
+      send("pointerdown",210,440,2);
+      send("pointerup",120,391);
+      send("pointerup",280,440,2);
+      send("pointerdown",innerWidth-12,390);
+      send("pointerup",230,390);
+    });
+    await checkLayout(friend);
+    assert.equal(friend.url(),rejected);
+    if (process.env.BROWSER_ENGINE!=="webkit") {
+      await swipe.scrollIntoViewIfNeeded();
+      const input = await friend.context().newCDPSession(friend);
+      const rect = await swipe.boundingBox();
+      const point = {x:Math.round(rect.x+rect.width*.74),y:Math.round(rect.y+rect.height*.45)};
+      await input.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+      for (const dx of [25,65,115]) await input.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...point,x:point.x-dx}]});
+      await input.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await input.detach();
+    } else {
+      await swipe.evaluate(element=>{
+        for (const [type,x] of [["pointerdown",245],["pointermove",178],["pointerup",108]]) {
+          element.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:"touch",pointerId:3,clientX:x,clientY:360}));
+        }
+      });
+    }
+    await friend.getByText("第 2 张 / 共 2 张",{exact:true}).waitFor();
+    await friend.getByRole("link",{name:"上一张",exact:true}).click();
+  }
   await friend.getByRole("link",{name:"返回相册",exact:true}).click();
   assert.equal(new URL(friend.url()).hash,"#print-"+firstPrint);
   await friend.locator(".folio-index a[aria-current='location']").getByText("相册").waitFor();

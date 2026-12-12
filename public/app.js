@@ -481,10 +481,47 @@ if (chapters.length) {
 
 const albumTurns = document.querySelector("[data-album-turns]");
 if (albumTurns) {
+  const neighbor = direction => albumTurns.querySelector("[data-album-"+direction+"]");
   document.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target?.closest?.("a, button, input, textarea, select, [contenteditable]")) return;
-    const link = event.key==="ArrowLeft" ? albumTurns.querySelector("[data-album-previous]") : event.key==="ArrowRight" ? albumTurns.querySelector("[data-album-next]") : null;
+    const link = event.key==="ArrowLeft" ? neighbor("previous") : event.key==="ArrowRight" ? neighbor("next") : null;
     if (link) { event.preventDefault(); location.assign(link.href); }
   });
   albumTurns.dataset.keyboardReady = "true";
+  const surface = document.querySelector("[data-album-swipe]");
+  const hint = document.querySelector("[data-album-hint]");
+  if (surface && hint && window.PointerEvent && CSS.supports("touch-action","pan-y pinch-zoom")) {
+    const pointers = new Set();
+    let gesture;
+    const zoomed = () => (window.visualViewport?.scale || 1)>1.03;
+    document.addEventListener("pointerdown",event=>{
+      if (event.pointerType!=="touch") return;
+      pointers.add(event.pointerId);
+      if (pointers.size!==1) { gesture = null; return; }
+      if (!surface.contains(event.target) || zoomed() || event.clientX<24 || event.clientX>innerWidth-24) return;
+      gesture = {id:event.pointerId,x:event.clientX,y:event.clientY,time:performance.now()};
+    },{passive:true});
+    document.addEventListener("pointermove",event=>{
+      if (!gesture || event.pointerId!==gesture.id) return;
+      const x = Math.abs(event.clientX-gesture.x), y = Math.abs(event.clientY-gesture.y);
+      if (y>22 && y>x) gesture = null;
+    },{passive:true});
+    document.addEventListener("pointerup",event=>{
+      pointers.delete(event.pointerId);
+      if (!gesture || event.pointerId!==gesture.id) return;
+      const start = gesture;
+      gesture = null;
+      const x = event.clientX-start.x, y = event.clientY-start.y;
+      if (zoomed() || performance.now()-start.time>750 || Math.abs(x)<Math.max(48,2*Math.abs(y))) return;
+      const link = neighbor(x<0?"next":"previous");
+      if (link) location.assign(link.href);
+    },{passive:true});
+    document.addEventListener("pointercancel",event=>{
+      pointers.delete(event.pointerId);
+      if (gesture?.id===event.pointerId) gesture = null;
+    },{passive:true});
+    window.addEventListener("pagehide",()=>{pointers.clear(); gesture = null;});
+    surface.dataset.swipeReady = "true";
+    hint.hidden = false;
+  }
 }

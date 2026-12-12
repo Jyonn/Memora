@@ -199,8 +199,9 @@ export function album(s, photos, index, {example=false,preview} = {}) {
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
-    '<figure class="contact-print"><div class="contact-window"><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
-    '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure></section>';
+    '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
+    '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
+    (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+'</section>';
 }
 
 export function albumUnavailable(s,preview) {
