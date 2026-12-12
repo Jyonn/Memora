@@ -8,7 +8,9 @@ if (root) {
   let friendenAvailable=false;
   if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";
   const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
-  let active = false, ticket = "", timer, until = 0, canVerify = false;
+  const create=panels.create, createLabel=create.querySelector("[data-create-submit]"), createSubmit=createLabel.closest("button");
+  const checkCreation=create.querySelector("[data-check-creation]"), reviewDirectory=create.querySelector("[data-review-directory]"), recovery=create.querySelector("[data-creation-recovery]");
+  let active = false, ticket = "", creation, timer, until = 0, canVerify = false;
   function show(name,moveFocus=false) {
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
     frienden.hidden=name!=="email"||!friendenAvailable;
@@ -20,7 +22,21 @@ if (root) {
     resend.textContent = wait ? wait+" 秒后可重新发送" : "重新发送";
     code.disabled = active || !canVerify;
     panels.code.querySelector("button[type=submit]").disabled = active || !canVerify;
-    for (const name of ["email","create"]) panels[name].querySelector("button[type=submit]").disabled = active;
+    panels.email.querySelector("button[type=submit]").disabled = active;
+    const phase=creation?.phase;
+    createSubmit.disabled=active||phase==="review";
+    createLabel.textContent=phase==="uncertain"?"按原内容重试":"保存私密空间";
+    checkCreation.hidden=phase!=="uncertain";
+    checkCreation.disabled=active;
+    for (const name of ["name","years","story"]) create.elements[name].readOnly=Boolean(creation);
+    reviewDirectory.hidden=!phase;
+    recovery.hidden=!phase;
+    recovery.textContent=phase==="uncertain"?"原文仍在。核对只查询这次保存，不会创建新空间；也可以按原内容重试。":
+      phase==="review"?"先到「我的纪念空间」核对。你也可以复制原文，再重新登录或新建空间。":"";
+    for (const button of [checkCreation,createSubmit]) {
+      if (phase) button.setAttribute("aria-describedby",recovery.id);
+      else button.removeAttribute("aria-describedby");
+    }
     root.querySelector("[data-new-space]").disabled = active;
     root.querySelector("[data-change]").disabled = active;
     if (!wait) clearInterval(timer);
@@ -38,7 +54,7 @@ if (root) {
     if (!response.ok) throw {payload,status:response.status};
     return payload;
   }
-  async function perform(message,work) {
+  async function perform(message,work,onError) {
     if (active) return;
     active = true;
     error.hidden = true;
@@ -47,7 +63,7 @@ if (root) {
     try { await work(); }
     catch (fail) {
       status.textContent = "";
-      error.textContent = typeof fail.payload?.error==="string"?fail.payload.error:"暂时无法连接念归。请稍后重试，或使用下方的原登录入口。";
+      error.textContent = onError?.(fail)||(typeof fail.payload?.error==="string"?fail.payload.error:"暂时无法连接念归。请稍后重试，或使用下方的原登录入口。");
       error.hidden = false;
       error.focus();
     } finally { active=false; controls(); }
@@ -117,17 +133,47 @@ if (root) {
     error.hidden=true; status.textContent=""; code.value=""; show("email",true);
   });
   root.querySelector("[data-new-space]").addEventListener("click",()=>perform("正在准备创建表单。",beginCreate));
-  panels.create.addEventListener("submit",event=>{
+  function openCreated(reply) {
+    if (!/^\/spaces\/[A-Za-z\d_-]{16}\/edit\?done=made$/.test(reply.location||"")) throw new Error("Unexpected destination");
+    location.assign(api+reply.location);
+  }
+  function reviewCreation(fail) {
+    if (fail.status===401||fail.status===409) {creation.phase="review";return true;}
+    return false;
+  }
+  create.addEventListener("submit",event=>{
     event.preventDefault();
-    const body=new URLSearchParams(new FormData(panels.create));
-    body.set("creation_ticket",ticket);
+    if (active||!ticket||creation?.phase==="review") return;
+    if (!creation) {
+      const body=new URLSearchParams(new FormData(create));
+      body.set("creation_ticket",ticket);
+      creation={body};
+    }
     perform("正在保存。未收到确认前，请不要关闭页面。",async()=>{
-      const reply=await request("spaces",body);
-      if (!/^\/spaces\/[A-Za-z\d_-]{16}\/edit\?done=made$/.test(reply.location||"")) throw new Error("Unexpected destination");
-      location.assign(api+reply.location);
+      openCreated(await request("spaces",creation.body));
+    },fail=>{
+      if (!creation||reviewCreation(fail)) return;
+      if (!fail.status||fail.status>=500||creation.phase==="uncertain") {
+        creation.phase="uncertain";
+        return "没收到保存确认。可以先核对保存结果，或按原内容重试。";
+      }
+      creation=undefined;
     });
   });
+  checkCreation.addEventListener("click",()=>{
+    if (creation?.phase!=="uncertain") return;
+    perform("正在核对这次保存。",async()=>{
+      const reply=await request("spaces/creation-check",new URLSearchParams({creation_ticket:ticket}));
+      if (reply.state==="saved") {openCreated(reply);return;}
+      if (reply.state!=="unconfirmed") throw new Error("Unexpected creation state");
+      status.textContent="目前没有查到已保存的空间。可以按原内容重试。这次核对没有创建空间。";
+      status.tabIndex=-1;
+      status.focus();
+    },fail=>creation&&!reviewCreation(fail)?"暂时无法核对保存结果。原文仍在，可以再核对一次。":null);
+  });
   document.addEventListener("memora-browser-cleared",()=>{
+    creation=undefined;
+    ticket="";
     for (const panel of Object.values(panels)) {if (panel instanceof HTMLFormElement) panel.reset(); panel.hidden=true;}
     frienden.hidden=true;
     location.replace("/");

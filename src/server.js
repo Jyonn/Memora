@@ -165,7 +165,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
   const apiRoutes = {"/api/v1/session":["GET","/api/session"],"/api/v1/login/send":["POST","/login/send"],
     "/api/v1/invites/visit":["POST","/api/invites/visit"],
     "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/logout":["POST","/logout"],
-    "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"]};
+    "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"],
+    "/api/v1/spaces/creation-check":["POST","/api/creation-check"]};
   const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
@@ -1194,7 +1195,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (joined==="stale") return html("重新核对协管",view.collaboratorProof(live,"这次确认已失效，没有加入协管。请重新核对加入码。"),409);
         return joined==="joined" ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
-      if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
+      const checkCreation = path==="/api/creation-check" && api;
+      if (checkCreation || path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return api ? apiReply(401,{error:"请先登录念归。"}) : go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
@@ -1225,6 +1227,23 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (path === "/spaces/new") return notFound();
         await getForm();
         if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return api?apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"}):notFound();
+        function verifiedCreationTicket() {
+          const raw = form.get("creation_ticket") || "";
+          const parts = raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
+          const expiry = Number(parts?.[1]);
+          if (!parts || !equals(parts[3],creationProof(secret,["create-ticket-v1",session,expiry,parts[2]]))) throw new InputError("这份创建表单不再有效。请先到「我的纪念空间」确认是否已保存。",409);
+          if (expiry<=Date.now()) throw new InputError("本次创建的确认期限已过。请先到「我的纪念空间」核对。",409);
+          return {key:digest(raw),expiry};
+        }
+        const creationDestination=id=>"/spaces/"+id+"/edit?done=made";
+        const creationReceipt=key=>db.get("SELECT c.content_proof,s.id FROM space_creations c LEFT JOIN active_spaces s ON s.id=c.space AND s.owner=? WHERE c.digest=?",email,key);
+        if (checkCreation) {
+          const {key}=verifiedCreationTicket();
+          const prior=creationReceipt(key);
+          if (!prior) return apiReply(200,{state:"unconfirmed"});
+          if (!prior.id) return apiReply(409,{error:"这次创建已处理，但原空间现在不可管理。不会另建空间。"});
+          return apiReply(200,{state:"saved",location:creationDestination(prior.id)});
+        }
         renderError = (err) => createJson || draftJson ? creationReply(err.status,{error:err.message}) : creation({error:err.message,status:"",
           ticket:path==="/spaces/create"?bounded(form,"creation_ticket",100):undefined,
           entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
@@ -1242,17 +1261,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const value = choose(form);
         let key, contentProof, expiry;
         if (path==="/spaces/create") {
-          const raw = form.get("creation_ticket") || "";
-          const parts = raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
-          expiry = Number(parts?.[1]);
-          if (!parts || !equals(parts[3],creationProof(secret,["create-ticket-v1",session,expiry,parts[2]]))) throw new InputError("这份创建表单不再有效。请先到「我的纪念空间」确认是否已保存。",409);
-          key = digest(raw);
+          ({key,expiry} = verifiedCreationTicket());
           contentProof = creationProof(secret,["create-content-v1",key,value,form.get("draft_version")||""]);
         }
         const id = db.transaction(()=>{
           if (key) {
-            if (expiry<=Date.now()) throw new InputError("本次创建的确认期限已过。请先到「我的纪念空间」核对。",409);
-            const prior = db.get("SELECT c.content_proof,s.id FROM space_creations c LEFT JOIN active_spaces s ON s.id=c.space AND s.owner=? WHERE c.digest=?",email,key);
+            const prior = creationReceipt(key);
             if (prior) {
               if (!prior.id) throw new InputError("这次创建已处理，但原空间现在不可管理。这次不会另建空间。",409);
               if (!equals(prior.content_proof,contentProof)) throw new InputError("先前版本已保存，这次改动没有保存。请到「我的纪念空间」核对原空间。",409);
@@ -1266,7 +1280,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           if (!api) discardDraft(db,email,"new",form.get("draft_version"));
           return id;
         });
-        const destination = "/spaces/"+id+"/edit?done=made";
+        const destination = creationDestination(id);
         return createJson ? creationReply(200,{location:destination}) : go(destination);
       }
       const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);

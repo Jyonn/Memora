@@ -92,7 +92,9 @@ export function pagesStart(api) {
     '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
     '<form class="stack" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+fields({})+
-    button("保存私密空间","primary","arrow")+'<p class="quiet" hidden data-server-draft>另有一份已保存的草稿。此次创建不会覆盖它。'+link(api+"/spaces/new?draft=open","打开原草稿","quiet-button")+'</p></form>'+
+    '<p class="quiet" id="creation-recovery" hidden data-creation-recovery></p><div class="page-actions">'+button('<span data-create-submit>保存私密空间</span>',"primary","arrow")+
+    '<button class="button outline" type="button" hidden data-check-creation>核对保存结果</button><a class="button quiet-button" href="/spaces/" target="_blank" rel="noopener" hidden data-review-directory>在新标签页核对空间</a></div>'+
+    '<p class="quiet" hidden data-server-draft>另有一份已保存的草稿。此次创建不会覆盖它。'+link(api+"/spaces/new?draft=open","打开原草稿","quiet-button")+'</p></form>'+
     '<p class="form-help">'+link(api+"/login","改用原登录入口","quiet-button")+'</p></div>');
 }
 

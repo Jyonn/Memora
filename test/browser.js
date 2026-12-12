@@ -1531,8 +1531,37 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLargeText(page,"Static Pages create");
   await checkAccessibility(page);
   assert.deepEqual(await page.evaluate(()=>[sessionStorage.length,localStorage.length]),[0,0]);
+  const savedStory=page.getByLabel("想留下的故事 · 选填");
+  await savedStory.fill("第一次建空间时留下的合成故事。");
+  const createEndpoint=origin+"/api/v1/spaces", checkEndpoint=createEndpoint+"/creation-check";
+  await page.route(createEndpoint,route=>route.abort("internetdisconnected"),{times:1});
   await page.getByRole("button",{name:"保存私密空间"}).click();
+  await page.getByRole("alert").filter({hasText:"没收到保存确认"}).waitFor();
+  const reviewSave=page.getByRole("button",{name:"核对保存结果"});
+  const checkingRequest=page.waitForRequest(checkEndpoint);
+  await reviewSave.press("Enter");
+  const reportedFields=new URLSearchParams((await checkingRequest).postData());
+  assert.deepEqual([...reportedFields.keys()],["creation_ticket"]);
+  await page.getByRole("status").filter({hasText:"目前没有查到已保存的空间"}).waitFor();
+  const lostCreation=dropNextPostReply("/api/v1/spaces");
+  await page.getByRole("button",{name:"按原内容重试",exact:true}).click();
+  assert.equal(await lostCreation,200);
+  await page.getByRole("alert").filter({hasText:"没收到保存确认"}).waitFor();
+  assert.equal(await savedStory.inputValue(),"第一次建空间时留下的合成故事。");
+  assert.equal(await savedStory.getAttribute("readonly"),"");
+  await checkLargeText(page,"Pages creation receipt recovery");
+  await checkAccessibility(page);
+  await page.route(checkEndpoint,route=>route.abort("internetdisconnected"),{times:1});
+  await reviewSave.click();
+  await page.getByRole("alert").filter({hasText:"暂时无法核对保存结果"}).waitFor();
+  await reviewSave.press("Enter");
   await page.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"没有有效的亲友邀请"}).waitFor();
+  assert.equal(await page.getByRole("link",{name:"邀请亲友",exact:true}).isVisible(),true);
+  const initialSpace=openStore(dbPath);
+  try {assert.deepEqual({...initialSpace.get("SELECT count(*) AS count, min(story) AS story FROM active_spaces WHERE owner=?",email)},
+    {count:1,story:"第一次建空间时留下的合成故事。"});}
+  finally {initialSpace.close();}
   assert.equal(new URL(page.url()).origin,origin);
   const visitorContext=await browser.newContext({viewport:{width:320,height:760},deviceScaleFactor:2,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const outsider=await visitorContext.newPage();
