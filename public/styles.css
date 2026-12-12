@@ -60,7 +60,7 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .button.outline:hover, .quiet-button:hover { background: var(--fern); }
 .quiet-button { font-weight: 500; text-decoration: underline; text-underline-offset: .22em; }
 .text-link { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; font-weight: 550; color: var(--forest-deep); text-decoration-thickness: 1px; }
-.eyebrow { display: inline-flex; align-items: center; gap: .65rem; color: var(--forest); font-size: .81rem; letter-spacing: .16em; font-weight: 600; }
+.eyebrow { display: inline-flex; align-items: center; gap: .65rem; color: var(--forest); font-size: .81rem; letter-spacing: .16em; font-weight: 600; max-inline-size: 100%; overflow-wrap: anywhere; }
 .eyebrow i { width: 1.35rem; height: 1px; background: currentColor; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem 1.4rem; margin-top: 1.75rem; }
 .hero-actions .primary { padding-inline: 1.18rem; min-height: 3.12rem; }
@@ -364,7 +364,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .remembrance-header.has-cover { grid-template-columns: 1fr; }
   .memorial-identity { padding-inline: 0; }
   .memorial-print img { max-height: 20.5rem; }
-  .folio { grid-template-columns: 1fr; gap: 1.45rem; margin-top: 0; }
+  .folio { grid-template-columns: minmax(0,1fr); gap: 1.45rem; margin-top: 0; }
   .folio-index { top: 0; z-index: 1; background: var(--paper); border-right: 0; border-bottom: 1px solid var(--line); padding-block: .25rem; }
   .folio-index p { display: none; }
   .folio-index ol { display: flex; flex-wrap: wrap; column-gap: .3rem; justify-content: space-between; }
@@ -382,6 +382,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .footer-inner p { order: 3; flex-basis: 100%; }
 }
 @media (max-width: 34rem) {
+  .top { flex-wrap: wrap; row-gap: .45rem; padding-block: .55rem; }
+  .top nav { flex-wrap: wrap; max-width: 100%; }
   .invite-list li { align-items: start; flex-direction: column; }
   .brand { gap: .4rem; }
   .brand b { font-size: 1.5rem; }

@@ -56,6 +56,26 @@ async function checkAccessibility(page) {
   assert.deepEqual(violations.map(({id,nodes})=>({id,targets:nodes.map(node=>node.target)})),[]);
 }
 
+async function checkLargeText(page, label) {
+  const previous = await page.evaluate(()=>{
+    const root = document.documentElement;
+    const previous = root.style.fontSize;
+    root.style.fontSize = "200%";
+    return previous;
+  });
+  try {
+    const {size,overflow} = await page.evaluate(()=>{
+      const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const overflow = document.documentElement.scrollWidth<=innerWidth+1 ? [] : ["Root overflow",
+        ...[...document.querySelectorAll("header *, main *, footer *")].filter(element=>element.getBoundingClientRect().right>innerWidth+1).slice(0,12)
+          .map(element=>element.tagName.toLowerCase()+(element.getAttribute("class")?"."+element.getAttribute("class"):""))];
+      return {size,overflow};
+    });
+    assert.ok(size>=32,label+" must actually be tested with enlarged text");
+    assert.deepEqual(overflow,[],label+" must reflow at 200% text size");
+  } finally { await page.evaluate(previous=>{ document.documentElement.style.fontSize=previous; },previous); }
+}
+
 const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
@@ -80,6 +100,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(friend);
   await checkLayout(narrow);
   await checkAccessibility(friend);
+  await checkLargeText(narrow,"Home");
   assert.ok(await family.locator(".main-print img").evaluate(img=>img.complete && img.naturalWidth>0));
   if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
@@ -89,6 +110,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await narrow.getByRole("link",{name:"support@example.org"}).getAttribute("href"),"mailto:support@example.org");
   await checkLayout(narrow);
   await checkAccessibility(narrow);
+  await checkLargeText(narrow,"Privacy");
   await family.bringToFront();
   await family.keyboard.press(process.env.BROWSER_ENGINE==="webkit"&&process.platform==="darwin" ? "Alt+Tab" : "Tab");
   assert.equal(await family.locator(":focus").textContent(),"跳到主要内容");
@@ -125,6 +147,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const memorial = await family.getByRole("link",{name:"查看纪念空间"}).getAttribute("href");
   await family.screenshot({path:resolve(screenshots,"management-desktop.png"),fullPage:true});
   await family.setViewportSize({width:320,height:760});
+  await checkLargeText(family,"Family workspace");
   await checkLayout(family);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"management-mobile.png"),fullPage:true});
@@ -250,8 +273,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(narrow);
   await narrow.goto(invitation);
   await checkLayout(narrow);
+  await checkLargeText(narrow,"Invitation");
   await narrow.getByRole("button",{name:"打开纪念空间"}).click();
   await checkLayout(narrow);
+  await checkLargeText(narrow,"Private memorial");
   await friend.screenshot({path:resolve(screenshots,"memorial-mobile.png"),fullPage:true});
   const firstPhoto = friend.getByRole("link",{name:"窗边的枝叶",exact:true});
   const preview = firstPhoto.locator("img");
@@ -399,6 +424,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
   await friend.goto(management+"?section=data");
   await friend.getByText("删除这个空间",{exact:true}).click();
+  await friend.setViewportSize({width:320,height:700});
+  await checkLargeText(friend,"Deletion confirmation");
   await friend.getByText(/没有恢复期/).waitFor();
   await checkAccessibility(friend);
   await friend.getByLabel("输入纪念空间名称以确认").fill("周静宜");
