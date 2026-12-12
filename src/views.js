@@ -221,7 +221,7 @@ function photoList(photos, base, manage, preview, {fromSheet=false}={}) {
         input("照片说明 · 可选","caption",draft?.caption??p.caption,'maxlength="120"',"例如：搬来新家那天。会显示在照片下方。")+
         area("画面描述 · 可选","description",draft?.description??p.description,'maxlength="220" rows="2"',"例如：三位家人坐在窗边，桌上摆着一壶茶。用于朗读，也可在大图页展开。")+
         button(draft?.conflict?"以我的版本保存":"保存照片文字","outline"),'class="stack"')+'</details>'+
-      move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?form(manage.base+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")):"")+
+      move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?link(manage.base+'/photos/'+p.id+'/cover',"预览设为封面","quiet-button"):"")+
       link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>';
   }).join("")+'</ul>';
 }
@@ -235,6 +235,25 @@ export function confirmPhotoRemoval(s, photo, {expires,proof,message}) {
     '<figure class="album-photo removal-print"><img src="/m/'+s.id+'/photo/'+photo.id+'" alt="'+h(photo.description||photo.caption||"要移除的照片")+'">'+
     (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
     form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
+}
+
+function memorialPrint(base,cover,caption) {
+  const media = cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id;
+  return '<figure class="memorial-print"><div class="print-image"><picture>'+
+    (cover.coverImage&&cover.preview?'<source media="(max-width: 560px)" srcset="'+media+'?size=preview 1x, '+media+'?size=cover 2x">':'')+
+    '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||caption)+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>';
+}
+
+export function reviewCover(s,{photo,scope},{expires,proof,message}) {
+  const base = "/spaces/"+s.id, back = base+"/edit?section=photos#photo-"+photo.id;
+  const audience = scope==="public"?"确认后，所有人打开公开纪念页时都会看到这张封面。":
+    scope==="restricted"?"目前空间已暂停分享，只有负责人可看到封面。恢复分享后，获准访问的亲友也会看到。":"确认后，有权访问这个私密空间的亲友会看到这张封面。";
+  return '<section class="shell contact-album cover-review" aria-labelledby="cover-review-title">'+dash("整理相册")+'<h1 id="cover-review-title">预览纪念页封面</h1>'+
+    notice(message,"error")+'<p class="intro">'+(photo.cover?"这张照片已经是当前封面，没有替换其他照片。":audience+" 预览不会保存，也不会更改相册顺序。")+'</p>'+
+    '<div class="remembrance-header has-cover cover-sample" aria-label="纪念页首屏预览"><div class="memorial-identity">'+dash(scope==="public"?"公开纪念空间":"私密纪念空间")+
+    '<p class="cover-sample-name">'+h(s.name)+'</p>'+(s.years?'<p class="years">'+h(s.years)+'</p>':'')+'</div>'+memorialPrint("/m/"+s.id,photo,"封面照片")+'</div>'+
+    '<div class="page-actions">'+link(back,"返回相册", "outline","back")+(photo.cover?'':form(base+'/photos/'+photo.id+'/cover',
+      hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+button("确认更换封面","primary")))+'</div></section>';
 }
 
 export function albumSheet(s,photos,{example=false,preview,publish}={}) {
@@ -647,10 +666,7 @@ export function memorySubmit(owner,reviewed) {
 export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
-  const media = cover ? (cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id) : "";
-  const art = cover ? '<figure class="memorial-print"><div class="print-image"><picture>'+
-    (cover.coverImage&&cover.preview?'<source media="(max-width: 560px)" srcset="'+media+'?size=preview 1x, '+media+'?size=cover 2x">':'')+
-    '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
+  const art = cover ? memorialPrint(base,cover,example?"在家的日子":"封面照片") : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
   const reported = status==="反馈已提交给念归，不会展示在纪念空间。";
