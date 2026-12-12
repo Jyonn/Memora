@@ -283,26 +283,108 @@ if (invite) {
 }
 
 const memoryForm = document.querySelector("[data-memory-form]");
+const tabDraftPrefix = "memora:tab-memory:v1:";
+try {
+  for (let i=sessionStorage.length-1;i>=0;i--) {
+    const key = sessionStorage.key(i);
+    if (!key?.startsWith(tabDraftPrefix)) continue;
+    let expiry;
+    try { expiry = JSON.parse(sessionStorage.getItem(key))?.expires; } catch { /* Discard an unreadable draft. */ }
+    if (!Number.isSafeInteger(expiry) || expiry<=Date.now()) sessionStorage.removeItem(key);
+  }
+} catch { /* Local storage is optional. */ }
 if (memoryForm && typeof XMLHttpRequest === "function") {
   const body = memoryForm.elements.memory;
   const author = memoryForm.elements.author;
   const action = memoryForm.querySelector("button[type=submit]");
   const error = memoryForm.querySelector("[data-memory-error]");
   const status = memoryForm.querySelector("[data-memory-status]");
+  const tabDraft = memoryForm.querySelector("[data-local-draft]");
+  const tabSwitch = tabDraft?.querySelector("input");
+  const tabFeedback = tabDraft?.querySelector("[data-local-draft-status]");
+  const submission = memoryForm.elements.submission;
+  let tabKey, expires = 0, expireTimer;
   const beforeExit = event => { event.preventDefault(); event.returnValue = true; };
   let active = false;
+  if (tabDraft) {
+    try {
+      const key = tabDraftPrefix+tabDraft.dataset.localDraft;
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      if (!saved || (typeof saved.body==="string" && saved.body.length<=1500 && typeof saved.author==="string" && saved.author.length<=40 && /^[A-Za-z\d_-]{32}$/.test(saved.submission))) {
+        tabKey = key;
+        tabDraft.hidden = false;
+        tabSwitch.checked = Boolean(saved);
+        if (saved) {
+          expires = saved.expires;
+          if (!body.value && !author.value) {
+            body.value = saved.body;
+            author.value = saved.author;
+            submission.value = saved.submission;
+            tabFeedback.textContent = "已找回此标签页暂存的文字。请核对后再提交。";
+          }
+          scheduleExpiry();
+        }
+      }
+    } catch { /* Leave the optional control hidden if session storage is unavailable. */ }
+  }
+  function clearTabDraft() {
+    if (!tabKey) return;
+    clearTimeout(expireTimer);
+    try { sessionStorage.removeItem(tabKey); expires = 0; }
+    catch { tabFeedback.textContent = "无法清除暂存。请关闭此标签页，或清除此站点的浏览器数据。"; }
+  }
+  function expireTabDraft() {
+    if (!expires || expires>Date.now()) return;
+    tabSwitch.checked = false;
+    tabFeedback.textContent = "这份暂存已到期。当前文字仍在，可重新开启暂存。";
+    clearTabDraft();
+    guard();
+  }
+  function scheduleExpiry() {
+    clearTimeout(expireTimer);
+    expireTimer = setTimeout(expireTabDraft,Math.max(0,expires-Date.now())+5);
+  }
+  function saveTabDraft() {
+    if (!tabKey || !tabSwitch.checked) return;
+    if (!body.value.trim() && !author.value.trim()) { clearTabDraft(); return; }
+    if (expires && expires<=Date.now()) {
+      expireTabDraft();
+      return;
+    }
+    expires ||= Date.now()+2*60*60*1000;
+    try {
+      sessionStorage.setItem(tabKey,JSON.stringify({body:body.value,author:author.value,submission:submission.value,expires}));
+      scheduleExpiry();
+      if (tabFeedback.textContent!=="已暂存在此标签页。") tabFeedback.textContent = "已暂存在此标签页。";
+    } catch {
+      clearTabDraft();
+      tabSwitch.checked = false;
+      tabFeedback.textContent = "此浏览器未能暂存。离开前可先自行复制。";
+    }
+  }
+  tabSwitch?.addEventListener("change",()=>{
+    if (tabSwitch.checked) {
+      saveTabDraft();
+      if (!body.value.trim() && !author.value.trim()) tabFeedback.textContent = "开始输入后才会暂存。";
+    } else {
+      tabFeedback.textContent = "已关闭暂存，当前输入仍在。";
+      clearTabDraft();
+    }
+    guard();
+  });
   function guard() {
-    if (body.value.trim() || author.value.trim()) window.addEventListener("beforeunload",beforeExit);
+    if ((body.value.trim() || author.value.trim()) && !tabSwitch?.checked) window.addEventListener("beforeunload",beforeExit);
     else window.removeEventListener("beforeunload",beforeExit);
   }
   function settle() {
     action.disabled = false;
+    if (tabSwitch) tabSwitch.disabled = false;
     author.readOnly = false;
     body.readOnly = false;
     status.textContent = "";
     active = false;
   }
-  memoryForm.addEventListener("input",guard);
+  memoryForm.addEventListener("input",event=>{ if (event.target===body || event.target===author) { saveTabDraft(); guard(); } });
   guard();
   const uncertain = "没有确认这段回忆是否已交给家人。文字仍在这里，可以再次提交；同一次提交不会重复保存。";
   const fail = message => {
@@ -317,6 +399,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     active = true;
     const payload = new URLSearchParams(new FormData(memoryForm));
     action.disabled = true;
+    if (tabSwitch) tabSwitch.disabled = true;
     author.readOnly = true;
     body.readOnly = true;
     error.hidden = true;
@@ -331,6 +414,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
       const path = new URL(memoryForm.action).pathname.replace(/\/memory$/,"");
       if (request.status===200 && ["memory","accepted","memoryReceived"].some(value=>next===path+"?done="+value+"#my-memories")) {
         window.removeEventListener("beforeunload",beforeExit);
+        clearTabDraft();
         body.value = "";
         author.value = "";
         location.assign(next);
@@ -344,10 +428,10 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
     request.addEventListener("timeout",()=>fail(uncertain));
     request.send(payload);
   });
-  window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); guard(); } });
+  window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); expireTabDraft(); guard(); } });
 }
 
-const notice = document.querySelector(".notice, [data-notice-focus]");
+const notice = document.querySelector(".notice:not([hidden]), [data-notice-focus]");
 if (notice && !invite) {
   const section = location.hash && document.getElementById(location.hash.slice(1));
   if (section && !section.contains(notice)) section.prepend(notice);

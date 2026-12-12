@@ -263,6 +263,11 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .light-state { display: inline-block; padding: .1rem .45rem; margin-top: .75rem; border: 1px solid #ad936b; color: #ffdfa7; font-size: .81rem; }
 .entry-title { font-size: 1.4rem; margin: 1.4rem 0 .4rem; }
 .pen-form { max-width: 40rem; }
+.memory-draft { border-top: 1px solid var(--line); padding-top: .65rem; }
+.memory-draft label { display: inline-flex; gap: .55rem; min-height: 2.5rem; align-items: center; cursor: pointer; }
+.memory-draft input { accent-color: var(--forest); inline-size: 1.08rem; block-size: 1.08rem; flex-shrink: 0; margin: 0; }
+.memory-draft p { margin: 0; font-size: .88rem; }
+.memory-draft p:empty { display: none; }
 .write-panel { margin-top: 1.65rem; padding: .2rem clamp(1rem,3vw,1.65rem) .7rem; border: 1px solid var(--line); background: var(--ivory); }
 .own-memories:empty { display: none; }
 .own-memories { margin-top: 1.25rem; }

@@ -222,6 +222,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         owner:s.owner===email,manager:Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
         memoryPage,pages, submission:token(),
+        localDraft:browser || email ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
         lit:browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
         lightNotice:url.searchParams.get("done")==="light",

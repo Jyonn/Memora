@@ -116,7 +116,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const {browser,origin,outbox,dropNextPostReply,readNextPost} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   const family = await familyContext.newPage();
-  const friend = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const friendContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const friend = await friendContext.newPage();
   const narrow = await browser.newPage({viewport:{width:320,height:700},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const browserErrors = [];
   for (const page of [family,friend,narrow]) {
@@ -388,12 +389,34 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("link",{name:"写一段回忆",exact:true}).click();
   assert.match(friend.url(),/#write$/);
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
+  const localDraft = friend.getByRole("checkbox",{name:"暂存在此标签页"});
+  const storageKeys = page=>page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key.startsWith("memora:tab-memory:")));
+  assert.equal(await localDraft.isChecked(),false);
+  assert.deepEqual(await storageKeys(friend),[]);
+  await localDraft.check();
+  await friend.getByRole("status").filter({hasText:"已暂存在此标签页"}).waitFor();
+  await localDraft.uncheck();
+  assert.deepEqual(await storageKeys(friend),[]);
+  assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我还记得她温好的茶。");
+  await localDraft.check();
+  const independentTab = await friend.context().newPage();
+  await independentTab.goto(origin+memorial+"#write");
+  assert.equal(await independentTab.getByLabel("你记得的事").inputValue(),"");
+  assert.equal(await independentTab.getByRole("checkbox",{name:"暂存在此标签页"}).isChecked(),false);
+  await independentTab.close();
+  assert.equal(await narrow.getByLabel("你记得的事").inputValue(),"");
+  await friend.reload();
+  await friend.getByRole("status").filter({hasText:"已找回此标签页暂存的文字"}).waitFor();
+  assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我还记得她温好的茶。");
+  await checkAccessibility(friend);
   await friend.waitForLoadState("domcontentloaded");
   const droppedMemory = dropNextPostReply(memorial+"/memory");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.getByRole("alert").filter({hasText:"没有确认这段回忆"}).waitFor();
   assert.equal(await droppedMemory,200);
   assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我还记得她温好的茶。");
+  await friend.reload();
+  await friend.getByRole("status").filter({hasText:"已找回此标签页暂存的文字"}).waitFor();
   await friend.getByLabel("你记得的事").fill("我想改成这句话。");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.getByRole("alert").filter({hasText:"这次修改没有保存"}).waitFor();
@@ -401,6 +424,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.getByRole("status").filter({hasText:"不会重复保存"}).waitFor();
+  assert.deepEqual(await storageKeys(friend),[]);
   if (network) {
     t.diagnostic("390px visitor flow with 380ms latency / 512 kbit/s down / 192 kbit/s up: "+(Date.now()-slowStart)+" ms (includes test assertions and screenshots)");
     await network.send("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
@@ -429,14 +453,25 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByLabel("你记得的事").fill("这段只交给家人，仍待审核。");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.locator("#my-memories").getByText("这段只交给家人，仍待审核。").waitFor();
+  await localDraft.check();
+  await friend.getByLabel("你记得的事").fill("不会送出的本地文字。");
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
   await family.getByRole("link",{name:"撤销这条邀请"}).click();
   await family.getByRole("heading",{name:"撤销这条邀请？"}).waitFor();
   await family.getByRole("button",{name:"确认撤销"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await friend.getByRole("heading",{name:"现在无法打开纪念空间。"}).waitFor();
+  assert.equal(await localDraft.count(),0);
+  assert.equal(await friend.getByText("不会送出的本地文字。").count(),0);
+  await friend.evaluate(()=>{
+    for (const key of Object.keys(sessionStorage).filter(key=>key.startsWith("memora:tab-memory:"))) {
+      const draft = JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.setItem(key,JSON.stringify({...draft,expires:Date.now()-1000}));
+    }
+  });
   assert.equal((await friend.goto(invitation)).status(),404);
   await friend.getByRole("heading",{name:"这份邀请现在无法打开。"}).waitFor();
+  assert.deepEqual(await storageKeys(friend),[]);
   await checkLayout(friend);
   await checkAccessibility(friend);
   await friend.screenshot({path:resolve(screenshots,"invitation-unavailable-mobile.png"),fullPage:true});
