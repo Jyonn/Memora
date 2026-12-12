@@ -117,8 +117,14 @@ export function friendenContinue(address,back) {
     '<div class="page-actions"><a class="button primary" data-frienden-continue href="'+h(address)+'">继续到友间</a>'+link(h(back),"返回念归","outline")+'</div>',"narrow auth-page");
 }
 
+function familyDirectory(description,content) {
+  return '<div class="shell dashboard family-edition"><header class="directory-masthead">'+
+    '<span class="directory-imprint" aria-hidden="true">MEMORA <span></span> FAMILY ARCHIVE</span>'+
+    '<div><h1>我的纪念空间</h1><p>'+description+'</p></div></header><div class="directory-body">'+content+'</div></div>';
+}
+
 export function pagesDirectory(api) {
-  return page("我的念归","我的纪念空间","这里是你负责或协管的空间。你可以用名字或年份找到要管理的纪念空间。",
+  return familyDirectory("这里是你负责或协管的空间。可以按名字或年份查找。",
     '<div data-pages-directory data-api="'+h(api)+'">'+
     '<p class="notice error" role="alert" tabindex="-1" hidden data-directory-error></p><p class="quiet" role="status" data-directory-status></p>'+
     '<div class="page-actions" hidden data-directory-actions>'+link("/start/?next=create","创建空间","primary","plus")+
@@ -126,7 +132,7 @@ export function pagesDirectory(api) {
     '<section class="space-search" aria-label="查找空间" hidden data-directory-search>'+
     '<label class="field"><span>查找空间</span><input type="search" placeholder="输入名字或年份" maxlength="80" autocomplete="off"></label><p class="quiet" role="status" data-directory-match></p></section>'+
     '<div hidden data-directory-content></div><div class="page-actions"><button class="button outline" hidden type="button" data-directory-retry>重新加载目录</button>'+
-    link(api+"/spaces","打开原管理目录","quiet-button")+link(api+"/shared-device","离开共享设备","quiet-button")+'</div></div>',"dashboard");
+    link(api+"/spaces","打开原管理目录","quiet-button")+link(api+"/shared-device","离开共享设备","quiet-button")+'</div></div>');
 }
 
 export function pagesStory(api) {
@@ -188,7 +194,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
     '<label class="field"><span>查找空间</span><input type="search" maxlength="80" placeholder="输入名字或年份" aria-describedby="space-search-help" autocomplete="off"></label>'+
     '<p class="quiet" id="space-search-help">只查找你负责或协管的空间。</p><p role="status" class="quiet" data-space-search-status></p></section>' : '';
   const manageLink = (s, collaborative=false) => '<a class="button outline" href="/spaces/'+s.id+'/edit" aria-label="'+(collaborative?"打开协管空间":"管理")+'：'+h(s.name)+'">'+(collaborative?"打开协管空间":"管理")+icon("arrow")+'</a>';
-  return page("我的念归","我的纪念空间","这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
+  return familyDirectory("这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     (requests.length ? '<section class="incoming"><h2>收到的协管邀请</h2><ul class="space-list">'+requests.map(item=>'<li><div><h3>家人邀请你协管</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/collaborate/"+item.id,"核对协管邀请","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
@@ -198,7 +204,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
     (shared.length?'<section class="shared-spaces" data-space-group><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li data-space-title="'+h(s.name)+'" data-space-years="'+h(s.years)+'"><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.years?'<span class="quiet">'+h(s.years)+'</span>':'')+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s,true)+'</li>').join("")+'</ul></section>':"")+
     '<p class="quiet account-note">当前账号：'+h(email)+' · <a href="/account/security">账号安全</a></p>'+
     (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>'+link("/account/frienden/unlink","解除友间绑定","outline"):
-      '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
+      '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""));
 }
 
 export function friendenUnlink(email,{canConfirm,error}) {
@@ -468,7 +474,7 @@ function workspaceAccess(s,{totals,restricted,pilot},base,href) {
       link(href("sharing"),isPublic?"管理公开地址":active?"管理邀请":"邀请亲友","quiet-button")+'</div>')+'</section>';
 }
 
-function workspaceOverview(s, {totals,cover,role}, memorial, href) {
+function workspaceOverview(s, {totals,role}, href) {
   const moderation = ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"];
   const rows = [
     ...(totals.pending?[moderation]:[]),
@@ -477,7 +483,6 @@ function workspaceOverview(s, {totals,cover,role}, memorial, href) {
     ...(!totals.pending?[moderation]:[]),
   ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
   return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
-    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
     '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>'+
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
@@ -690,11 +695,11 @@ export function photoAudience(visibility, restricted = false) {
 }
 
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket,reviewPhotoScope,orderProof} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket,reviewPhotoScope,orderProof,cover} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
-    overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
+    overview:()=>workspaceOverview(s,options,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,options.restricted?"restricted":options.pilot?"private":s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<p class="quiet" id="photo-audience" data-photo-audience>'+
@@ -726,10 +731,17 @@ export function manage(s, options) {
   }).join("")+'</ul>';
   const primary=workspaceTabs.slice(0,5).filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key));
   const advanced=workspaceTabs.slice(5);
-  return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
-    '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(isPublic?"globe":"lock")+' '+scope+'</p></div>'+
-    '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
-    (role==="owner"&&section!=="sharing"&&section!=="overview"&&!restricted?link(href("sharing"),isPublic?"分享空间":"邀请亲友","primary","plus"):"")+'</div></header>'+
+  const overview=section==="overview";
+  const years=overview&&s.years?'<p class="workspace-years">'+h(s.years)+'</p>':"";
+  const print=overview&&cover?'<figure class="workspace-print"><img src="'+memorial+'/photo/'+cover.id+(cover.coverImage?'?size=cover':'')+
+    '" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"><figcaption>当前封面</figcaption></figure>':"";
+  return '<div class="shell workspace family-edition">'+(overview?'<a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>':"")+
+    '<header class="workspace-head'+(overview?' workspace-cover':'')+(print?' has-print':'')+'"><div class="workspace-identity">'+
+    (overview?'':'<a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>')+
+    '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1>'+years+'<p class="workspace-scope">'+icon(isPublic?"globe":"lock")+' '+scope+'</p>'+
+    (overview?'<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+'</div>':'')+'</div>'+
+    (overview?print:'<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
+    (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),isPublic?"分享空间":"邀请亲友","primary","plus"):"")+'</div>')+'</header>'+
     (status?'<div class="workspace-status">'+notice(status)+'</div>':'')+
     (role==="owner"&&section==="overview"?workspaceAccess(s,options,base,href):"")+
     '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p>'+tabs(primary)+

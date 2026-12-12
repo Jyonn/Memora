@@ -345,6 +345,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await search.press("Escape");
   assert.equal(await search.inputValue(),"");
   assert.equal(await directory.getByRole("link",{name:"管理：周静宜"}).isVisible(),true);
+  await directory.screenshot({path:resolve(screenshots,"family-directory-mobile.png"),fullPage:true});
   await search.fill("静宜");
   await directory.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
   await directory.getByRole("link",{name:"管理：周静宜"}).click();
@@ -699,6 +700,15 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await coverEditor.getByRole("link",{name:"预览设为封面"}).click();
   await coverEditor.getByRole("button",{name:"确认更换封面"}).click();
   await coverEditor.getByRole("status").filter({hasText:"封面已更新"}).waitFor({timeout:8000});
+  await coverEditor.goto(management);
+  const familyPrint=coverEditor.locator(".workspace-print img");
+  assert.equal(await familyPrint.getAttribute("alt"),picture);
+  assert.equal(await familyPrint.evaluate(img=>img.decode().then(()=>getComputedStyle(img).objectFit)),"contain");
+  await checkLayout(coverEditor);
+  await checkLargeText(coverEditor,"Family workspace with a cover");
+  await checkAccessibility(coverEditor);
+  await coverEditor.screenshot({path:resolve(screenshots,"family-cover-mobile.png"),fullPage:true});
+  await coverEditor.goto(management+"?section=photos");
   await family.setViewportSize({width:320,height:760});
   await family.getByRole("button",{name:"确认移除",exact:true}).click();
   await family.getByRole("alert").filter({hasText:"没有移除照片"}).waitFor();

@@ -151,13 +151,8 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .workspace-main h3 { font-size: 1.28rem; margin: .9rem 0 .35rem; }
 .workspace-main > p { margin: .45rem 0 .8rem; }
 .workspace-main > .stack { max-width: 39rem; }
-.workspace-overview { display: grid; grid-template-columns: 1fr minmax(0,1fr); gap: .95rem 1.6rem; }
-.workspace-overview > div:first-child { grid-column: 1 / -1; }
-.workspace-print { grid-column: 2; grid-row: 2; align-self: start; }
-.workspace-print img { width: 100%; aspect-ratio: 4/3; object-fit: contain; background: var(--soft); }
-.workspace-print figcaption { margin-top: .25rem; color: var(--muted); font-size: .82rem; }
-.workspace-index { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
-.workspace-print + .workspace-index { grid-column: 1; grid-row: 2; }
+.workspace-overview { display: grid; gap: 1rem; }
+.workspace-index { border-bottom: 1px solid var(--line); }
 .workspace-index a { display: grid; grid-template-columns: 1.55rem 1fr auto; align-items: center; gap: .65rem; padding: .72rem .25rem; border-top: 1px solid var(--line); text-decoration: none; }
 .workspace-index a:hover { background: var(--ivory); }
 .workspace-index strong, .workspace-index small { display: block; }
@@ -527,7 +522,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .auth-choice .quiet { margin-block: .65rem; }
 
 /* The portrait is the first plate in the memorial, not a card or a backdrop for controls. */
-body:has(.reading-edition, .invitation, .album-edition), .reading-edition, .cover-sample.edition-cover {
+body:has(.reading-edition, .invitation, .album-edition, .family-edition), .reading-edition, .cover-sample.edition-cover {
   --paper: #f5f5f3;
   --ivory: #fafaf8;
   --ink: #191a19;
@@ -541,6 +536,46 @@ body:has(.reading-edition, .invitation, .album-edition), .reading-edition, .cove
   --error: #292a27;
   color: var(--ink);
   background: var(--paper);
+}
+.family-edition .button, .family-edition .field :is(input, textarea, select) { border-radius: 0; }
+.dashboard.family-edition { max-width: 70rem; padding-block: clamp(1.8rem,5vw,4rem) 4rem; }
+.directory-masthead { min-height: clamp(15rem,29vw,24rem); display: flex; flex-direction: column; justify-content: space-between; gap: 1.4rem; padding: clamp(1.15rem,4.2vw,3.65rem); color: #f4f4f0; background: #191a19; }
+.directory-imprint { font: .71rem/1.45 var(--editorial); letter-spacing: .16em; overflow-wrap: anywhere; }
+.directory-imprint span { display: inline-block; inline-size: 1.5rem; margin-inline: .3em; border-top: 1px solid #93968e; vertical-align: .27em; }
+.directory-masthead h1 { font-size: clamp(2.25rem,8.2vw,6.65rem); line-height: 1.09; margin-bottom: .78rem; overflow-wrap: anywhere; }
+.directory-masthead p { color: #d9dbd5; max-width: 30em; font-size: .92rem; }
+.directory-body { padding-block: clamp(1.2rem,3.2vw,2.6rem) 0; }
+.directory-body :is(.owned-spaces, .shared-spaces) { border-top: 1px solid var(--ink); padding-top: .65rem; margin-top: clamp(1.6rem,4vw,3.1rem); }
+.directory-body [role="status"]:empty { margin: 0; }
+.directory-body :is(.owned-spaces, .shared-spaces) .space-list { margin-block: .5rem 1.6rem; }
+.directory-body :is(.owned-spaces, .shared-spaces) li { padding-block: clamp(.8rem,2vw,1.65rem); }
+.directory-body :is(.owned-spaces, .shared-spaces) h3 { font-size: clamp(1.6rem,4.3vw,3.2rem); line-height: 1.15; margin-block: .25rem; }
+.directory-body .space-list h3 a { text-decoration: none; }
+.directory-body .space-list h3 a:hover { text-decoration: underline; }
+.directory-body .badge { background: none; border: 0; border-radius: 0; padding: 0; }
+.directory-body .empty { border: 0; border-block: 1px solid var(--control); padding: 1.3rem 0; }
+.workspace > .workspace-back { margin-bottom: .6rem; }
+.workspace-cover { display: grid; grid-template-columns: minmax(0,1fr); padding: 0; gap: 0; border: 0; color: #f4f4f0; background: #191a19; }
+.workspace-cover.has-print { grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr); align-items: stretch; }
+.workspace-cover .workspace-identity { align-self: center; padding: clamp(1.45rem,5vw,4.1rem); }
+.workspace-cover .eyebrow, .workspace-cover .workspace-scope, .workspace-years { color: #d9dbd5; }
+.workspace-cover h1 { font-size: clamp(2.45rem,6.3vw,5.6rem); line-height: 1.1; margin-block: .55rem .42rem; }
+.workspace-years { font-family: var(--editorial); margin-block: .1rem .85rem; overflow-wrap: anywhere; }
+.workspace-cover .page-actions { margin-top: 1.28rem; }
+.workspace-cover .button.outline { color: #f4f4f0; border-color: #92958d; }
+.workspace-cover .button.outline:hover { background: #383a36; }
+.workspace-cover :focus-visible { outline-color: #f4f4f0; }
+.workspace-print { min-width: 0; display: grid; grid-template-rows: 1fr auto; background: #111211; border-inline-start: 1px solid #51534e; }
+.workspace-print img { width: 100%; height: clamp(20rem,44vw,35rem); align-self: center; object-fit: contain; filter: grayscale(1); }
+.workspace-print figcaption { border-top: 1px solid #51534e; color: #d9dbd5; padding: .55rem 1rem; font-size: .78rem; }
+.workspace.family-edition .workspace-access { background: transparent; margin-top: clamp(1.3rem,3vw,2rem); padding-inline: 0; border-color: var(--control); }
+.workspace.family-edition .workspace-index a { padding-block: .9rem; }
+.workspace.family-edition .workspace-index a:hover { background: var(--fern); }
+@media (max-width: 46rem) {
+  .workspace-cover.has-print { grid-template-columns: minmax(0,1fr); }
+  .workspace-print { border-inline-start: 0; border-top: 1px solid #51534e; }
+  .workspace-print img { height: clamp(15rem,72vw,27rem); }
+  .directory-body :is(.owned-spaces, .shared-spaces) li { flex-direction: column; align-items: start; }
 }
 .reading-edition { max-width: none; padding: 0 0 clamp(2rem, 6vw, 5rem); }
 .edition-cover {
@@ -774,9 +809,6 @@ body:has(.reading-edition, .invitation, .album-edition), .reading-edition, .cove
   .workspace-nav a { padding-inline: .4rem; gap: .35rem; }
   .workspace-more { margin-top: .2rem; }
   .workspace-more summary { padding-inline: .4rem; }
-  .workspace-overview { grid-template-columns: 1fr; gap: .8rem; }
-  .workspace-print { grid-column: 1; grid-row: 2; max-width: 22rem; }
-  .workspace-print + .workspace-index { grid-row: 3; }
   .footer-inner { flex-wrap: wrap; align-items: flex-start; }
   .footer-inner p { order: 3; flex-basis: 100%; }
 }
