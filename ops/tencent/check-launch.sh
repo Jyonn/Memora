@@ -20,9 +20,9 @@ private_config() {
   [[ -f $1 && ! -L $1 && $(stat -c '%u:%a' -- "$1") == 0:600 && -s $1 ]]
 }
 valid_cert() {
-  local path=/etc/letsencrypt/live/memora.jyonn.space/fullchain.pem
+  local path=/etc/letsencrypt/live/api.memora.jyonn.space/fullchain.pem
   [[ -r $path ]] && openssl x509 -in "$path" -checkend 604800 -noout &&
-    [[ $(LC_ALL=C openssl x509 -in "$path" -checkhost memora.jyonn.space -noout) == 'Hostname memora.jyonn.space does match certificate' ]]
+    [[ $(LC_ALL=C openssl x509 -in "$path" -checkhost api.memora.jyonn.space -noout) == 'Hostname api.memora.jyonn.space does match certificate' ]]
 }
 if [[ $EUID != 0 ]]; then
   printf 'Root is required to check metadata for private files; no configuration is displayed.\n' >&2
@@ -34,7 +34,7 @@ need 'Current app and service definition' test -f /srv/memora/current/src/server
 need 'Private non-empty web environment file (root:0600)' private_config /etc/memora/web.env
 need 'Private non-empty backup environment file (root:0600)' private_config /etc/memora/backup.env
 need 'Private non-empty backup alert environment file (root:0600)' private_config /etc/memora/backup-alert.env
-need 'Certificate for memora.jyonn.space valid for at least seven days' valid_cert
+need 'Certificate for api.memora.jyonn.space valid for at least seven days' valid_cert
 need 'Memora HTTPS site configuration enabled' test -e /etc/nginx/sites-enabled/memora.conf
 need 'Memora service running' systemctl is-active --quiet memora.service
 for job in memora-backup memora-backup-prune memora-backup-audit memora-deletion-check; do

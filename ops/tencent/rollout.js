@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 const base = "/srv/memora", current = base+"/current", releases = base+"/releases";
 const runtime = "/opt/memora/node/bin/node", web = "/etc/memora/web.env", backup = "/etc/memora/backup.env";
-const site = "https://memora.jyonn.space", service = "memora.service";
+const site = "https://api.memora.jyonn.space", service = "memora.service";
 const timers = ["memora-backup","memora-backup-prune","memora-backup-audit","memora-deletion-check"];
 const commitPattern = /^[a-f0-9]{40}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -104,7 +104,7 @@ async function verifiedPid(path) {
 async function httpsHealthy() {
   try {
     return await command("curl",["--disable","--silent","--fail","--max-time","3","--noproxy","*","--resolve",
-      "memora.jyonn.space:443:127.0.0.1",site+"/healthz"])==="ok";
+      new URL(site).hostname+":443:127.0.0.1",site+"/healthz"])==="ok";
   } catch { return false; }
 }
 

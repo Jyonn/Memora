@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { appHost, buildPages } from "../ops/build-pages.js";
+
+test("Pages builds only public files and routes dynamic operations to the separate app origin",async t=>{
+  const parent=await mkdtemp(join(tmpdir(),"memora-pages-")), output=join(parent,"site");
+  t.after(()=>rm(parent,{recursive:true,force:true}));
+  await buildPages(output);
+  const entries=(await readdir(output,{recursive:true,withFileTypes:true})).filter(e=>e.isFile());
+  const files=entries.map(e=>join(e.parentPath,e.name).slice(output.length+1));
+  assert.deepEqual(files.filter(name=>name.endsWith(".html")).sort(),[
+    "404.html","example/album/canal/index.html","example/album/index.html","example/album/table/index.html",
+    "example/album/window/index.html","example/index.html","index.html",
+  ]);
+  assert.ok(files.every(name=>/^(?:assets\/[a-z-]+\.(?:svg|webp)|example\/(?:album\/(?:canal\/|table\/|window\/)?)?index\.html|index\.html|404\.html|\.nojekyll|robots\.txt|styles\.css|app\.js)$/.test(name)));
+  for (const file of files.filter(name=>name.endsWith(".html"))) {
+    const markup=await readFile(join(output,file),"utf8");
+    assert.doesNotMatch(markup,/<form\b|data-history-recheck|href="\/(?:login|spaces|privacy)|(?:href|src)="\/(?:m|i)\//);
+    for (const [,route] of markup.matchAll(/(?:href|src)="(\/[^"#?]*)/g)) {
+      const target=join(output,route,route.endsWith("/")?"index.html":"");
+      assert.ok((await stat(target)).isFile(),route);
+    }
+  }
+  const home=await readFile(join(output,"index.html"),"utf8");
+  assert.match(home,/给想念/);
+  assert.ok(home.includes('href="'+appHost+'/login?next=create"'));
+  assert.ok(home.includes('href="/example/#story"'));
+  assert.ok(home.includes('href="'+appHost+'/privacy"'));
+  const example=await readFile(join(output,"example/index.html"),"utf8");
+  assert.match(example,/虚构纪念示例/);
+  assert.match(example,/name="robots" content="noindex, nofollow"/);
+  await assert.rejects(buildPages(output),{code:"EEXIST"});
+});

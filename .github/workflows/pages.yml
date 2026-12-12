@@ -1,0 +1,31 @@
+name: Publish Memora public pages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: memora-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: node --test test/pages.test.js
+      - run: npm run build:pages -- pages-output
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: pages-output
+      - id: deployment
+        uses: actions/deploy-pages@v4
