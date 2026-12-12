@@ -193,14 +193,31 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
     assert.equal(image.headers["cache-control"],"no-store");
   }
   assert.equal((await stranger(path)).status,404);
+  const sslEnv = {...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"};
+  const check = spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+  let report = "";
+  check.stdout.on("data",part=>{report+=part;});
+  check.stderr.on("data",part=>{report+=part;});
+  check.stdin.end(origin+invitation+"\n");
+  assert.equal((await once(check,"close"))[0],0,report);
+  assert.match(report,/disposable invitation preview checked/);
+  assert.ok(!report.includes(invitation));
   assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
   assert.equal((await guest(path)).status,404);
   if (media) assert.equal((await guest(media)).status,404);
+  const rejected = spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+  let failure = "";
+  rejected.stdout.on("data",part=>{failure+=part;});
+  rejected.stderr.on("data",part=>{failure+=part;});
+  rejected.stdin.end(origin+invitation+"\n");
+  assert.equal((await once(rejected,"close"))[0],1);
+  assert.match(failure,/did not pass anonymous preview checks/);
+  assert.ok(!failure.includes(invitation));
   const {stdout} = await exec(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[])],{
-    env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},
+    env:sslEnv,
   });
   assert.match(stdout,/Read-only HTTPS checks passed/);
   await assert.rejects(exec(process.execPath,["ops/preflight.js",origin,...(stage==="public"?["--pilot"]:[])],{
-    env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},
+    env:sslEnv,
   }));
 });

@@ -1,14 +1,44 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
-const [raw,mode,...other] = process.argv.slice(2);
-if (!raw || (mode && mode!=="--pilot") || other.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot]");
+const [raw,...flags] = process.argv.slice(2);
+if (!raw || flags.some(flag=>!["--pilot","--invite-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin]");
 const target = new URL(raw);
 if (target.protocol!=="https:" || target.origin!==raw) throw new Error("Use the exact canonical HTTPS origin, with no path.");
+const pilot = flags.includes("--pilot");
+const probe = flags.includes("--invite-stdin");
+let invitation;
+if (probe) {
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length>2048) throw new Error("Standard input is longer than a disposable invitation URL.");
+  }
+  const supplied = input.trim();
+  const prefix = target.origin+"/i/";
+  if (!supplied.startsWith(prefix) || !/^[A-Za-z\d_-]{32}$/.test(supplied.slice(prefix.length))) {
+    throw new Error("Pass one disposable invitation for the specified origin on standard input, with no query or fragment.");
+  }
+  invitation = supplied.slice(target.origin.length);
+}
 
 async function get(path) {
   const reply = await fetch(new URL(path,target),{redirect:"error",signal:AbortSignal.timeout(8000)});
   assert.match(reply.headers.get("strict-transport-security")||"",/^max-age=[1-9]\d*/,"HTTPS must advertise HSTS");
   return reply;
+}
+
+function notCached(reply) {
+  assert.match(reply.headers.get("cache-control")||"",/(?:^|,\s*)no-store(?:\s*,|$)/i);
+}
+
+function notIndexed(reply) {
+  assert.match(reply.headers.get("x-robots-tag")||"",/^noindex/);
+}
+
+function noCookie(reply) {
+  assert.ok(!reply.headers.has("set-cookie"),"An anonymous read must not set a cookie.");
 }
 
 const health = await get("/healthz");
@@ -24,27 +54,37 @@ assert.match(html,/<title>[^<]*念归<\/title>/u);
 const robots = await get("/robots.txt");
 assert.equal(robots.status,200);
 const instructions = await robots.text();
-if (mode==="--pilot") {
-  assert.match(home.headers.get("x-robots-tag")||"",/^noindex/);
+if (pilot) {
+  notIndexed(home);
   assert.match(html,/封闭试用 · 空间仅向受邀亲友开放/);
-  assert.match(instructions,/^Disallow: \/$/m);
+  assert.equal(instructions.trim().replaceAll("\r\n","\n"),"User-agent: *\nDisallow: /");
   const sitemap = await get("/sitemap.xml");
   assert.equal(sitemap.status,404);
   await sitemap.text();
 } else {
   assert.match(home.headers.get("x-robots-tag")||"",/^index/);
-  assert.match(instructions,/^Sitemap:/m);
+  assert.ok(instructions.split(/\r?\n/).includes("Sitemap: "+target.origin+"/sitemap.xml"),"Sitemap must use the configured origin");
+  const sitemap = await get("/sitemap.xml");
+  assert.equal(sitemap.status,200);
+  assert.match(sitemap.headers.get("content-type")||"",/^application\/xml/);
+  assert.match(await sitemap.text(),/<(?:urlset|sitemapindex)\s+xmlns=/);
 }
-const bundle = html.match(/href="(\/styles\.css\?v=[a-f0-9]{16})"/);
-assert.ok(bundle,"Missing a versioned stylesheet");
-const css = await get(bundle[1]);
-assert.equal(css.status,200);
-assert.match(css.headers.get("content-type")||"",/^text\/css/);
-await css.arrayBuffer();
+for (const [ref,type] of [[/href="(\/styles\.css\?v=([a-f0-9]{16}))"/,/^text\/css/],[/src="(\/app\.js\?v=([a-f0-9]{16}))"/,/^text\/javascript/]]) {
+  const bundle = html.match(ref);
+  assert.ok(bundle,"Missing versioned assets");
+  const response = await get(bundle[1]);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("content-type")||"",type);
+  assert.match(response.headers.get("cache-control")||"",/immutable/);
+  const actual = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
+  assert.equal(actual.slice(0,16),bundle[2],"Cached asset differs from the version embedded in the page");
+}
 
 const login = await get("/login");
 assert.equal(login.status,200);
-assert.match(login.headers.get("cache-control")||"",/no-store/);
+notCached(login);
+notIndexed(login);
+noCookie(login);
 assert.doesNotMatch(await login.text(),/当前是本地预览|验证码显示在运行服务的终端/);
 
 const privacy = await get("/privacy");
@@ -55,9 +95,29 @@ assert.ok(/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(disclosure),
 const retention = disclosure.match(/data-backup-retention="([1-9]\d{0,2})"/);
 assert.ok(retention && Number(retention[1])<=365,"Missing a disclosed backup retention ceiling");
 
-const unknown = await get("/m/__not_a_space___");
-assert.equal(unknown.status,404);
-assert.match(unknown.headers.get("x-robots-tag")||"",/noindex/);
-assert.match(unknown.headers.get("cache-control")||"",/no-store/);
-await unknown.text();
-console.log("Read-only HTTPS checks passed:",target.origin);
+for (const path of ["/m/__not_a_space___","/i/________________________________","/spaces/__not_a_space___/preview"]) {
+  const unknown = await get(path);
+  assert.equal(unknown.status,404);
+  notIndexed(unknown);
+  notCached(unknown);
+  noCookie(unknown);
+  await unknown.text();
+}
+if (invitation) {
+  try {
+    const response = await get(invitation);
+    assert.equal(response.status,200);
+    notIndexed(response);
+    notCached(response);
+    noCookie(response);
+    assert.equal(response.headers.get("referrer-policy"),"strict-origin");
+    const page = await response.text();
+    assert.ok(page.includes('<meta property="og:title" content="念归 · 亲友邀请">'));
+    assert.ok(page.includes('<meta property="og:description" content="一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。">'));
+    assert.ok(!/<meta\b[^>]*(?:og:(?:image|url)|twitter:)|(?:href|src)="\/m\//i.test(page));
+    assert.ok(page.includes('<form action="'+invitation+'" method="post"'));
+  } catch {
+    throw new Error("The disposable invitation did not pass anonymous preview checks. No invitation address or response content was logged.");
+  }
+}
+console.log("Read-only HTTPS checks passed:",target.origin,probe?"(disposable invitation preview checked)":"(no invitation checked)");
