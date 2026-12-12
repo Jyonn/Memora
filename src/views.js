@@ -636,6 +636,19 @@ function invitationPaper(title, content, {opens = false} = {}) {
   return '<section class="shell invitation" aria-labelledby="invitation-title"><div class="invitation-paper"><div class="invitation-envelope"><span class="invitation-label">'+icon("lock")+' '+(opens?"亲友来信":"亲友访问")+'</span><span class="invitation-edition" aria-hidden="true">MEMORA · PRIVATE</span></div><h1 id="invitation-title">'+title+'</h1>'+content+'</div></section>';
 }
 
+export function pagesInvitation(api) {
+  return invitationPaper('想请你，<br>一起记得。',
+    '<div data-pages-invite data-api="'+h(api)+'"><p class="invitation-lede">一位亲友可能邀请你来访。确认原邀请后，就能翻看照片、读故事，或写下回忆。</p>'+
+    '<p class="quiet" role="status" data-visit-status></p><p class="notice error" role="alert" tabindex="-1" hidden data-visit-error></p>'+
+    '<div class="invitation-action"><button type="button" class="button primary" hidden data-visit-enter>打开纪念空间</button><span>不需要注册或登录</span></div>'+
+    '<details class="invitation-browser" hidden data-visit-copy><summary>换个浏览器打开</summary>'+
+    '<p>复制下面的原邀请，在常用浏览器中打开。</p><label class="field"><span>原邀请链接</span><input id="pages-invite-link" readonly spellcheck="false" autocomplete="off"></label>'+
+    '<div class="page-actions" data-share-tools><button class="button outline" type="button" data-copy="pages-invite-link" data-copied="原邀请已复制" hidden>复制原邀请</button><span class="quiet" role="status" data-copy-status></span></div></details>'+
+    '<p class="form-help" hidden data-visit-fallback><a class="text-link">改用原邀请入口</a></p>'+
+    '<noscript><p class="quiet">此页面需要脚本来核对邀请。若无法启用，请向亲友索取原邀请入口。</p></noscript></div>'+
+    '<footer>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
+}
+
 export function invited(key,address,{recover=false}={}) {
   const intro = recover?"邀请仍然有效，但这个浏览器还没有保留访问权限。你可以重试，或用下方的原邀请换个浏览器打开。":"一位亲友邀请你来访。你可以翻看照片、读一段故事，或写下自己的回忆。";
   return invitationPaper(recover?"还没进入纪念空间。":'想请你，<br>一起记得。',

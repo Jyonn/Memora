@@ -161,6 +161,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
   }
 
   const apiRoutes = {"/api/v1/session":["GET","/api/session"],"/api/v1/login/send":["POST","/login/send"],
+    "/api/v1/invites/visit":["POST","/api/invites/visit"],
     "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/logout":["POST","/logout"],
     "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"]};
   const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
@@ -245,6 +246,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
       FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id LEFT JOIN photo_covers c ON c.photo=p.id
       WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id`,id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
+    function validInvite(raw,time) {
+      if (!/^[A-Za-z\d_-]{32}$/.test(raw||"")) return null;
+      const invite=db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN active_spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>? AND NOT EXISTS (SELECT 1 FROM restrictions r WHERE r.space=s.id)",digest(raw),time);
+      return invite && enrolled(invite.owner)?invite:null;
+    }
     function inviteResult(invite) {
       return {id:invite.id,address:origin+"/i/"+inviteToken(invite.id,invite.space),label:invite.label,expires:invite.expires};
     }
@@ -378,6 +384,24 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
       if (email && !enrolled(email)) email = "";
+      if (path==="/api/invites/visit" && api) {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const data=await getForm(), operation=data.get("operation"), time=Date.now();
+        if (!["preview","accept","continue"].includes(operation)) return apiReply(400,{error:"没有识别到邀请操作。"});
+        limit("invite-read",client,180,3600000,time);
+        const invite=validInvite(data.get("invitation"),time);
+        if (!invite) return apiReply(404,{error:"这份邀请现在无法打开。"});
+        if (operation==="preview") return apiReply(200,{available:true});
+        if (operation==="accept") {
+          limit("grant",client,90,3600000,time);
+          db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
+          return apiReply(200,{accepted:true});
+        }
+        if (!browser||!db.get("SELECT 1 FROM grants WHERE visitor=? AND invite=?",browser,invite.id)) {
+          return apiReply(409,{error:"这个浏览器还没有保留访问权限。"});
+        }
+        return apiReply(200,{location:"/m/"+invite.space});
+      }
       if (path==="/api/session" && api) {
         if (email) return apiReply(200,{authenticated:true});
         const flow = browserLogin();
@@ -1405,11 +1429,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
         const route = path.match(/^\/i\/([A-Za-z\d_-]{32})(\/continue)?$/);
         const raw = route?.[1], receipt = Boolean(route?.[2]);
         const unavailable = () => html("邀请无法打开",view.invitationUnavailable(),404,{invited:true});
-        const findInvite = time => {
-          const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN active_spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),time);
-          return invite && enrolled(invite.owner) ? invite : null;
-        };
-        const invite = findInvite(now);
+        const invite = validInvite(raw,now);
         if (!invite) return unavailable();
         if (receipt) {
           if (method==="POST") return unavailable();
@@ -1424,7 +1444,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
         }
         if (req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) await getForm();
         const time = Date.now();
-        const active = findInvite(time);
+        const active = validInvite(raw,time);
         if (!active || active.id!==invite.id) return unavailable();
         limit("grant",client,90,3600000,time);
         db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),active.id);

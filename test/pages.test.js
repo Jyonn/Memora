@@ -51,4 +51,9 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.match(dashboard,/name="robots" content="noindex, nofollow"/);
   assert.match(dashboard,/data-pages-directory/);
   assert.doesNotMatch(dashboard,/空间的真实内容|data-space-title/);
+  const invitation=await readFile(join(output,"invite/index.html"),"utf8");
+  assert.match(invitation,/data-pages-invite/);
+  assert.match(invitation,/<meta name="referrer" content="no-referrer">/);
+  assert.match(invitation,/name="robots" content="noindex, nofollow"/);
+  assert.doesNotMatch(invitation,/\/i\/[A-Za-z\d_-]{32}|href="\/m\//);
 });

@@ -1380,9 +1380,12 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
 
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
-  const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/app.js":"app.js",
-    "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
+  const requestsToPages=[];
+  const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/app.js":"app.js",
+    "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js",
+    "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
   const website=httpServer(async(req,res)=>{
+    requestsToPages.push(req.url);
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     try {
       const file=Object.hasOwn(files,path)?files[path]:null;
@@ -1420,6 +1423,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const outsider=await browser.newPage();
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
   assert.equal((await outsider.goto(memorial)).status(),404);
+  const invite=token(), inviteId=token(12);
   const db=openStore(dbPath), collaboratorSpace=token(12);
   try {
     db.run("INSERT OR IGNORE INTO accounts VALUES(?)","directory-owner@example.org");
@@ -1428,7 +1432,26 @@ test("static Pages signs in across origins and creates a private memorial",{time
       db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,account,name,years,"不应出现在目录的正文",now);
     }
     db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),collaboratorSpace,owner,recipient,now,now+600000,"unused",now);
+    db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(invite),new URL(memorial).pathname.split("/").at(-1),now+600000,"合成静态邀请");
   } finally {db.close();}
+  const observed=[];
+  outsider.on("request",request=>observed.push(request.url()));
+  await outsider.goto(webOrigin+"/invite/#"+invite);
+  await outsider.getByRole("status").filter({hasText:"邀请有效"}).waitFor();
+  assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  assert.ok(requestsToPages.includes("/invite/"));
+  assert.ok(requestsToPages.every(path=>!path.includes(invite)));
+  assert.ok(observed.every(url=>!url.split("#")[0].includes(invite)));
+  await checkLayout(outsider);
+  await checkAccessibility(outsider);
+  await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
+  await outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  const revoked=openStore(dbPath);
+  try { revoked.run("DELETE FROM invites WHERE id=?",inviteId); }
+  finally {revoked.close();}
+  await outsider.goto(webOrigin+"/invite/#"+invite);
+  await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();
+  assert.equal(await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).isVisible(),false);
   await page.goto(webOrigin+"/spaces/");
   await page.getByRole("heading",{name:"我负责的空间"}).waitFor();
   await page.getByRole("heading",{name:"合成协管",exact:true}).waitFor();

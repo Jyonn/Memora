@@ -71,6 +71,39 @@ test("the separate web origin can sign in and create a private space with the ex
   assert.equal((await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin,Cookie:cookie}})).status,401);
 });
 
+test("Pages invite preview does not disclose the memorial and acceptance binds the existing visitor cookie",async t=>{
+  const webOrigin="https://www.example.org";
+  const {client,outbox}=await setup(t,{webOrigin});
+  const owner=client(), guest=client(), unclaimed=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"不透露的合成姓名"})).split("/edit")[0];
+  const read=base.replace("/spaces/","/m/"), issued=(await (await issueInvite(owner,base)).text());
+  const invitation=issued.match(/value="https:\/\/memora\.example\.org\/i\/([A-Za-z\d_-]{32})"/)[1];
+  const revoke=issued.match(/href="([^"]+\/revoke)"/)[1];
+  const visit=(viewer,operation,source=webOrigin,raw=invitation)=>viewer("/api/v1/invites/visit",{operation,invitation:raw},{source});
+  responseCode(await visit(guest,"accept","https://unrelated.example.org"),403);
+  const preview=await visit(guest,"preview");
+  assert.equal(preview.headers.get("referrer-policy"),"no-referrer");
+  assert.deepEqual(preview.headers.getSetCookie(),[]);
+  assert.deepEqual(await preview.json(),{available:true});
+  responseCode(await guest(read),404);
+  responseCode(await visit(unclaimed,"continue"),409);
+  const accepted=await visit(guest,"accept");
+  assert.deepEqual(await accepted.json(),{accepted:true});
+  assert.match(accepted.headers.getSetCookie()[0],/^__Host-memora_visitor=.*HttpOnly; SameSite=Lax; Secure$/);
+  responseCode(await visit(unclaimed,"continue"),409);
+  assert.deepEqual(await (await visit(guest,"continue")).json(),{location:read});
+  responseCode(await guest(read),200);
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  for (const operation of ["preview","accept","continue"]) {
+    const denied=await visit(guest,operation);
+    responseCode(denied,404);
+    assert.doesNotMatch(await denied.text(),/不透露|\/m\//);
+  }
+  responseCode(await guest(read),404);
+});
+
 export async function setup(t, options = {}) {
   const outbox = new Map();
   const app = createApp({origin,secret:"test-secret",sendCode:(email,value)=>outbox.set(email,value),...options});
