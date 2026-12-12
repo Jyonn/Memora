@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {checkSplit} from "../ops/check-domain-split.js";
 
-function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, missingWrite=false, wrongWriteOrigin=false}={}) {
+const commit="1".repeat(40);
+
+function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, missingWrite=false, wrongWriteOrigin=false, installed=commit, cachedHealth=false}={}) {
   const calls=[], output=[];
   const web="https://memora.jyonn.space";
   const authority=["f1g1ns1.dnspod.net","f1g1ns2.dnspod.net"];
@@ -17,7 +19,8 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
   const fetchPage=(url,{headers={},method}={})=>{
     calls.push({url,method});
     if (url===web+"/") return new Response('<a aria-label="念归 MEMORA 首页">',{headers:{"content-type":"text/html"}});
-    if (url.endsWith("/healthz")) return new Response("ok\n",{headers:{"strict-transport-security":"max-age=31536000"}});
+    if (url.endsWith("/healthz")) return new Response("ok\n",{headers:{"strict-transport-security":"max-age=31536000",
+      "cache-control":cachedHealth?"public, max-age=60":"no-store",...(installed?{"memora-release":installed}:{})}});
     if (url.endsWith("/privacy")) return new Response(missingPolicy?"":'<dd data-service-operator>验收用</dd><a data-support-contact href="mailto:example@example.org"></a><p data-backup-retention="30">');
     if (opening && method==="OPTIONS") {
       assert.equal(headers["Access-Control-Request-Method"],"POST");
@@ -38,7 +41,7 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
     }
     return Response.json({error:"forbidden"},{status:403,headers:wrongOrigin?{"access-control-allow-origin":headers.Origin}:{}});
   };
-  return {run:()=>checkSplit({dns,fetchPage,opening},line=>output.push(line)),calls,output};
+  return {run:(release=opening?commit:undefined)=>checkSplit({dns,fetchPage,opening,release},line=>output.push(line)),calls,output};
 }
 
 test("both authoritative views, HTTPS and origin policy are checked independently",async()=>{
@@ -65,4 +68,17 @@ test("an interactive launch checks data disclosure and CORS preflights without p
     assert.equal(check.output.filter(line=>line.startsWith("PENDING")).length,1,option);
     assert.doesNotMatch(check.output.join("\n"),/example@example\.org/);
   }
+});
+
+test("interactive publication fails closed when the live API is stale, unversioned, or cached",async()=>{
+  for (const options of [{installed:"2".repeat(40)},{installed:null},{cachedHealth:true}]) {
+    const fixture=setup({opening:true,...options});
+    assert.equal(await fixture.run(),false);
+    assert.deepEqual(fixture.output.filter(line=>line.startsWith("PENDING")),["PENDING Tencent API is running the expected release"]);
+    assert.equal(fixture.calls.filter(call=>call.url.endsWith("/healthz")).length,1);
+    assert.doesNotMatch(fixture.output.join("\n"),/[a-f\d]{40}/);
+  }
+  const invalid=setup({opening:true});
+  await assert.rejects(invalid.run("not-a-commit"),/full release commit/);
+  assert.deepEqual(invalid.calls,[]);
 });

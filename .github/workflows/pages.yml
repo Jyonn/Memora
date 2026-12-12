@@ -31,9 +31,9 @@ jobs:
       - run: node --test test/pages.test.js test/domain-split.test.js
       - name: Verify interactive launch prerequisites
         if: inputs.verify_opening_only || vars.MEMORA_PAGES_START == '1'
-        run: npm run check:domain-split -- --opening
+        run: npm run check:domain-split -- --opening "$GITHUB_SHA"
       - name: Require server and browser release checks for this revision
-        if: ${{ !inputs.verify_opening_only && vars.MEMORA_PAGES_START == '1' }}
+        if: inputs.verify_opening_only || vars.MEMORA_PAGES_START == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -5,7 +5,8 @@ import { appHost } from "./build-pages.js";
 const webHost = "memora.jyonn.space", zone = "jyonn.space", repository = "jyonn.github.io";
 const cloud = "175.178.125.57", apiHost = new URL(appHost).hostname, origin = "https://"+webHost;
 
-export async function checkSplit({dns,fetchPage,opening=false}, report=console.log) {
+export async function checkSplit({dns,fetchPage,opening=false,release}, report=console.log) {
+  if ((opening&&!release)||(release&&!/^[a-f\d]{40}$/.test(release))) throw new Error("Opening checks require a full release commit hash.");
   let failures=0;
   async function check(label,run) {
     try { if (await run()) {report("OK      "+label); return true;} }
@@ -36,9 +37,13 @@ export async function checkSplit({dns,fetchPage,opening=false}, report=console.l
     return reply.status===200&&reply.headers.get("content-type")?.includes("text/html")&&
       (await reply.text()).includes('aria-label="念归 MEMORA 首页"');
   });
+  let health;
   await check("Tencent API HTTPS health and HSTS",async()=>{
-    const reply=await fetchPage(appHost+"/healthz");
+    const reply=health=await fetchPage(appHost+"/healthz");
     return reply.status===200&&/^max-age=[1-9]\d*/.test(reply.headers.get("strict-transport-security")||"")&&(await reply.text())==="ok\n";
+  });
+  if (release) await check("Tencent API is running the expected release",async()=>{
+    return health?.status===200&&health.headers.get("cache-control")==="no-store"&&health.headers.get("memora-release")===release;
   });
   await check("API accepts the exact Pages origin without disclosing a session",async()=>{
     const reply=await fetchPage(appHost+"/api/v1/session",{headers:{Origin:origin}});
@@ -81,8 +86,11 @@ export async function checkSplit({dns,fetchPage,opening=false}, report=console.l
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
-  const [mode,...extra]=process.argv.slice(2);
-  if (extra.length||(mode&&mode!=="--opening")) throw new Error("Usage: npm run check:domain-split -- [--opening]");
+  const [mode,release,...extra]=process.argv.slice(2);
+  if (extra.length||(mode&&(mode!=="--opening"||!/^[a-f\d]{40}$/.test(release||"")))) {
+    console.error("Usage: npm run check:domain-split -- [--opening <full-commit>]");
+    process.exit(2);
+  }
   const find=new Resolver({timeout:2000,tries:2});
   const dns={
     authority:domain=>find.resolveNs(domain),
@@ -93,5 +101,5 @@ if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
       return direct.resolve(name,type);
     },
   };
-  process.exitCode=await checkSplit({dns,opening:mode==="--opening",fetchPage:(url,options)=>fetch(url,{...options,credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6500)})})?0:1;
+  process.exitCode=await checkSplit({dns,opening:mode==="--opening",release,fetchPage:(url,options)=>fetch(url,{...options,credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6500)})})?0:1;
 }

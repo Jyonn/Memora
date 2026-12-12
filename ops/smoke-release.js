@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -139,6 +139,7 @@ async function smoke(revision,upgrade) {
     const release = await packageRelease({output:bundle,revision});
     await mkdir(app,{mode:0o700});
     await run("tar",["-xf",bundle,"-C",app],{timeout:10000});
+    await writeFile(join(app,".memora-release"),release.commit+" "+release.sha256+"\n",{flag:"wx",mode:0o644});
     const install = await run("npm",["ci","--omit=dev","--no-audit","--no-fund"],{cwd:app,timeout:120000});
     if (install.stdout.trim()) console.log(install.stdout.trim());
     await assert.rejects(stat(join(app,"node_modules","playwright-core")),{code:"ENOENT"});
@@ -168,6 +169,10 @@ async function smoke(revision,upgrade) {
       await sleep(100);
     }
     if (!ready) throw new Error("The isolated release did not start: "+output);
+    const health=await get("/healthz");
+    assert.equal(health.headers.get("memora-release"),release.commit);
+    assert.equal(health.headers.get("cache-control"),"no-store");
+    assert.equal(await health.text(),"ok\n");
     assert.equal((await stat(db)).mode&0o777,0o600);
     const cleanup = await run(process.execPath,["ops/check-deletions.js"],{cwd:app,env,timeout:5000});
     assert.deepEqual(JSON.parse(cleanup.stdout),{healthy:true,pending:0,oldestMinutes:null,journalMinutes:null});

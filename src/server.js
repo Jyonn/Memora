@@ -106,7 +106,7 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteReading = false, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
+export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteReading = false, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers, releaseCommit}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
   if (rehearsalCode && (!development || !rehearsal || !pilot || dbPath!==":memory:" || !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin) || frienden || trustProxy)) {
@@ -696,6 +696,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         return res.end(bytes);
       }
       if (method !== "POST" && path === "/healthz") {
+        if (releaseCommit) res.setHeader("Memora-Release",releaseCommit);
         res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});
         return res.end("ok\n");
       }
@@ -1858,6 +1859,13 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }
 function receiptFor(id,browser) { return digest(id+":"+browser); }
 
+function installedRelease() {
+  try {
+    const receipt=readFileSync(new URL("../.memora-release",import.meta.url),"utf8");
+    return receipt.match(/^([a-f\d]{40}) [a-f\d]{64}\n?$/)?.[1];
+  } catch { return undefined; }
+}
+
 function start(env) {
   const {production,port,host,origin,webOrigin,webInviteReading,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);
   process.umask(0o077);
@@ -1865,6 +1873,7 @@ function start(env) {
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
   const mail = production ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
   const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
+    releaseCommit:production?installedRelease():undefined,
     trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,
