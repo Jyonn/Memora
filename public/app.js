@@ -450,6 +450,62 @@ if (invite) {
   invite.scrollIntoView({ block: "center" });
 }
 
+const lightForm = document.querySelector("[data-light-form]");
+if (lightForm && typeof XMLHttpRequest === "function") {
+  const panel = lightForm.closest("#light");
+  const button = lightForm.querySelector("button");
+  const status = lightForm.querySelector("[data-light-status]");
+  const error = lightForm.querySelector("[data-light-error]");
+  const reopen = lightForm.querySelector("[data-light-reopen]");
+  const title = panel.querySelector("[data-light-title]");
+  let active = false;
+  reopen.addEventListener("click",event=>{
+    if (location.search!=="?check=light") return;
+    event.preventDefault();
+    location.reload();
+  });
+  lightForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    if (active) return;
+    active = button.disabled = true;
+    error.hidden = reopen.hidden = true;
+    status.textContent = "正在点灯。";
+    const request = new XMLHttpRequest();
+    function failed() {
+      active = false;
+      status.textContent = "";
+      const unavailable = [403,404].includes(request.status);
+      const stale = request.status===409;
+      button.disabled = unavailable || stale;
+      button.textContent = "再试一次";
+      reopen.hidden = !button.disabled;
+      error.textContent = request.response?.error || (unavailable ?
+        "当前无法访问。请重新打开纪念页，或找亲友索取新的邀请。" :
+        "还没收到点灯确认。可以再试一次，同一浏览器今天只记一盏灯。");
+      error.hidden = false;
+      if (lightForm.contains(document.activeElement) || document.activeElement===document.body) error.focus();
+    }
+    request.open("POST",lightForm.action);
+    request.responseType = "json";
+    request.setRequestHeader("Accept","application/json");
+    request.timeout = 12000;
+    request.addEventListener("load",()=>{
+      if (request.status!==200 || request.response?.lit!==true) { failed(); return; }
+      const moveFocus = lightForm.contains(document.activeElement) || document.activeElement===document.body;
+      panel.classList.add("lit");
+      title.textContent = "今天的灯已经亮了";
+      panel.querySelector("[data-light-description]").textContent = "愿这盏灯陪你安静地待一会儿。";
+      panel.querySelector("[data-light-confirmed]").hidden = false;
+      button.hidden = true;
+      status.textContent = moveFocus ? "" : "今天的灯已经亮了。";
+      if (moveFocus) title.focus({preventScroll:true});
+    });
+    request.addEventListener("error",failed);
+    request.addEventListener("timeout",failed);
+    request.send(new URLSearchParams(new FormData(lightForm)));
+  });
+}
+
 const memoryForm = document.querySelector("[data-memory-form]");
 const tabDraftPrefix = "memora:tab-memory:v1:";
 try {

@@ -402,6 +402,65 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await owner(photo),404);
 });
 
+test("lighting is confirmed without navigation and retries do not restore or confer private access",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-light-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{recursive:true,force:true});});
+  const owner=client(), guest=client(), lost=client(), outsider=client(), email=addresses[0];
+  const json={accept:"application/json"};
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const makeSpace = async name=>location(await owner("/spaces",{name})).split("/edit")[0];
+  const base=await makeSpace("留一盏灯"), elsewhere=await makeSpace("另一处纪念");
+  const read=base.replace("/spaces/","/m/"), action=read+"/light", id=base.split("/").at(-1);
+  const sharing = await issueInvite(owner,base,{days:"7"});
+  const invite=(await sharing.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const hasLight = async request=>/今天的灯已经亮了/.test(await (await request(read)).text());
+  responseCode(await outsider(action,{},json),404);
+  responseCode(await guest(action,{}, {...json,source:"https://unrelated.example"}),403);
+  const asHtml=await guest(action,{});
+  responseCode(asHtml,303);
+  assert.equal(location(asHtml),read+"?done=light#light");
+  for (let i=0;i<2;i++) {
+    const repeat = await guest(action,{},json);
+    responseCode(repeat,200);
+    assert.deepEqual(await repeat.json(),{lit:true});
+    assert.equal(repeat.headers.get("cache-control"),"no-store");
+  }
+  assert.equal(await hasLight(guest),true);
+  assert.equal(await hasLight(owner),false);
+  assert.equal(db.get("SELECT count(*) n FROM lights").n,1);
+  const makePublic = async path=>{
+    const gate = await owner(path+"/visibility",{visibility:"public"});
+    responseCode(await owner(path+"/visibility",disclosureForm(await gate.text())),303);
+  };
+  await makePublic(base);
+  await makePublic(elsewhere);
+  responseCode(await outsider(action,{},json),409);
+  const page = await (await lost(read)).text();
+  const ticket={light_ticket:page.match(/name="light_ticket" value="([^"]+)"/)[1]};
+  responseCode(await lost(elsewhere.replace("/spaces/","/m/")+"/light",ticket,json),409);
+  const first = await lost(action,ticket,json);
+  responseCode(first,200);
+  assert.match(first.headers.getSetCookie()[0],/^__Host-memora_light=.*HttpOnly; SameSite=Lax; Secure$/);
+  assert.equal(await hasLight(lost),true);
+  // Simulate losing both the reply and its cookie while retaining the original form.
+  const replay=await outsider(action,ticket,json);
+  responseCode(replay,200);
+  assert.deepEqual(replay.headers.getSetCookie(),first.headers.getSetCookie());
+  assert.equal(db.get("SELECT count(*) n FROM lights WHERE space=?",id).n,2);
+  const close=base+"/visitors/close";
+  responseCode(await owner(close,confirmationForm(await (await owner(close)).text())),303);
+  responseCode(await guest(action,{},json),404);
+  responseCode(await lost(action,ticket,json),404);
+  responseCode(await outsider(read),404);
+  responseCode(await outsider(invite,{}),404);
+  assert.equal(db.get("SELECT count(*) n FROM lights WHERE space=?",id).n,2);
+});
+
 test("deletion hides all entry points before deferred database cleanup", async t=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-purge-"));
   t.after(()=>rm(dir,{force:true,recursive:true}));

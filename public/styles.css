@@ -290,6 +290,11 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .light-button:hover { background: #ffdfaa; }
 .light-button:focus-visible { outline-color: #ffe0a7; }
 .light-state { display: inline-block; padding: .1rem .45rem; margin-top: .75rem; border: 1px solid #ad936b; color: #ffdfa7; font-size: .81rem; }
+.light-content .light-note { margin-top: .72rem; }
+.light-note:empty { margin: 0; }
+.light-content .light-error { border-inline-start: 2px solid #e7ac7d; padding-inline-start: .6rem; color: #ffe4c9; }
+.light-content :is(.light-error,.light-reopen):focus-visible { outline-color: #ffe0a7; }
+.light-reopen { display: inline-block; margin-top: .5rem; color: #ffdfa7; text-underline-offset: .22em; }
 .entry-title { font-size: 1.4rem; margin: 1.4rem 0 .4rem; }
 .pen-form { max-width: 40rem; }
 .memory-draft { border-top: 1px solid var(--line); padding-top: .65rem; }

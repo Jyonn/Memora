@@ -88,6 +88,7 @@ function moderationPosition(params) {
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const inviteCreationProof = (secret,s,session,expires,nonce) =>
   creationProof(secret,["invite-ticket-v1",s.id,s.scope_revision,session,expires,nonce]);
+const lightProof = (secret,id,expires,nonce) => creationProof(secret,["light-ticket-v1",id,expires,nonce]);
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
 function sectionFor(action) {
@@ -133,6 +134,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const secure = origin.startsWith("https:");
   const sessionName = secure ? "__Host-memora_session" : "memora_session";
   const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
+  const lightName = secure ? "__Host-memora_light" : "memora_light";
   const oauthName = secure ? "__Host-memora_frienden" : "memora_frienden";
   const loginFlowName = secure ? "__Host-memora_login" : "memora_login";
   const callbackUrl = origin+friendenCallback;
@@ -154,6 +156,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     const session = cookieToken(current[sessionName]);
     const visitor = cookieToken(current[visitorName]);
     const browser = visitor ? digest(visitor) : "";
+    const lightBrowser = cookieToken(current[lightName]) || visitor;
     const peer = req.socket.remoteAddress || "";
     const client = trustProxy ? String(req.headers["x-real-ip"] || peer) : peer;
     let email = "";
@@ -201,9 +204,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (s.owner===email) return "owner";
       return db.get("SELECT 1 FROM collaborations c WHERE c.space=? AND c.sender=? AND c.recipient=? AND c.accepted>0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space)",s.id,s.owner,email) ? "collaborator" : null;
     }
-    function accessible(s) {
+    function accessible(s, time = now) {
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
-        (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)))));
+        (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,time)))));
     }
     function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
@@ -265,6 +268,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const preview = extra.preview;
       const reportExpires = Date.now()+dayMs, reportNonce = preview?"":token(12);
       const reportTicket = preview?"":[reportExpires,reportNonce,creationProof(secret,["report-ticket-v1",s.id,reportExpires,reportNonce])].join(".");
+      const lightNonce = !preview && !lightBrowser ? token(12) : "";
+      const lightTicket = lightNonce ? [reportExpires,lightNonce,lightProof(secret,s.id,reportExpires,lightNonce)].join(".") : "";
       const perPage = 12;
       const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",s.id).n;
       const pages = Math.max(1,Math.ceil(total/perPage));
@@ -278,7 +283,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         reportTicket,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
-        lit:!preview && browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
+        lit:!preview && lightBrowser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,digest(lightBrowser),chinaDay(now)),
+        lightTicket,
         lightNotice:!preview && url.searchParams.get("done")==="light",
         status:preview || url.searchParams.get("done")==="light"?"":status(),...extra,
       }),code,{index:!preview && s.visibility==="public",reading:true,resume:method==="POST"?"/m/"+s.id:undefined});
@@ -1142,35 +1148,58 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
         }
+        const lightJson = action==="light" && req.headers.accept==="application/json";
         const memoryJson = action==="memory" && req.headers.accept==="application/json";
         const reportJson = action==="report" && req.headers.accept==="application/json";
-        function submitMemoryReply(code,payload) {
+        function remembranceReply(code,payload) {
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
         }
         renderError = (err) => {
           s = spaceById(id);
           if (!accessible(s)) return notFound();
-          if (memoryJson || reportJson) return submitMemoryReply(err.status,{error:err.message});
+          if (lightJson || memoryJson || reportJson) return remembranceReply(err.status,{error:err.message});
           return remembrance(s,{error:err.message,panel:action,
             ...(action==="report"&&form.has("report_ticket")?{reportTicket:bounded(form,"report_ticket",100)}:{}),
             draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
         };
         if (action==="light") {
-          limit("light-ip",client,100,3600000,now);
-          db.run("INSERT OR IGNORE INTO lights VALUES(?,?,?)",id,identify(),chinaDay(now));
-          return go(base+"?done=light#light");
+          const data = await getForm();
+          const recorded = db.transaction(()=>{
+            const time = Date.now();
+            if (email && !db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,time)) email = "";
+            if (!accessible(spaceById(id),time)) return null;
+            let raw = lightBrowser;
+            if (!raw) {
+              const parts = data.get("light_ticket")?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
+              const expires = Number(parts?.[1]);
+              if (!parts || expires<=time || !equals(parts[3],lightProof(secret,id,expires,parts[2]))) {
+                throw new InputError("这次点灯已无法确认。请重新打开纪念页后再试。",409);
+              }
+              // The ticket can recover a receipt, but never the browser's invitation identity.
+              raw = createHmac("sha256",secret).update(JSON.stringify(["light-browser-v1",id,parts[2]])).digest().subarray(0,24).toString("base64url");
+            }
+            const day = chinaDay(time), key = digest(raw);
+            if (!db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",id,key,day)) {
+              limit("light-ip",client,100,3600000,time);
+              db.run("INSERT INTO lights VALUES(?,?,?)",id,key,day);
+            }
+            return raw;
+          });
+          if (!recorded) return notFound();
+          if (!lightBrowser) issue(lightName,recorded,2*86400);
+          return lightJson ? remembranceReply(200,{lit:true}) : go(base+"?done=light#light");
         }
         if (action==="memory") {
           await getForm();
           s = spaceById(id);
-          if (!accessible(s)) return memoryJson ? submitMemoryReply(404,{error:"现在没有访问权限，未保存这次回忆。可以先复制文字，再重新打开亲友发来的邀请。"}) : notFound();
+          if (!accessible(s)) return memoryJson ? remembranceReply(404,{error:"现在没有访问权限，未保存这次回忆。可以先复制文字，再重新打开亲友发来的邀请。"}) : notFound();
           const submission = form.get("submission");
           if (submission!==null && !/^[A-Za-z\d_-]{32}$/.test(submission)) throw new InputError("这次提交标识无效，请重新打开纪念空间。");
           const submissionKey = submission && digest(submission);
           const finish = result => {
             const location = base+"?done="+result+"#my-memories";
-            return memoryJson ? submitMemoryReply(200,{location}) : go(location);
+            return memoryJson ? remembranceReply(200,{location}) : go(location);
           };
           const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
           const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
@@ -1213,7 +1242,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           }
           const finish = () => {
             const location = base+"?done=report#report";
-            return reportJson ? submitMemoryReply(200,{location}) : go(location);
+            return reportJson ? remembranceReply(200,{location}) : go(location);
           };
           const reportId = db.transaction(()=>{
             if (key) {
