@@ -46,18 +46,24 @@ async function assertUpgrade(get, database, fixture, origin) {
   const queue = "/spaces/"+fixture.space+"/edit?section=moderation";
   const pending = await check(queue,owner,200);
   assert.match(pending,/这段旧回忆仍待家人审核/);
-  const approval = pending.match(/action="([^\"]+\/memories\/[^\"]+\/approve)"/)?.[1];
+  const approval = pending.match(/href="([^"]+\/memories\/[^"]+\/approve)"/)?.[1];
   assert.ok(approval);
   const post = (route, fields) => get(route,{method:"POST",headers:{...owner,Origin:origin},body:new URLSearchParams(fields)});
-  assert.equal((await post(approval,{review_scope:"private"})).status,303);
-  const hide = approval.replace(/\/approve$/,"/hide")+"?queue=published";
-  const confirmation = await check(hide,owner,200);
-  const fields = {confirm:"yes"};
-  for (const name of ["confirmation_until","confirmation_proof"]) {
-    fields[name] = confirmation.match(new RegExp('name="'+name+'" value="([^\"]+)"'))?.[1];
-    assert.ok(fields[name]);
+  function confirmationFields(markup) {
+    const fields = {confirm:"yes"};
+    for (const name of ["confirmation_until","confirmation_proof"]) {
+      fields[name] = markup.match(new RegExp('name="'+name+'" value="([^"]+)"'))?.[1];
+      assert.ok(fields[name]);
+    }
+    return fields;
   }
-  assert.equal((await post(hide,fields)).status,303);
+  const review = await check(approval,owner,200);
+  assert.match(review,/有权访问这个空间的亲友和家属管理者/);
+  assert.doesNotMatch(await check(path,visitor,200),/这段旧回忆仍待家人审核/);
+  assert.equal((await post(approval,confirmationFields(review))).status,303);
+  assert.match(await check(path,visitor,200),/这段旧回忆仍待家人审核/);
+  const hide = approval.replace(/\/approve$/,"/hide")+"?queue=published";
+  assert.equal((await post(hide,confirmationFields(await check(hide,owner,200)))).status,303);
   assert.doesNotMatch(await check(path,owner,200),/这段旧回忆仍待家人审核/);
   assert.match(await check(path+"/my-memories",visitor,200),/已暂停展示/);
   assert.match(await check(queue+"&queue=hidden",owner,200),/这段旧回忆仍待家人审核/);
