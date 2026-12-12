@@ -1518,6 +1518,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(reading);
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  const readerIndex=outsider.getByRole("navigation",{name:"纪念空间章节",exact:true});
+  assert.equal(await readerIndex.count(),0);
   const db=openStore(dbPath), collaboratorSpace=token(12), laterRemoved=token(12);
   try {
     db.run("INSERT OR IGNORE INTO accounts VALUES(?)","directory-owner@example.org");
@@ -1642,8 +1644,28 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(outsider);
   await checkLargeText(outsider,"Pages reading");
   await checkAccessibility(outsider);
+  assert.equal(await readerIndex.getByRole("button").count(),4);
+  await outsider.evaluate(()=>{document.documentElement.style.fontSize="200%";});
+  await readerIndex.getByRole("button",{name:"点灯",exact:true}).focus();
+  await outsider.keyboard.press("Enter");
+  const lightChapter=outsider.getByRole("heading",{name:"点一盏灯",exact:true});
+  await outsider.waitForFunction(()=>{
+    const nav=document.querySelector(".reading-index"), title=document.querySelector("#reading-light");
+    return title.getBoundingClientRect().top>=nav.getBoundingClientRect().bottom-1;
+  });
+  assert.equal(await lightChapter.evaluate(element=>element===document.activeElement),true);
+  await readerIndex.locator('[aria-current="location"]').getByText("点灯",{exact:true}).waitFor();
+  await readerIndex.getByRole("button",{name:"写回忆",exact:true}).click();
+  assert.equal(await outsider.getByRole("heading",{name:"写一段回忆",exact:true}).evaluate(element=>element===document.activeElement),true);
+  await readerIndex.locator('[aria-current="location"]').getByText("写回忆",{exact:true}).waitFor({timeout:5000});
+  assert.equal(outsider.url(),reading);
+  await outsider.evaluate(()=>{document.documentElement.style.fontSize="";});
   assert.equal(observed.some(url=>url.includes("size=full")),false);
   await draft.fill("翻相册时先留在这一页的草稿。");
+  await readerIndex.getByRole("button",{name:"相册",exact:true}).click();
+  assert.equal(await outsider.getByRole("heading",{name:"留下来的照片",exact:true}).evaluate(element=>element===document.activeElement),true);
+  assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
+  assert.equal(outsider.url(),reading);
   const openAlbum=outsider.getByRole("link",{name:"查看完整相册"});
   await openAlbum.click();
   await outsider.getByRole("status").filter({hasText:"共 8 张 · 第 1 / 2 页"}).waitFor();
@@ -1757,6 +1779,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await readingTitle.isVisible(),false);
   assert.equal(await outsider.getByText("已经审核的合成回忆",{exact:true}).isVisible(),false);
   assert.equal(await draft.isVisible(),false);
+  assert.equal(await readerIndex.isVisible(),false);
   assert.equal(await outsider.locator(".pages-reading [data-reading-content] img:visible").count(),0);
   assert.equal(await outsider.getByRole("link",{name:"打开完整纪念页"}).isVisible(),false);
   assert.equal(observed.filter(url=>url===accessUrl).length,1);

@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, displayController, display, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
+  let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -22,6 +22,8 @@ if (reading) {
     pending?.abort();
     checking?.abort();
     loaded=checking=sheltered=undefined;
+    chapterIndex?.dispose();
+    chapterIndex=undefined;
     clearDisplay();
     display=undefined;
     composer?.dispose();
@@ -547,6 +549,74 @@ if (reading) {
     preview(data.memories,data.hasMoreMemories===true);
     return panel;
   }
+  function makeChapterIndex() {
+    const nav=node("nav",undefined,"reading-index"), list=node("ul");
+    nav.setAttribute("aria-label","纪念空间章节");
+    const items=[
+      ["故事","reading-story"],["相册","reading-photos"],["点灯","reading-light"],["写回忆","reading-write"],
+    ].map(([label,id])=>{
+      const item=node("li"), button=node("button",label);
+      button.type="button";
+      button.setAttribute("aria-controls",id);
+      button.addEventListener("click",()=>{
+        if (body.hidden) return;
+        const target=body.querySelector("#"+id);
+        if (!target) return;
+        measure();
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:"start"});
+        followScroll();
+      });
+      item.append(button);
+      list.append(item);
+      return {id,button,item};
+    });
+    nav.append(list);
+    let frame;
+    function measure() {
+      body.style.setProperty("--reading-index-height",Math.ceil(nav.getBoundingClientRect().height)+"px");
+    }
+    function followScroll() {
+      if (frame||body.hidden) return;
+      frame=requestAnimationFrame(()=>{
+        frame=undefined;
+        if (body.hidden) return;
+        const margin=parseFloat(getComputedStyle(document.documentElement).fontSize)+2;
+        const line=(getComputedStyle(nav).position==="sticky"?nav.getBoundingClientRect().bottom:0)+margin;
+        let current=items[0], last=current;
+        for (const item of items) {
+          const target=body.querySelector("#"+item.id);
+          if (!target) continue;
+          last=item;
+          if (target.getBoundingClientRect().top<=line) current=item;
+        }
+        if (scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2) current=last;
+        for (const {button} of items) {
+          if (button===current.button) button.setAttribute("aria-current","location");
+          else button.removeAttribute("aria-current");
+        }
+      });
+    }
+    function sync() {
+      for (const {item,id} of items) item.hidden=!body.querySelector("#"+id);
+      measure();
+      followScroll();
+    }
+    const observer=typeof ResizeObserver==="function"?new ResizeObserver(sync):null;
+    observer?.observe(nav);
+    window.addEventListener("scroll",followScroll,{passive:true});
+    window.addEventListener("resize",sync);
+    return {nav,sync,dispose:()=>{
+      if (frame) cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("scroll",followScroll);
+      window.removeEventListener("resize",sync);
+    }};
+  }
+  function chapter(heading,id) {
+    heading.id=id;
+    heading.tabIndex=-1;
+  }
   function renderDisplay(data,id,current) {
     clearDisplay();
     const controller=displayController=new AbortController();
@@ -556,9 +626,11 @@ if (reading) {
     display.append(node("p","私密纪念空间","quiet"));
     if (data.cover&&idPattern.test(data.cover.id)) display.append(picture(data.cover,id,controller,current,true));
     const story=section("记得的那些日子");
+    chapter(story.firstElementChild,"reading-story");
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));
     display.append(story);
     const album=section("留下来的照片"), list=node("ul",undefined,"photo-grid");
+    chapter(album.firstElementChild,"reading-photos");
     if (data.hasAlbum===true && data.photoCount>0) albumView=privateAlbum(id,base,current);
     for (const photo of data.photos.filter(photo=>idPattern.test(photo.id||""))) {
       const item=node("li"), open=link(base+"/album/"+photo.id,undefined,"reading-photo-link");
@@ -584,7 +656,11 @@ if (reading) {
     }
     else album.append(node("p","这里还没有照片。","quiet"));
     display.append(album);
-    if (typeof data.light?.lit==="boolean") display.append(lamp(data.light,id,controller,current,base));
+    if (typeof data.light?.lit==="boolean") {
+      const light=lamp(data.light,id,controller,current,base);
+      chapter(light.querySelector("h2"),"reading-light");
+      display.append(light);
+    }
     const memories=memoryReading(data,id,controller,current);
     if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     display.append(memories);
@@ -612,6 +688,7 @@ if (reading) {
     sheltered=undefined;
     title.textContent=loaded.name;
     body.hidden=original.hidden=false;
+    chapterIndex?.sync();
     const draft=updated&&composer?.draft();
     status.textContent=updated?(draft?.text||draft?.author?"已更新纪念空间。你写下的文字仍在。":"已更新纪念空间。"):"";
     error.hidden=retry.hidden=true;
@@ -651,9 +728,14 @@ if (reading) {
       if (data.visibility==="public") {location.replace(api+"/m/"+id);return;}
       loaded=readingRecord(data,id,response);
       display=node("div");
-      body.append(display);
+      chapterIndex=makeChapterIndex();
+      body.append(chapterIndex.nav,display);
       renderDisplay(data,id,current);
-      if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,api+"/m/"+id));
+      if (validComposer(data.composer)) {
+        const write=writeMemory(data.composer,id,controller,current,api+"/m/"+id);
+        chapter(write.querySelector("h2"),"reading-write");
+        body.append(write);
+      }
       if (document.hidden) shelter();
       else {showReading();focusResult(title);}
     } catch {
