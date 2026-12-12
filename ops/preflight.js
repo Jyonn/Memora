@@ -47,6 +47,14 @@ assert.equal(login.status,200);
 assert.match(login.headers.get("cache-control")||"",/no-store/);
 assert.doesNotMatch(await login.text(),/当前是本地预览|验证码显示在运行服务的终端/);
 
+const privacy = await get("/privacy");
+assert.equal(privacy.status,200);
+const disclosure = await privacy.text();
+assert.ok(/data-service-operator>[^<]+<\/dd>/.test(disclosure),"Missing the public service operator");
+assert.ok(/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(disclosure),"Missing an operator contact");
+const retention = disclosure.match(/data-backup-retention="([1-9]\d{0,2})"/);
+assert.ok(retention && Number(retention[1])<=365,"Missing a disclosed backup retention ceiling");
+
 const unknown = await get("/m/__not_a_space___");
 assert.equal(unknown.status,404);
 assert.match(unknown.headers.get("x-robots-tag")||"",/noindex/);

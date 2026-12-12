@@ -38,6 +38,7 @@ test("mail probe is opt-in and will not contact an unenrolled pilot mailbox",asy
   const run = promisify(execFile);
   const env = {NODE_ENV:"production",RELEASE_STAGE:"pilot",APP_ORIGIN:"https://memora.example.org",DATABASE_PATH:"/unused.sqlite",
     APP_SECRET:"this-is-only-a-synthetic-long-secret",MAIL_API_KEY:"mock-key",MAIL_FROM:from,SUPPORT_EMAIL:"support@example.org",
+    SERVICE_OPERATOR:"Synthetic Operator",BACKUP_MAX_RETENTION_DAYS:"30",
     PILOT_ORGANIZERS:"allowed@example.org",MAIL_PROBE_TO:"different@example.org"};
   await assert.rejects(run(process.execPath,["ops/check-mail.js"],{env}),{stderr:/confirm sending one real test message/});
   await assert.rejects(run(process.execPath,["ops/check-mail.js","--send-test"],{env}),{stderr:/must be an enrolled pilot organizer/});

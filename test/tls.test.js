@@ -109,7 +109,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   const origin = "https://127.0.0.1:"+port;
   let otp = "";
   const email = "family@example.org";
-  const app = createApp({origin,secret:"local-https-fixture-secret",trustProxy:true,stage,
+  const app = createApp({origin,secret:"local-https-fixture-secret",trustProxy:true,stage,support:"support@example.org",policy:{operator:"演练单位 & 家人",backupDays:30},
     pilotOrganizers:new Set([email]),sendCode:(_email,code)=>{otp=code;}});
   appPort = await run(app.server);
   t.after(async()=>{await close(app.server);app.close();});
@@ -179,6 +179,11 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.match(privatePage.body,/仅亲友可见/);
   assert.equal(privatePage.headers["cache-control"],"no-store");
   assert.match(privatePage.headers["x-robots-tag"],/noindex/);
+  const disclosure = await owner("/privacy");
+  assert.match(disclosure.body,/演练单位 &amp; 家人/);
+  assert.match(disclosure.body,/mailto:support@example.org/);
+  const deleteForm = await owner(edit+"?section=data");
+  assert.match(deleteForm.body,/加密备份最多保留 <strong>30 天<\/strong>/);
   const media = nginx ? privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1] : null;
   if (media) {
     assert.equal((await stranger(media)).status,404);

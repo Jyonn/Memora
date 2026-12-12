@@ -79,7 +79,7 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, support = "", trustProxy = false, stage, pilotOrganizers}) {
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
   if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
@@ -191,7 +191,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const stored = role==="owner" && section==="details" ? currentDraft(db,email,s.id) : null;
       const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
       return html("管理「"+s.name+"」",view.manage(s,{
-        section,totals,pilot,role,stored,loaded,
+        section,totals,pilot,role,stored,loaded,policy,
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         photos:section==="photos"?listPhotos(s.id):[],
@@ -286,7 +286,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (index>=0) return html("相册 · 虚构示例",view.album(example,examplePhotos,index,{example:true}));
         return notFound();
       }
-      if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support),200,{index:true});
+      if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support,policy),200,{index:true});
 
       if (path === "/login" && method !== "POST") {
         const next = url.searchParams.get("next")==="create"?"create":"";
@@ -942,12 +942,12 @@ function exportText(space, photos, memories) {
 }
 
 function start(env) {
-  const {production,port,host,origin,release,frienden,support,dbPath,trustProxy} = runtimeConfig(env);
+  const {production,port,host,origin,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);
   process.umask(0o077);
   if (production) privateDatabaseFile(dbPath);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
   const mail = production ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,frienden,...release,
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
     trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,

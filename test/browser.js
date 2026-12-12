@@ -18,7 +18,7 @@ async function open(t) {
   }
   const origin = "http://127.0.0.1:"+port;
   const outbox = new Map();
-  const app = createApp({origin,secret:"test-secret",sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({origin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{
@@ -82,6 +82,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
   await friend.screenshot({path:resolve(screenshots,"home-mobile.png"),fullPage:true});
+  await narrow.goto(origin+"/privacy");
+  await narrow.getByRole("heading",{name:"运营与联系"}).waitFor();
+  assert.equal(await narrow.getByRole("link",{name:"support@example.org"}).getAttribute("href"),"mailto:support@example.org");
+  await checkLayout(narrow);
+  await checkAccessibility(narrow);
   await family.bringToFront();
   await family.keyboard.press(process.env.BROWSER_ENGINE==="webkit"&&process.platform==="darwin" ? "Alt+Tab" : "Tab");
   assert.equal(await family.locator(":focus").textContent(),"跳到主要内容");
