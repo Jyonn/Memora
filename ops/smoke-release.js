@@ -61,6 +61,15 @@ async function assertUpgrade(get, database, fixture, origin) {
   assert.match(strFromU8(files["index.html"]),/这段旧回忆仍待家人审核/);
   assert.ok(files["photos/oldFixturePhoto1.webp"]);
   const base = "/spaces/"+fixture.space;
+  const album = await check(base+"/edit?section=photos",owner,200);
+  const textProof = album.match(/name="text_proof" value="([a-f0-9]{64})"/)?.[1];
+  assert.ok(textProof);
+  const description = "旧照片完成迁移后补上的画面描述。";
+  const update = await get(base+"/photos/oldFixturePhoto1/caption",{method:"POST",headers:{...owner,Origin:origin},
+    body:new URLSearchParams({text_proof:textProof,caption:"迁移照片说明",description})});
+  assert.equal(update.status,303);
+  assert.match(await check(path+"/album/oldFixturePhoto1",visitor,200),new RegExp('alt="'+description+'"'));
+  await check(path+"/album/oldFixturePhoto1",{},404);
   const sharing = await check(base+"/edit?section=sharing",owner,200);
   const ticket = sharing.match(/name="invite_ticket" value="([^"]+)"/)?.[1];
   assert.ok(ticket);
@@ -77,6 +86,7 @@ async function assertUpgrade(get, database, fixture, origin) {
   const db = new DatabaseSync(database,{readOnly:true});
   try {
     assert.equal(db.prepare("PRAGMA user_version").get().user_version,databaseVersion);
+    assert.equal(db.prepare("SELECT description FROM photos WHERE id='oldFixturePhoto1'").get().description,description);
     assert.equal(db.prepare("SELECT count(*) n FROM invites WHERE label=?").get("迁移后的邀请").n,1);
     assert.equal(db.prepare("SELECT id FROM installation WHERE slot=1").get().id,fixture.installation);
     assert.equal(db.prepare("SELECT count(*) n FROM active_spaces").get().n,1);

@@ -176,20 +176,31 @@ export function create({stored,loaded,status,error,entered,current,ticket} = {})
 function photoList(photos, base, manage, preview) {
   const move = (photo, neighbor, up) => neighbor ? form(manage.base+'/photos/'+photo.id+'/move',
     hidden("direction",up?"up":"down")+hidden("neighbor",neighbor.id)+'<button type="submit" class="button quiet-button" aria-label="'+(up?"上移":"下移")+'：'+h(photo.caption||"这张照片")+'">'+(up?"上移":"下移")+'</button>') : "";
-  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy" decoding="async"></a>'+
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>{
+    const draft = manage?.photoDraft?.id===p.id ? manage.photoDraft : null;
+    const name = p.caption || "查看第 "+(i+1)+" 张纪念照片";
+    const description = p.description && p.description!==p.caption ? p.description : "";
+    return '<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+'"'+
+    (description?' aria-label="'+h(name)+'" aria-describedby="picture-'+p.id+'"':"")+'><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(description || name)+'" loading="lazy" decoding="async"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
+    (description?'<span id="picture-'+p.id+'" hidden>'+h(description)+'</span>':"")+
     (manage ? '<div class="photo-tools">'+
-      '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+
-      form(manage.base+'/photos/'+p.id+'/caption',input("这张照片的说明","caption",manage.photoDraft?.id===p.id?manage.photoDraft.caption:p.caption,'maxlength="120"')+button("保存说明","outline"),'class="stack"')+'</details>'+
+      '<details class="photo-note"'+(draft?' open':"")+'><summary>编辑说明与描述</summary>'+
+      (draft?.conflict?'<div class="saved-copy photo-saved"><p><strong>目前已保存</strong></p><dl><dt>照片说明</dt><dd>'+h(p.caption||"未填写")+'</dd><dt>画面描述</dt><dd>'+h(p.description||"未填写")+'</dd></dl></div>':"")+
+      form(manage.base+'/photos/'+p.id+'/caption',hidden("text_proof",draft?.textProof??p.textProof)+
+        input("照片说明 · 可选","caption",draft?.caption??p.caption,'maxlength="120"',"例如：搬来新家那天。会显示在照片下方。")+
+        area("画面描述 · 可选","description",draft?.description??p.description,'maxlength="220" rows="2"',"例如：三位家人坐在窗边，桌上摆着一壶茶。用于朗读，也可在大图页展开。")+
+        button(draft?.conflict?"以我的版本保存":"保存照片文字","outline"),'class="stack"')+'</details>'+
       move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?form(manage.base+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")):"")+
-      link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>').join("")+'</ul>';
+      link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>';
+  }).join("")+'</ul>';
 }
 
 export function confirmPhotoRemoval(s, photo) {
   const base = "/spaces/"+s.id;
   const back = base+"/edit?section=photos#photo-"+photo.id;
   return page("整理相册","移除这张照片？",photo.cover?"这张照片是当前封面。移除后，相册里的第一张照片会成为新封面。":"移除后，亲友将不能再从纪念空间打开它。此操作不可恢复。",
-    '<figure class="album-photo removal-print"><img src="/m/'+s.id+'/photo/'+photo.id+'" alt="'+h(photo.caption||"要移除的照片")+'">'+
+    '<figure class="album-photo removal-print"><img src="/m/'+s.id+'/photo/'+photo.id+'" alt="'+h(photo.description||photo.caption||"要移除的照片")+'">'+
     (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
     form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
@@ -203,8 +214,9 @@ export function album(s, photos, index, {example=false,preview} = {}) {
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
-    '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
+    '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.description||photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
     '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
+    (photo.description && photo.description!==photo.caption?'<details class="photo-description"><summary>画面描述</summary><p>'+h(photo.description)+'</p></details>':"")+
     (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+'</section>';
 }
 
@@ -241,7 +253,7 @@ function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
     ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
   ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
   return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
-    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
+    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+'" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
     '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>'+
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
@@ -396,7 +408,7 @@ export function manage(s, options) {
       '<div class="page-actions">'+button("上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+      (photos.length?'<p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
@@ -447,7 +459,7 @@ export function withdrawMemory(s, item) {
 export function memorial(s, {owner, manager, example = false, preview, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
-  const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
+  const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
     '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";

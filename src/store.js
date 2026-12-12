@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export const databaseVersion = 2;
+export const databaseVersion = 3;
 
 export function verifyDatabaseVersion(db) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
@@ -160,6 +160,9 @@ function initialize(db) {
   }
   if (!db.prepare("PRAGMA table_info(photos)").all().some(col=>col.name==="position")) {
     db.exec("ALTER TABLE photos ADD COLUMN position INTEGER;");
+  }
+  if (!db.prepare("PRAGMA table_info(photos)").all().some(col=>col.name==="description")) {
+    db.exec("ALTER TABLE photos ADD COLUMN description TEXT NOT NULL DEFAULT '';");
   }
   db.exec(`CREATE INDEX IF NOT EXISTS space_purge ON spaces(deleted_at) WHERE deleted_at IS NOT NULL;
     CREATE VIEW IF NOT EXISTS active_spaces AS SELECT * FROM spaces WHERE deleted_at IS NULL;`);

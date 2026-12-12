@@ -38,8 +38,10 @@ export function archivePage(space, photos, memories, now) {
     '<section id="album"><span class="folio" aria-hidden="true">02 / ALBUM</span><h2>留下来的照片</h2>'+
     (photos.length?'<ol class="plates" role="list">'+photos.map((photo,i)=>{
       const number = String(i+1).padStart(2,"0"), label = "打开第 "+(i+1)+" 张照片文件";
-      return '<li><figure><a href="'+h(photo.file)+'" aria-label="'+label+'"><img src="'+h(photo.file)+'" alt="'+h(photo.caption||"第 "+(i+1)+" 张纪念照片")+'" decoding="async"></a>'+
-        '<figcaption><div class="plate-head"><span>FOLIO '+number+'</span>'+(photo.cover?'封面照片':"")+'</div>'+(photo.caption?'<div class="prose">'+h(photo.caption)+'</div>':"")+'</figcaption></figure></li>';
+      const description = photo.description && photo.description!==photo.caption ? photo.description : "";
+      return '<li><figure><a href="'+h(photo.file)+'" aria-label="'+label+'"'+(description?' aria-describedby="plate-'+number+'"':"")+'><img src="'+h(photo.file)+'" alt="'+h(description||photo.caption||"第 "+(i+1)+" 张纪念照片")+'" decoding="async"></a>'+
+        '<figcaption><div class="plate-head"><span>FOLIO '+number+'</span>'+(photo.cover?'封面照片':"")+'</div>'+(photo.caption?'<div class="prose">'+h(photo.caption)+'</div>':"")+
+        (description?'<details><summary>画面描述</summary><p class="prose" id="plate-'+number+'">'+h(description)+'</p></details>':"")+'</figcaption></figure></li>';
     }).join("")+'</ol>':'<p class="quiet">这份备份还没有照片。</p>')+'</section>'+
     '<section id="memories"><span class="folio" aria-hidden="true">03 / MEMORIES</span><h2>亲友留下的回忆</h2>'+
     (published.length?memoryList(published):'<p class="quiet">这份备份还没有已展示的回忆。</p>')+

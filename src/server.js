@@ -38,7 +38,7 @@ const feedback = {
   access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",
   photoReceived:"本批上传已确认，不会重复添加。下方是相册的当前内容。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
-  caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
+  caption:"照片说明和画面描述已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   photoMoved:"照片顺序已保存。", photoOrderChanged:"相册顺序已变化。请核对目前顺序后再移动。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
@@ -63,9 +63,9 @@ const example = {
   story:"外婆总提着一只藤篮绕河走。先和桥头卖菜的打招呼，再挑两把还带着水的青菜。回家路上碰到放学的我们，她便从篮底摸出一小包糖。\n\n那时我们以为，那些下午和所有的下午一样。现在想起来，最难忘的，是她在饭桌边问的那句：「饿不饿？锅里还有呢。」",
 };
 const examplePhotos = [
-  {id:"canal",caption:"河边买菜",asset:"archive-canal-small.webp"},
-  {id:"table",caption:"一桌饭",asset:"archive-table.webp"},
-  {id:"window",caption:"窗台",asset:"windowsill-small.webp"},
+  {id:"canal",caption:"河边买菜",description:"一位挎着菜篮的长辈沿河而行。",asset:"archive-canal-small.webp"},
+  {id:"table",caption:"一桌饭",description:"三代家人围坐在旧木窗旁吃饭。",asset:"archive-table.webp"},
+  {id:"window",caption:"窗台",description:"木窗边的玻璃瓶里插着枝叶，旁边叠放着旧相片。",asset:"windowsill-small.webp"},
 ];
 const choose = (form) => ({
   name:field(form,"name",{max:40,min:1,label:"纪念的人"}),
@@ -88,6 +88,8 @@ function moderationPosition(params) {
   return {mode:params.get("queue")==="published"?"published":"pending",page:/^[1-9]\d{0,2}$/.test(page)?Number(page):1};
 }
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
+const photoTextProof = (secret,space,session,photo) =>
+  creationProof(secret,["photo-text-v1",space,session,photo.id,photo.caption,photo.description]);
 const inviteCreationProof = (secret,s,session,expires,nonce) =>
   creationProof(secret,["invite-ticket-v1",s.id,s.scope_revision,session,expires,nonce]);
 const lightProof = (secret,id,expires,nonce) => creationProof(secret,["light-ticket-v1",id,expires,nonce]);
@@ -218,7 +220,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
         (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,time)))));
     }
-    function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id",id); }
+    function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.description,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
     function inviteResult(invite) {
       return {id:invite.id,address:origin+"/i/"+inviteToken(invite.id,invite.space),label:invite.label,expires:invite.expires};
@@ -266,9 +268,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         expiredInvites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires<=? AND expires>? ORDER BY expires DESC,id LIMIT 20",s.id,now,now-expiredInviteRetention):[],
-        photos:section==="photos"?listPhotos(s.id):[],
+        photos:section==="photos"?listPhotos(s.id).map(photo=>({...photo,textProof:photoTextProof(secret,s.id,session,photo)})):[],
         uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
-        cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
+        cover:section==="overview"?db.get("SELECT id,caption,description FROM photos WHERE space=? AND cover=1",s.id):null,
         moderation,
         restricted,
         handover:handover && {id:handover.id,recipient:handover.recipient,expires:handover.expires,
@@ -773,7 +775,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return html("管理邀请",view.confirmInviteChange(s,current,inviteAction[2]));
           }
           if (photoAction && photoAction[2]==="delete") {
-            const record = db.get("SELECT id,caption,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
+            const record = db.get("SELECT id,caption,description,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
             return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
           }
           if (mod?.[2]==="delete") {
@@ -784,7 +786,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (action!=="export") return notFound();
           const {owner,revision,scope_revision,deleted_at,...details} = s;
           const entries = {};
-          const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id",id)
+          const photos = db.all("SELECT id,caption,description,cover,image FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id",id)
             .map(({image,...photo})=>{
               const file = "photos/"+photo.id+".webp";
               entries[file] = image;
@@ -807,7 +809,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
             ...(keptInviteTicket?{inviteTicket:keptInviteTicket,inviteDays:form.get("days")}:{}),
             photoCaption:upload?bounded(form,"caption",240):undefined,
-            photoDraft:photoAction?.[2]==="caption"?{id:photoAction[1],caption:bounded(form,"caption",240)}:undefined,
+            photoDraft:photoAction?.[2]==="caption"?{id:photoAction[1],caption:bounded(form,"caption",240),
+              description:bounded(form,"description",440),textProof:bounded(form,"text_proof",64)}:undefined,
           },err.status);
         };
         if (action==="draft" || action==="draft/discard") {
@@ -1022,24 +1025,34 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             });
             return go(edit+"?section=photos&done="+(moved?"photoMoved":"photoOrderChanged")+(moved?"#photo-"+photoId:""));
           }
-          let caption;
+          let caption, description, textProof;
           if (operation==="caption") {
             const data = await managementForm();
             caption = field(data,"caption",{max:120,label:"照片说明"});
+            description = field(data,"description",{max:220,label:"画面描述"});
+            textProof = data.get("text_proof") || "";
           }
           if (operation==="delete" && (await managementForm()).get("remove")!=="yes") return notFound();
-          const record = db.get("SELECT id,caption FROM photos WHERE id=? AND space=?",photoId,id);
-          if (!record) return after("photoChanged");
-          db.transaction(()=>{
+          const outcome = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
+            const record = db.get("SELECT id,caption,description FROM photos WHERE id=? AND space=?",photoId,id);
+            if (!record) return "changed";
             if (operation==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photoId,id);
-            else if (operation==="caption") db.run("UPDATE photos SET caption=? WHERE id=? AND space=?",caption,photoId,id);
+            else if (operation==="caption") {
+              if (caption===record.caption && description===record.description) return "saved";
+              if (!/^[a-f0-9]{64}$/.test(textProof) || !equals(textProof,photoTextProof(secret,id,session,record))) return "conflict";
+              db.run("UPDATE photos SET caption=?,description=? WHERE id=? AND space=?",caption,description,photoId,id);
+            }
             else {
               db.run("DELETE FROM photos WHERE id=? AND space=?",photoId,id);
               db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
             }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+            return "saved";
           });
+          if (outcome==="changed") return after("photoChanged");
+          if (outcome==="conflict") return management(s,{section,status:"",error:"这里的照片文字已有更新。你的输入还在，没有覆盖已保存的版本。",
+            photoDraft:{id:photoId,caption,description,conflict:true}},409);
           if (operation==="caption") return go(edit+"?section=photos&done=caption#photo-"+photoId);
           return after(operation==="cover"?"cover":"removed");
         }
@@ -1338,7 +1351,7 @@ function exportText(space, photos, memories) {
   return [
     "念归离线纪念册：解压全部文件后，双击 index.html 可一起查看故事、照片和回忆。","",
     space.name,space.years,"","生平故事",space.story || "（未填写）","",
-    "照片",...photos.map(p=>p.file+"  "+(p.caption||"无说明")),"",
+    "照片",...photos.flatMap(p=>[p.file+"  "+(p.caption||"无说明"),...(p.description?["画面："+p.description]:[])]),"",
     "留言",...memories.flatMap(m=>[m.author+" · "+chinaDay(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
     "这是一份由念归导出的空间备份。请妥善保存，不要把私密内容转发给不相关的人。",
   ].join("\r\n");

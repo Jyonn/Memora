@@ -45,7 +45,9 @@ export async function recover({snapshot, current, output}) {
       throw new Error("The current authority changed during recovery.");
     }
     const live = candidate.prepare("PRAGMA policy.table_info(spaces)").all().some(column=>column.name==="deleted_at") ? "active_spaces" : "spaces";
-    const photoPosition = candidate.prepare("PRAGMA policy.table_info(photos)").all().some(column=>column.name==="position") ? "current.position" : "NULL";
+    const photoColumns = new Set(candidate.prepare("PRAGMA policy.table_info(photos)").all().map(column=>column.name));
+    const photoPosition = photoColumns.has("position") ? "current.position" : "NULL";
+    const photoDescription = photoColumns.has("description") ? "current.description" : "''";
     const reportDelivery = candidate.prepare("SELECT 1 FROM policy.sqlite_schema WHERE type='table' AND name='report_delivery'").get() ?
       "INSERT INTO report_delivery SELECT current.* FROM policy.report_delivery current JOIN reports report ON report.id=current.report;" : "";
     const notInSnapshot = candidate.prepare(`
@@ -76,7 +78,7 @@ export async function recover({snapshot, current, output}) {
         revision=max(space.revision,current.revision)+1,scope_revision=max(space.scope_revision,current.scope_revision)+1
       FROM policy.${live} current WHERE current.id=space.id;
       DELETE FROM photos WHERE NOT EXISTS(SELECT 1 FROM policy.photos current WHERE current.id=photos.id AND current.space=photos.space);
-      UPDATE photos AS photo SET caption=current.caption,cover=current.cover,position=${photoPosition}
+      UPDATE photos AS photo SET caption=current.caption,description=${photoDescription},cover=current.cover,position=${photoPosition}
         FROM policy.photos current WHERE current.id=photo.id AND current.space=photo.space;
       UPDATE photos AS photo SET cover=1 WHERE id=(SELECT first.id FROM photos first WHERE first.space=photo.space ORDER BY coalesce(first.position,first.created),first.created,first.id LIMIT 1)
         AND NOT EXISTS(SELECT 1 FROM photos chosen WHERE chosen.space=photo.space AND chosen.cover=1);

@@ -213,6 +213,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .managed-photos .badge { flex: 0 0 auto; }
 .photo-note { width: 100%; }
 .photo-note summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding-block: .5rem; text-decoration: underline; }
+.photo-description { border-bottom: 1px solid var(--line); padding: .28rem 0 .4rem; color: var(--muted); }
+.photo-description summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding: .6rem .2rem; }
+.photo-description p { margin: 0 .2rem .3rem; max-width: 45em; overflow-wrap: anywhere; }
+.photo-saved dd { margin-bottom: .45rem; }
 .photo-tools .quiet-button { padding-inline: .35rem; }
 .removal-print { max-width: 34rem; }
 .entry-list li { border-bottom: 1px solid var(--line); padding-block: .95rem; }
