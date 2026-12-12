@@ -396,9 +396,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (method !== "POST" && path === "/example") {
         return html("虚构示例",view.memorial(example,{example:true,photos:examplePhotos,memories:[{author:"小满",body:"我也记得她提着篮子从河边回来。菜里总带着一点水，放在桌上就有了家的样子。",created:1713600000000}]}),200,{reading:true});
       }
+      const fromSheet = url.searchParams.get("from")==="album";
+      if (method !== "POST" && path === "/example/album") return html("相册 · 虚构示例",view.albumSheet(example,examplePhotos,{example:true}));
       if (method !== "POST" && path.startsWith("/example/album/")) {
         const index = examplePhotos.findIndex(p=>path==="/example/album/"+p.id);
-        if (index>=0) return html("相册 · 虚构示例",view.album(example,examplePhotos,index,{example:true}));
+        if (index>=0) return html("相册 · 虚构示例",view.album(example,examplePhotos,index,{example:true,fromSheet}));
         return notFound();
       }
       if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support,policy),200,{index:true});
@@ -843,7 +845,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action==="delete") return confirmDeletion();
-          const previewPath = action.match(/^preview(\/public)?(?:\/album\/([A-Za-z\d_-]{16}))?$/);
+          const previewPath = action.match(/^preview(\/public)?(\/album(?:\/([A-Za-z\d_-]{16}))?)?$/);
           if (previewPath) {
             const publish = Boolean(previewPath[1]);
             if (publish && (pilot || db.get("SELECT 1 FROM restrictions WHERE space=?",id))) return notFound();
@@ -851,9 +853,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             const preview = "/spaces/"+id+"/preview"+(publish?"/public":"");
             if (!previewPath[2]) return remembrance(publish?{...s,visibility:"public"}:s,{preview,publish});
             const photos = listPhotos(id);
-            const index = photos.findIndex(photo=>photo.id===previewPath[2]);
-            if (index<0) return html("照片无法打开",view.albumUnavailable(s,preview),404);
-            return html((publish?"公开后预览":"访客预览")+" · 相册",view.album(s,photos,index,{preview,publish}));
+            const title = (publish?"公开后预览":"访客预览")+" · 相册";
+            if (!previewPath[3]) return html(title,view.albumSheet(s,photos,{preview,publish}));
+            const index = photos.findIndex(photo=>photo.id===previewPath[3]);
+            if (index<0) return html("照片无法打开",view.albumUnavailable(s,preview,fromSheet),404);
+            return html(title,view.album(s,photos,index,{preview,publish,fromSheet}));
           }
           if (action==="visitors/close") return confirmVisitorClosure();
           if (removeTeam || (action==="team/leave" && role==="collaborator")) {
@@ -1376,10 +1380,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const reportPath = photoReport ? base+"/album/"+photoReport+"/report" : base+"/report";
         const reportTarget = () => db.get("SELECT caption FROM photos WHERE id=? AND space=?",photoReport,id);
         function photoFeedback(photo,extra={},code=200) {
-          return html("反馈这张照片",view.photoFeedback(base,photoReport,photo,extra),code);
+          return html("反馈这张照片",view.photoFeedback(base,photoReport,photo,{...extra,fromSheet}),code);
         }
         if (method !== "POST") {
           if (!action) return remembrance(s,url.searchParams.get("feedback")==="space"?{panel:"report"}:{});
+          if (action==="album") return html("相册 · "+s.name,view.albumSheet(s,listPhotos(id)));
           if (photoReport) {
             const photo = reportTarget();
             if (url.searchParams.get("done")==="report") return photoFeedback(photo,{reported:true});
@@ -1390,8 +1395,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (album) {
             const photos = listPhotos(id);
             const index = photos.findIndex(photo=>photo.id===album[1]);
-            if (index<0) return html("照片无法打开",view.albumUnavailable(s),404);
-            return html("相册 · "+s.name,view.album(s,photos,index));
+            if (index<0) return html("照片无法打开",view.albumUnavailable(s,undefined,fromSheet),404);
+            return html("相册 · "+s.name,view.album(s,photos,index,{fromSheet}));
           }
           const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);
           const size = url.searchParams.get("size");
@@ -1513,7 +1518,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             proof = creationProof(secret,["report-content-v1",key,reason]);
           }
           const finish = () => {
-            const location = (photoReport?reportPath:base)+"?done=report#report";
+            const location = (photoReport?reportPath:base)+"?done=report"+(photoReport&&fromSheet?"&from=album":"")+"#report";
             return reportJson ? remembranceReply(200,{location}) : go(location);
           };
           const reportId = db.transaction(()=>{

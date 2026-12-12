@@ -13,6 +13,7 @@ import decodeQR from "jsqr";
 import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
 import { openStore } from "../src/store.js";
+import { digest, token } from "../src/security.js";
 
 async function open(t) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
@@ -88,7 +89,7 @@ async function open(t) {
     try { assert.equal(state.run("UPDATE codes SET issued=?,expires=? WHERE email=?",Date.now()-601000,Date.now()-1000,email).changes,1); }
     finally { state.close(); }
   }
-  return {browser,origin,outbox,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin};
+  return {browser,origin,outbox,dbPath,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin};
 }
 
 async function checkLayout(page) {
@@ -1282,4 +1283,46 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("status").filter({hasText:"页面和邀请已立即失效"}).waitFor();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   assert.deepEqual(browserErrors,[]);
+});
+
+test("a visitor on mobile can move between a long album, photo feedback and the same print",{timeout:30000,skip:slowMobile},async t=>{
+  const {browser,origin,dbPath} = await open(t);
+  const db=openStore(dbPath), id=token(12), invitation=token(), now=Date.now(), photos=Array.from({length:24},()=>token(12));
+  const sample=await readFile("public/assets/windowsill-small.webp");
+  try {
+    db.transaction(()=>{
+      db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,"album@example.org","周静宜","","相册验收",now);
+      db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",token(12),digest(invitation),id,now+600000,"相册验收");
+      for (const [index,photo] of photos.entries()) db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,?)",photo,id,"相册样张 "+(index+1),sample,index,index===0?1:0);
+    });
+  } finally { db.close(); }
+  const address=origin+"/m/"+id, sheet=address+"/album";
+  const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  page.setDefaultTimeout(8000);
+  assert.equal((await page.goto(sheet)).status(),404);
+  await page.goto(origin+"/i/"+invitation);
+  await page.getByRole("button",{name:"打开纪念空间"}).click();
+  const album=page.locator("#album");
+  assert.equal(await album.locator(".photo-grid li").count(),6);
+  await album.getByRole("link",{name:"查看全部照片"}).click();
+  await page.getByRole("heading",{name:"周静宜的相册"}).waitFor();
+  assert.equal(await page.locator(".photo-grid li").count(),24);
+  await checkLayout(page);
+  await checkLargeText(page,"Full album");
+  await checkAccessibility(page);
+  await page.getByRole("link",{name:"相册样张 23",exact:true}).click();
+  await page.getByText("第 23 张 / 共 24 张",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"下一张",exact:true}).click();
+  await page.getByText("第 24 张 / 共 24 张",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"反馈这张照片"}).click();
+  await page.getByLabel("说明问题").fill("这是一条相册合成验收反馈。");
+  await page.getByRole("button",{name:"提交反馈"}).click();
+  await page.getByRole("status").filter({hasText:"反馈已提交给念归"}).waitFor();
+  await page.getByRole("link",{name:"返回照片"}).click();
+  await page.getByText("第 24 张 / 共 24 张",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"返回相册"}).click();
+  assert.equal(page.url(),sheet+"#print-"+photos[23]);
+  assert.equal(await page.locator(".photo-grid a:target").getAttribute("id"),"print-"+photos[23]);
+  await page.getByRole("link",{name:"返回纪念页"}).click();
+  assert.equal(page.url(),address+"#album");
 });

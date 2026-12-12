@@ -980,6 +980,57 @@ test("photo feedback only links the original photo, even after removal",async t=
   assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
 });
 
+test("large albums keep a short memorial preview and literal return paths within the same audience",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-full-album-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close(); return rm(temp,{recursive:true,force:true});});
+  const owner=client(), guest=client(), stranger=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"旧相册里的照片"})).split("/edit")[0];
+  const id=base.split("/").at(-1), read="/m/"+id, sheet=read+"/album", preview=base+"/preview/album";
+  const ids=Array.from({length:24},()=>token(12));
+  for (const [index,photo] of ids.entries()) db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",photo,id,"相册照片-"+(index+1),Buffer.from("fixture"),index);
+  const [first,,,,,sixth,seventh]=ids;
+  responseCode(await stranger(sheet),404);
+  responseCode(await stranger(preview),404);
+  const invite=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^\"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const memorial=await (await guest(read)).text();
+  assert.equal((memorial.match(/id="print-/g)||[]).length,6);
+  assert.match(memorial,/完整相册共 24 张/);
+  assert.doesNotMatch(memorial,new RegExp(seventh));
+  const all=await guest(sheet);
+  responseCode(all,200);
+  assert.equal(all.headers.get("cache-control"),"no-store");
+  assert.equal(all.headers.get("x-robots-tag"),"noindex, nofollow");
+  assert.deepEqual([...(await all.text()).matchAll(/id="print-([A-Za-z\d_-]+)"/g)].map(match=>match[1]),ids);
+  const close=async (path,expected)=>assert.ok((await (await guest(path)).text()).includes('href="'+expected+'">返回相册'));
+  await close(sheet+"/"+first,read+"#print-"+first);
+  await close(sheet+"/"+first+"?from=album",sheet+"#print-"+first);
+  await close(sheet+"/"+seventh,sheet+"#print-"+seventh);
+  const sixthPage=await (await guest(sheet+"/"+sixth+"?from=album")).text();
+  assert.ok(sixthPage.includes('data-album-next href="'+sheet+"/"+seventh+'?from=album"'));
+  const feedback=sheet+"/"+seventh+"/report", feedbackView=await (await guest(feedback+"?from=album")).text();
+  assert.ok(feedbackView.includes('href="'+sheet+"/"+seventh+'?from=album">返回照片'));
+  const ticket=feedbackView.match(/name="report_ticket" value="([^\"]+)"/)[1];
+  const done=await guest(feedback+"?from=album",{reason:"合成反馈",report_ticket:ticket},{accept:"application/json"});
+  assert.equal((await done.json()).location,feedback+"?done=report&from=album#report");
+  responseCode(await guest(preview),404);
+  const mock=await (await owner(preview)).text();
+  assert.doesNotMatch(mock,/href="[^\"]+\/report|rel="canonical"|data-memory-form/);
+  assert.ok(mock.includes('href="'+preview+"/"+first+'?from=album"'));
+  const previewPhoto=await (await owner(preview+"/"+seventh+"?from=album")).text();
+  assert.doesNotMatch(previewPhoto,/反馈这张照片/);
+  assert.ok(previewPhoto.includes('href="'+preview+"#print-"+seventh+'">返回相册'));
+  db.run("DELETE FROM photos WHERE id=?",seventh);
+  const missing=await guest(sheet+"/"+seventh+"?from=album");
+  responseCode(missing,404);
+  assert.ok((await missing.text()).includes('href="'+sheet+'">返回相册'));
+});
+
 test("handover requires the chosen account and independently shared proof; existing access is revoked", async(t)=>{
   const {client,outbox} = await setup(t);
   const owner = client(), recipient = client(), guest = client(), outsider = client();

@@ -201,14 +201,16 @@ export function create({stored,loaded,status,error,entered,current,missing,ticke
       '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>','class="stack" data-guard-draft data-create-form'+(entered?' data-unsaved':"")),"narrow");
 }
 
-function photoList(photos, base, manage, preview) {
+export const memorialAlbumPreviewSize = 6;
+
+function photoList(photos, base, manage, preview, {fromSheet=false}={}) {
   const move = (photo, neighbor, up) => neighbor ? form(manage.base+'/photos/'+photo.id+'/move',
     hidden("direction",up?"up":"down")+hidden("neighbor",neighbor.id)+'<button type="submit" class="button quiet-button" aria-label="'+(up?"上移":"下移")+'：'+h(photo.caption||"这张照片")+'">'+(up?"上移":"下移")+'</button>') : "";
   return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>{
     const draft = manage?.photoDraft?.id===p.id ? manage.photoDraft : null;
     const name = p.caption || "查看第 "+(i+1)+" 张纪念照片";
     const description = p.description && p.description!==p.caption ? p.description : "";
-    return '<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+'"'+
+    return '<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+(fromSheet?'?from=album':'')+'"'+
     (description?' aria-label="'+h(name)+'" aria-describedby="picture-'+p.id+'"':"")+'><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(description || name)+'" loading="lazy" decoding="async"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (description?'<span id="picture-'+p.id+'" hidden>'+h(description)+'</span>':"")+
@@ -235,14 +237,24 @@ export function confirmPhotoRemoval(s, photo, {expires,proof,message}) {
     form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function album(s, photos, index, {example=false,preview,publish} = {}) {
+export function albumSheet(s,photos,{example=false,preview,publish}={}) {
+  const base = example?"/example":"/m/"+s.id, navigation = preview||base;
+  return (preview?previewBar(s,publish):"")+'<section class="shell contact-album album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
+    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'的相册</h1></div>'+link(navigation+'#album',"返回纪念页","outline","back")+'</header>'+
+    '<p class="quiet album-sheet-count">'+(photos.length?"共 "+photos.length+" 张照片。选择一张，便可打开大图。":"这里还没有照片。")+'</p>'+
+    (photos.length?photoList(photos,base,false,preview,{fromSheet:true}):"")+'</section>';
+}
+
+export function album(s, photos, index, {example=false,preview,publish,fromSheet=false} = {}) {
   const base = example ? "/example" : "/m/"+s.id, navigation = preview || base, photo = photos[index];
+  const trail = fromSheet?'?from=album':'';
+  const back = navigation+(fromSheet || index>=memorialAlbumPreviewSize?'/album':'')+'#print-'+photo.id;
   const image = photo.asset?"/assets/"+photo.asset:base+"/photo/"+photo.id;
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
-    '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
+    '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+trail+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
   return (preview?previewBar(s,publish):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
-    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
+    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(back,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
     '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+image+'" alt="'+h(photo.description||photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high" data-album-image'+(photo.preview?' data-album-preview="'+image+'?size=preview"':'')+'></div>'+
@@ -250,7 +262,7 @@ export function album(s, photos, index, {example=false,preview,publish} = {}) {
     '<div class="contact-recovery" hidden data-album-recovery><p class="quiet" role="status" data-album-status></p><button type="button" class="button outline" data-album-retry>重新加载大图</button></div>'+
     (photo.description && photo.description!==photo.caption?'<details class="photo-description"><summary>画面描述</summary><p>'+h(photo.description)+'</p></details>':"")+
     (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+
-    (!example&&!preview?'<div class="contact-feedback">'+link(base+'/album/'+photo.id+'/report',"反馈这张照片","outline")+'</div>':"")+'</section>';
+    (!example&&!preview?'<div class="contact-feedback">'+link(base+'/album/'+photo.id+'/report'+trail,"反馈这张照片","outline")+'</div>':"")+'</section>';
 }
 
 function feedbackForm(action, ticket, reason, photo=false) {
@@ -259,26 +271,27 @@ function feedbackForm(action, ticket, reason, photo=false) {
     'class="stack" autocomplete="off" data-report-form'+(photo?' data-photo-feedback':''));
 }
 
-export function photoFeedback(base,id,photo,{ticket,reason,error,reported}={}) {
+export function photoFeedback(base,id,photo,{ticket,reason,error,reported,fromSheet=false}={}) {
   const album = base+'/album/'+id;
+  const trail = fromSheet?'?from=album':'';
   let content = error?notice(error,"error"):"";
   if (reported) {
     content = notice("反馈已提交给念归。你不需要重复提交。");
   } else if (photo) {
     content += (photo.caption?'<p class="quiet photo-report-caption">照片说明：'+h(photo.caption)+'</p>':"")+
       '<p class="quiet">反馈会关联这张照片，不用另写编号。只有念归处理人员能看到反馈，不会显示给空间负责人或其他访客。请不要填写证件或联系方式。</p>'+
-      feedbackForm(album+"/report",ticket,reason,true);
+      feedbackForm(album+"/report"+trail,ticket,reason,true);
   } else {
     if (!error) content += '<p class="quiet">这张照片已无法打开。你仍可以向念归反馈这个纪念空间的问题。</p>';
     if (reason) content += area("未提交的说明，可复制","saved_reason",reason,'readonly rows="3" autocomplete="off"');
   }
-  const back = photo?link(album,"返回照片","outline","back"):link(base+"?feedback=space#report","返回纪念空间反馈","outline","back");
+  const back = photo?link(album+trail,"返回照片","outline","back"):link(base+"?feedback=space#report","返回纪念空间反馈","outline","back");
   return page("纪念相册","反馈这张照片",photo&&!reported?"如果这张照片涉及隐私、未经同意公开，或有其他问题，可以告诉念归。":"",
     '<div id="report" class="stack">'+content+'<div class="page-actions">'+back+'</div></div>',"narrow");
 }
 
-export function albumUnavailable(s,preview) {
-  return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link((preview||"/m/"+s.id)+"#album","返回相册","outline","back"),"narrow");
+export function albumUnavailable(s,preview,fromSheet=false) {
+  return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link((preview||"/m/"+s.id)+(fromSheet?"/album":"#album"),"返回相册","outline","back"),"narrow");
 }
 
 function previewBar(s,publish) {
@@ -645,7 +658,9 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
       '</div></div></details>':"")+'</div>'+art+'</header>'+
     '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
-    '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false,preview):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
+    '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?
+      (photos.length>memorialAlbumPreviewSize?'<div class="album-preview-tools"><p class="quiet">先翻看前 '+memorialAlbumPreviewSize+' 张，完整相册共 '+photos.length+' 张。</p>'+link((preview||base)+'/album',"查看全部照片","outline","arrow")+'</div>':"")+
+      photoList(photos.slice(0,memorialAlbumPreviewSize),base,false,preview):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
     '<section class="memorial-section remembrance-section" id="remember">'+dash("03 · REMEMBRANCE")+'<h2>想念的时候</h2>'+
     '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker">'+icon("flame")+' 留一盏灯</span><h3 tabindex="-1" data-light-title'+(lit&&lightNotice?' data-notice-focus':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p data-light-description>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p>'+
     '<span class="light-state" data-light-confirmed'+(lit?"":" hidden")+'>已点亮</span>'+

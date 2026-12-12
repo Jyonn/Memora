@@ -277,13 +277,15 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .memorial-section { padding: 0 0 clamp(2.1rem,5vw,3.5rem); border-bottom: 1px solid var(--line); margin-bottom: clamp(1.65rem,3.5vw,2.65rem); }
 .memorial-section h2 { margin-top: .4rem; font-size: clamp(1.85rem,3.45vw,2.65rem); }
 .story { max-width: 40em; font-size: clamp(1rem,1.4vw,1.15rem); line-height: 2; }
-.folio .photo-grid { margin: 1.35rem 0 0; grid-template-columns: repeat(auto-fill,minmax(min(100%,12rem),1fr)); gap: 1rem; }
-.folio .photo-grid.single-print { grid-template-columns: minmax(0,22rem); }
-.folio .photo-grid a { padding: .33rem; border: 1px solid var(--line); background: var(--ivory); }
-.folio .photo-grid a:hover { border-color: var(--forest); }
-.folio .photo-grid a[id] { scroll-margin-block-start: 5.5rem; }
-.folio .photo-grid a:target { border-color: var(--forest); outline: 2px solid var(--forest); outline-offset: 3px; }
-.folio .photo-grid figcaption { color: var(--muted); font-size: .86rem; padding-inline: .2rem; }
+:is(.folio, .album-sheet) .photo-grid { margin: 1.35rem 0 0; grid-template-columns: repeat(auto-fill,minmax(min(100%,12rem),1fr)); gap: 1rem; }
+:is(.folio, .album-sheet) .photo-grid.single-print { grid-template-columns: minmax(0,22rem); }
+:is(.folio, .album-sheet) .photo-grid a { padding: .33rem; border: 1px solid var(--line); background: var(--ivory); }
+:is(.folio, .album-sheet) .photo-grid a:hover { border-color: var(--forest); }
+:is(.folio, .album-sheet) .photo-grid a[id] { scroll-margin-block-start: 5.5rem; }
+:is(.folio, .album-sheet) .photo-grid a:target { border-color: var(--forest); outline: 2px solid var(--forest); outline-offset: 3px; }
+:is(.folio, .album-sheet) .photo-grid figcaption { color: var(--muted); font-size: .86rem; padding-inline: .2rem; }
+.album-preview-tools { display: flex; flex-wrap: wrap; gap: .55rem 1rem; align-items: center; margin-top: .85rem; }
+.album-sheet-count { margin-top: 1rem; }
 .contact-album { max-width: 62rem; padding-block: clamp(1.35rem,4vw,3.8rem); }
 .contact-header { display: flex; justify-content: space-between; align-items: end; gap: .8rem 1.2rem; flex-wrap: wrap; }
 .contact-header h1 { overflow-wrap: anywhere; font-size: clamp(1.8rem,5vw,3.3rem); line-height: 1.18; margin-top: .3rem; }
@@ -484,7 +486,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .memorial-print img { max-height: 17rem; }
   .light-panel { grid-template-columns: 1fr; }
   .light-photo { min-height: 8.25rem; }
-  .folio .photo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,9rem),1fr)); }
+  :is(.folio, .album-sheet) .photo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,9rem),1fr)); }
   .space-list li > div { min-width: 0; }
 }
 @media (forced-colors: active) { .eyebrow i { border-top: 1px solid; } }
