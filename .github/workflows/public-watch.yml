@@ -1,0 +1,28 @@
+name: Check Memora from outside Tencent
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Expected public website mode
+        type: choice
+        options: [holding, interactive]
+        default: holding
+        required: true
+permissions:
+  contents: read
+jobs:
+  public-check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Inspect public endpoints without credentials
+        env:
+          MODE: ${{ inputs.mode }}
+        run: npm run watch:public -- "$MODE"

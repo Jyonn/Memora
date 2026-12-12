@@ -10,6 +10,7 @@ import { createServer as createHttpServer, request as forward } from "node:http"
 import { createServer, request } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
+import { fetchPublic } from "../ops/watch-public.js";
 import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
 import { buildPages } from "../ops/build-pages.js";
@@ -101,6 +102,33 @@ http {
 }
 
 const nginxRequested = process.env.MEMORA_TEST_NGINX === "1";
+test("the monitoring HTTPS probe rejects untrusted certs and does not follow redirects",{timeout:10000},async(t)=>{
+  const dir=await mkdtemp(join(tmpdir(),"memora-watch-tls-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const key=join(dir,"key.pem"), crt=join(dir,"cert.pem");
+  await exec(process.env.OPENSSL||"openssl",["req","-x509","-newkey","rsa:2048","-nodes","-sha256","-days","1",
+    "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1","-keyout",key,"-out",crt]);
+  const seen=[];
+  const server=createServer({key:await readFile(key),cert:await readFile(crt)},(req,res)=>{
+    seen.push(req.url);
+    res.writeHead(302,{Location:"/not-followed"});
+    res.end();
+  });
+  const port=await run(server);
+  t.after(()=>close(server));
+  const address="https://127.0.0.1:"+port+"/redirect";
+  await assert.rejects(fetchPublic(address,{}),{code:"DEPTH_ZERO_SELF_SIGNED_CERT"});
+  assert.deepEqual(seen,[]);
+  const {stdout}=await exec(process.execPath,["--input-type=module","-e",`
+    import { fetchPublic } from ${JSON.stringify(new URL("../ops/watch-public.js",import.meta.url).href)};
+    const reply=await fetchPublic(process.argv[1],{});
+    console.log(JSON.stringify({status:reply.status,expiry:reply.expiry}));
+  `,address],{env:{...process.env,NODE_EXTRA_CA_CERTS:crt},timeout:4000});
+  const reply=JSON.parse(stdout);
+  assert.equal(reply.status,302);
+  assert.ok(reply.expiry>Date.now() && reply.expiry<Date.now()+2*86400000);
+  assert.deepEqual(seen,["/redirect"]);
+});
 if (nginxRequested) test("Nginx first-certificate site exposes only the challenge files on the API host",{timeout:10000},async(t)=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-acme-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
