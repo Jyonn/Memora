@@ -2642,10 +2642,11 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
   const start=webOrigin+"/start/?next=create";
-  await page.route(origin+"/api/v1/session",async route=>{
-    const response=await route.fetch();
-    await route.fulfill({response,json:{...await response.json(),friendenOnly:true}});
-  },{times:1});
+  // Only Chromium resolves the HTTPS fixture hosts, not Playwright's Node fetch.
+  await page.route(origin+"/api/v1/session",route=>route.fulfill({
+    headers:{"Access-Control-Allow-Origin":webOrigin,"Access-Control-Allow-Credentials":"true","Cache-Control":"no-store"},
+    json:{authenticated:false,frienden:true,friendenOnly:true,challenge:false,canVerify:false,wait:0}
+  }),{times:1});
   await page.goto(start);
   await page.getByRole("link",{name:"使用友间登录"}).waitFor();
   assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
