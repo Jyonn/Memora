@@ -47,7 +47,7 @@ async function open(t,{webOrigin,webInviteReading,frienden}={}) {
   const useWebkit = process.env.BROWSER_ENGINE==="webkit";
   const browser = useWebkit
     ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
-    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",args:["--no-proxy-server"],headless:true,timeout:10000});
+    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.env.BROWSER_ENGINE==="chromium"?undefined:"chrome"),args:["--no-proxy-server"],headless:true,timeout:10000});
   t.after(()=>browser.close());
   function dropNextPostReply(path) {
     return new Promise(resolve=>{
@@ -1500,6 +1500,30 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   assert.equal(outsider.url(),reading);
   await outsider.getByText("每次路过窗台，都想起她种的花。",{exact:true}).waitFor();
+  const readingStarted=Promise.withResolvers(), dropReading=Promise.withResolvers();
+  t.after(dropReading.resolve);
+  await outsider.route(origin+"/api/v1/memorials/"+id,async route=>{
+    readingStarted.resolve();
+    await dropReading.promise;
+    await route.abort("internetdisconnected");
+  },{times:1});
+  await outsider.reload({waitUntil:"domcontentloaded"});
+  await readingStarted.promise;
+  const accessStatus=outsider.getByRole("status").filter({hasText:"正在核对访问权限"});
+  await accessStatus.waitFor();
+  assert.equal(await outsider.getByRole("heading",{name:"纪念空间",exact:true}).count(),1);
+  assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  assert.equal(await outsider.locator(".pages-reading img, .pages-reading textarea").count(),0);
+  dropReading.resolve();
+  await outsider.getByRole("alert").filter({hasText:"暂时无法打开纪念空间"}).waitFor();
+  const retryReading=outsider.getByRole("button",{name:"重新打开",exact:true});
+  await retryReading.focus();
+  await outsider.keyboard.press("Enter");
+  const readingTitle=outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true});
+  await readingTitle.waitFor();
+  assert.equal(await readingTitle.evaluate(heading=>heading===document.activeElement),true);
+  assert.equal(outsider.url(),reading);
+  assert.equal(await outsider.getByRole("alert").count(),0);
   await outsider.getByText("已经审核的合成回忆",{exact:true}).waitFor();
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
   await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===7&&

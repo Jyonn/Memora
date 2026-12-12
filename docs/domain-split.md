@@ -23,6 +23,6 @@
 
 可先手动启动 `Publish Memora public pages`，勾选 `verify_opening_only`，只检查不发布。该模式与正式互动发布共用同一门槛：除双域检查外，还核对正式隐私说明、匿名访问管理目录和私密图片被拒绝，以及写入端点的来源预检。它只发送读取和 `OPTIONS` 请求，不会发邮件、登录、创建或撤销邀请。启用互动版后，每次发布都会先通过同一检查；任一项失败会停止在上传前并保留已发布版本。筹备版本可独立发布，不需要打开 API。真人试用、真实收件、备份恢复和友间批准仍不能用这项检查替代。
 
-互动版还要求本次发布的确切提交已通过 `Memora Linux release checks`。该检查在 GitHub 的独立 Linux 机器中使用临时证书验证实际 Nginx 配置，并用临时密钥与合成 SQLite 库验证 `age` 加密和还原。它不连接腾讯云，也不读取线上密钥；不能替代已经落到异地的真实备份恢复验收。筹备版和只读核查不受此工作流阻塞。
+互动版还要求本次发布的确切提交已通过 `Memora release checks` 的全部任务。GitHub 的独立 Linux 环境用临时证书验证实际 Nginx 配置，用临时密钥与合成 SQLite 库验证 `age` 加密和还原，并用 Chromium、WebKit 和 Chromium 模拟移动弱网回归核心流程。测试不连接腾讯云，不读取线上密钥或真实家庭资料，不能代替实际异地备份恢复及手机真机验收。筹备版和只读核查不受此工作流阻塞。
 
 参见 [GitHub Pages 自定义域名](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) 和 [GitHub Actions 发布来源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。

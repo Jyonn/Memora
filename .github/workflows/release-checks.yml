@@ -1,4 +1,4 @@
-name: Memora Linux release checks
+name: Memora release checks
 on:
   push:
     branches: [main]
@@ -38,3 +38,38 @@ jobs:
           AGE_KEYGEN: /usr/bin/age-keygen
       - name: Verify the production package and upgrade a synthetic older database
         run: npm run test:release -- HEAD --upgrade
+  browser:
+    name: Browser (${{ matrix.engine }}, ${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: chromium
+            profile: normal
+            slow: '0'
+          - engine: webkit
+            profile: normal
+            slow: '0'
+          - engine: chromium
+            profile: slow-mobile
+            slow: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install the browser and platform dependencies
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: npx --no-install playwright-core install --with-deps "$ENGINE"
+      - name: Exercise family and visitor flows in a real browser
+        env:
+          BROWSER_ENGINE: ${{ matrix.engine }}
+          MEMORA_SLOW_MOBILE: ${{ matrix.slow }}
+        run: npm run test:browser

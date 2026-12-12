@@ -32,14 +32,14 @@ jobs:
       - name: Verify interactive launch prerequisites
         if: inputs.verify_opening_only || vars.MEMORA_PAGES_START == '1'
         run: npm run check:domain-split -- --opening
-      - name: Require Linux release checks for this revision
+      - name: Require server and browser release checks for this revision
         if: ${{ !inputs.verify_opening_only && vars.MEMORA_PAGES_START == '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-checks.yml --commit "$GITHUB_SHA" --branch main --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')"
           if [ "$conclusion" != success ]; then
-            printf 'Linux release checks for this commit have not passed.\n' >&2
+            printf 'Server and browser release checks for this commit have not passed.\n' >&2
             exit 1
           fi
       - run: npm run build:pages -- pages-output

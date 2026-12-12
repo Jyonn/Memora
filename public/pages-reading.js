@@ -439,12 +439,18 @@ if (reading) {
     body.hidden=false;
     status.textContent="";
   }
-  async function load({focusError=false}={}) {
+  async function load({retrying=false}={}) {
     clear();
     const id=location.hash.slice(1), current=revision;
     error.hidden=retry.hidden=true;
     status.textContent="正在核对访问权限。";
-    if (!idPattern.test(id)) {fail("请从亲友发来的邀请进入。");return;}
+    if (retrying) status.focus();
+    const focusResult=target=>{if (document.activeElement===status) target.focus();};
+    if (!idPattern.test(id)) {
+      fail("请从亲友发来的邀请进入。");
+      focusResult(error);
+      return;
+    }
     const controller=new AbortController();
     pending=controller;
     try {
@@ -452,7 +458,7 @@ if (reading) {
       if (current!==revision) return;
       if (response.status===404) {
         fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
-        if (focusError) error.focus();
+        focusResult(error);
         return;
       }
       if (!response.ok) throw new Error("Memorial not available");
@@ -462,11 +468,12 @@ if (reading) {
       if (typeof data.name!=="string"||!Array.isArray(data.photos)||!Array.isArray(data.memories)) throw new Error("Invalid memorial");
       render(data,id,controller,current);
       loaded=id;
+      focusResult(title);
     } catch {
       if (current!==revision) return;
       clear();
       fail("暂时无法打开纪念空间。请稍后重试。");
-      if (focusError) error.focus();
+      focusResult(error);
     }
   }
   async function recheckVisible() {
@@ -482,7 +489,7 @@ if (reading) {
     } catch { /* Later requests still enforce access at the API. */ }
     finally {if (checking===task) checking=undefined;}
   }
-  retry.addEventListener("click",load);
+  retry.addEventListener("click",()=>load({retrying:true}));
   const skip=document.querySelector('a.skip[href="#main"]'), main=document.querySelector("#main");
   skip?.addEventListener("click",event=>{
     event.preventDefault();
