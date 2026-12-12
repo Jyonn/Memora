@@ -185,7 +185,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
 export function friendenUnlink(email,{canConfirm,error}) {
   const base="/account/frienden/unlink";
   return page("账号安全","解除友间绑定","先用念归邮箱验证身份。完成后，友间不能再登录这个念归账号，但你仍可用邮箱验证码登录。",
-    notice(error,"error")+'<p class="quiet">验证码只会发往当前念归邮箱：<strong>'+h(email)+'</strong>。</p>'+
+    notice(error,"error")+'<p class="quiet account-note">验证码只会发往当前念归邮箱：<strong>'+h(email)+'</strong>。</p>'+
     '<p>当前浏览器会保持登录，其他浏览器会退出。纪念空间、协管和已发出的邀请不变。</p>'+
     form(base+"/send",button(canConfirm?"重新发送验证码":"发送解绑验证码","outline"),'class="page-actions"')+
     (canConfirm?form(base+"/confirm",input("解绑邮件中的六位验证码","code","",'inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required')+
