@@ -32,6 +32,7 @@
     "stage:tencent": "node ops/stage-tencent.js",
     "rollout:tencent": "node ops/rollout-tencent.js",
     "check:tencent-launch": "node ops/check-tencent-launch.js",
+    "check:domain-split": "node ops/check-domain-split.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {

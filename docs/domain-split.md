@@ -15,4 +15,6 @@
 2. 确认 GitHub 目标仓库、账号和 Pages 权限。在仓库 Pages 选择 GitHub Actions；在 `main` 手动运行 `Publish Memora public pages`。只发布生成目录，不发布工作区。先按 GitHub 指引验证域名并绑定 `memora.jyonn.space`，再将 DNSPod 原主域 A 记录替换成指向该账号 Pages 默认域的 CNAME；不要指向猜测的账号或仓库名。`api.memora` 的 A 记录与 Pages CNAME 分开配置。
 3. 从站外分别验收两个 HTTPS 域名，再通过官网完成创建、走邀请进入和撤销。不在迁移期间启用旧链接自动转发。需要兼容已经发出的旧主域链接时，先验证跳转默认不泄露邀请码、不扩大访问权限。
 
+在站外运行 `npm run check:domain-split`，核对 DNSPod 每台权威服务器上的主域 CNAME 和 API A 记录、Pages 首页证书、后端健康状态，以及 API 是否只放行配置的官网来源。该命令不写 DNS、不登录、不发送邮件；任何一项未通过都会返回非零。不要用通过的 DNS 检查代替实际收件、试用和离线恢复验收。
+
 参见 [GitHub Pages 自定义域名](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) 和 [GitHub Actions 发布来源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
