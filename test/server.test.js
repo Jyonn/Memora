@@ -132,6 +132,8 @@ test("private content and photos are protected; guests can remember and lose acc
   const info = await sharp(Buffer.from(await media.arrayBuffer())).metadata();
   assert.equal(info.format,"webp");
   assert.equal(info.exif,undefined);
+  const coverPreview = await owner(photo+"?size=preview");
+  assert.deepEqual(await coverPreview.arrayBuffer(),await (await owner(photo)).arrayBuffer());
   const photoId = photo.split("/").at(-1);
   const folio = await owner(path+"/album/"+photoId);
   assert.match(await folio.text(),new RegExp("#print-"+photoId));
@@ -288,6 +290,40 @@ test("deletion hides all entry points before deferred database cleanup", async t
   assert.equal(purgeDeletedSpaces(db),1);
   assert.equal(db.get("SELECT 1 FROM spaces WHERE id=?",id),undefined);
   for (const table of ["photos","invites","grants","handovers","collaborations"]) assert.equal(db.get("SELECT count(*) n FROM "+table).n,0,table);
+});
+
+test("smaller photo previews obey the same invite and removal rules as the full image",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), guest = client(), stranger = client(), email = addresses[0];
+  responseCode(await owner("/login/send",{email}),200);
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base = location(await owner("/spaces",{name:"相册预览"})).split("?")[0].replace(/\/edit$/,"");
+  const memorial = base.replace("/spaces/","/m/");
+  const png = await sharp({create:{width:1200,height:800,channels:3,background:"#987"}}).withMetadata().png().toBuffer();
+  const data = new FormData();
+  data.set("photo",new Blob([png],{type:"image/png"}),"large.png");
+  responseCode(await owner(base+"/photos",data),303);
+  const html = await (await owner(memorial)).text();
+  const path = html.match(/src="(\/m\/[^"]+\/photo\/[A-Za-z\d_-]+)\?size=preview"/)[1];
+  const full = await owner(path), small = await owner(path+"?size=preview");
+  assert.equal(small.headers.get("cache-control"),"no-store");
+  const fullBytes = Buffer.from(await full.arrayBuffer()), smallBytes = Buffer.from(await small.arrayBuffer());
+  const [large,preview] = await Promise.all([sharp(fullBytes).metadata(),sharp(smallBytes).metadata()]);
+  assert.equal(large.width,1200);
+  assert.equal(preview.width,480);
+  assert.equal(preview.height,320);
+  assert.equal(preview.exif,undefined);
+  assert.ok(smallBytes.length<fullBytes.length);
+  const invitation = await (await owner(base+"/invites",{})).text();
+  const invite = invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const revoke = invitation.match(/href="([^"]+\/revoke)"/)[1];
+  responseCode(await stranger(path+"?size=preview"),404);
+  responseCode(await guest(invite,{}),303);
+  responseCode(await guest(path+"?size=preview"),200);
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  responseCode(await guest(path+"?size=preview"),404);
+  responseCode(await owner(base+"/photos/"+path.split("/").at(-1)+"/delete",{remove:"yes"}),303);
+  responseCode(await owner(path+"?size=preview"),404);
 });
 
 test("operators can restrict and release sharing; an independent backup preserves restrictions and private content", async(t)=>{

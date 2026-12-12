@@ -175,7 +175,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
         (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)))));
     }
-    function listPhotos(id) { return db.all("SELECT id,caption,cover FROM photos WHERE space=? ORDER BY created,id",id); }
+    function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY p.created,p.id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
     function management(s, extra = {}, code = 200) {
       const section = extra.section || (workspaceSections.has(url.searchParams.get("section")) ? url.searchParams.get("section") : "overview");
@@ -689,8 +689,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             const existing = db.get("SELECT count(*) AS total, max(created) AS latest, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
             if (existing.total+clean.length>photoLimits.album) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
             const timestamp = Math.max(Date.now(),(existing.latest||0)+1);
-            for (const [index,{caption,image}] of clean.entries()) {
-              db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0);
+            for (const [index,{caption,image,preview}] of clean.entries()) {
+              const photoId = token(12);
+              db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",photoId,id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0);
+              if (preview) db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,preview);
             }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
@@ -834,7 +836,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return html("相册 · "+s.name,view.album(s,photos,index));
           }
           const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);
-          const photo = match && db.get("SELECT image FROM photos WHERE id=? AND space=?",match[1],id);
+          const photo = match && (url.searchParams.get("size")==="preview" ?
+            db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",match[1],id) :
+            db.get("SELECT image FROM photos WHERE id=? AND space=?",match[1],id));
           if (!photo) return notFound();
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);

@@ -163,7 +163,7 @@ export function create({stored,loaded,status,error,entered,current} = {}) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy" decoding="async"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+
       '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+

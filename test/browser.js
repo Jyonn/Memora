@@ -225,7 +225,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await narrow.getByRole("button",{name:"打开纪念空间"}).click();
   await checkLayout(narrow);
   await friend.screenshot({path:resolve(screenshots,"memorial-mobile.png"),fullPage:true});
-  await friend.getByRole("link",{name:"窗边的枝叶",exact:true}).click();
+  const firstPhoto = friend.getByRole("link",{name:"窗边的枝叶",exact:true});
+  const preview = firstPhoto.locator("img");
+  assert.match(await preview.getAttribute("src"),/\?size=preview$/);
+  await firstPhoto.click();
+  assert.doesNotMatch(await friend.locator(".contact-window img").getAttribute("src"),/\?size=preview/);
   const firstPrint = new URL(friend.url()).pathname.split("/").at(-1);
   await friend.getByText("第 1 张 / 共 2 张",{exact:true}).waitFor();
   assert.equal(await friend.getByRole("link",{name:"上一张",exact:true}).count(),0);

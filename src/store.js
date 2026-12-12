@@ -85,6 +85,10 @@ export function openStore(path) {
       caption TEXT NOT NULL, image BLOB NOT NULL, created INTEGER NOT NULL, cover INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS photo_space ON photos(space, created);
+    CREATE TABLE IF NOT EXISTS photo_previews (
+      photo TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+      image BLOB NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS reports (
       id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
       reason TEXT NOT NULL, created INTEGER NOT NULL
