@@ -70,10 +70,11 @@ export function home({email,holding} = {}) {
     '<section class="shell first-page" id="about" aria-labelledby="about-title"><figure><img loading="lazy" src="/assets/archive-table.webp" alt="三代人围坐在窗边吃饭。" width="540" height="360">'+
     '<figcaption>「饿不饿？锅里还有呢。」<a href="/example#story">读外婆的故事'+icon("arrow")+'</a></figcaption></figure>'+
     '<div><h2 id="about-title">从一个名字开始。</h2><p>一张旧照，一句常挂在嘴边的话。想起什么，就记下一点。不必一次写完。</p>'+
+    (holding?link("/privacy/","了解开放前的隐私安排","outline","arrow"):
     '<details><summary>还没整理好照片，也能开始吗？</summary><p>可以。只写名字或称呼就能创建纪念空间，照片、年份和故事都能以后再添。</p></details>'+
     '<details><summary>谁能看见这些回忆？</summary><p>新空间默认私密。拿到有效邀请链接的人都能访问，包括收到转发的人。你可以撤销邀请。<a href="/privacy">了解隐私与使用</a></p></details>'+
     '<details><summary>亲友能一起参与吗？</summary><p>亲友通过邀请链接就能来看照片、点灯、写下回忆，不需要注册。留言经审核后才会展示。<a href="/example#remember">看看点灯与留言</a></p></details>'+
-    (holding?"":link(create,"开始创建","primary","arrow"))+'</div></section>';
+    link(create,"开始创建","primary","arrow"))+'</div></section>';
 }
 
 

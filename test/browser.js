@@ -247,7 +247,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"memorial-desktop.png"),fullPage:true});
   const enlarge=family.getByRole("button",{name:"放大封面"});
-  await enlarge.click();
+  await enlarge.press("Enter");
   const viewer=family.getByRole("dialog",{name:"封面大图"});
   await viewer.waitFor();
   assert.equal(await viewer.locator("img").evaluate(img=>getComputedStyle(img).objectFit),"contain");
