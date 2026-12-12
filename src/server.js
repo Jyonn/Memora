@@ -1254,9 +1254,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
         }
+        function recheckRemembrance(time) {
+          if (email && !db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,time)) {
+            return null;
+          }
+          const latest = spaceById(id);
+          return accessible(latest,time) ? latest : null;
+        }
         renderError = (err) => {
-          s = spaceById(id);
-          if (!accessible(s)) return notFound();
+          s = recheckRemembrance(Date.now());
+          if (!s) return notFound();
           if (lightJson || memoryJson || reportJson) return remembranceReply(err.status,{error:err.message});
           return remembrance(s,{error:err.message,panel:action,
             ...(action==="report"&&form.has("report_ticket")?{reportTicket:bounded(form,"report_ticket",100)}:{}),
@@ -1266,8 +1273,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const data = await getForm();
           const recorded = db.transaction(()=>{
             const time = Date.now();
-            if (email && !db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,time)) email = "";
-            if (!accessible(spaceById(id),time)) return null;
+            if (!recheckRemembrance(time)) return null;
             let raw = lightBrowser;
             if (!raw) {
               const parts = data.get("light_ticket")?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
@@ -1291,8 +1297,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (action==="memory") {
           await getForm();
-          s = spaceById(id);
-          if (!accessible(s)) return memoryJson ? remembranceReply(404,{error:"现在没有访问权限，未保存这次回忆。可以先复制文字，再重新打开亲友发来的邀请。"}) : notFound();
+          const time = Date.now();
+          s = recheckRemembrance(time);
+          if (!s) return memoryJson ? remembranceReply(404,{error:"访问权限已变化，这次回忆没有保存。请先复制文字，再重新登录或打开亲友发来的邀请。"}) : notFound();
           const submission = form.get("submission");
           if (submission!==null && !/^[A-Za-z\d_-]{32}$/.test(submission)) throw new InputError("这次提交标识无效，请重新打开纪念空间。");
           const submissionKey = submission && digest(submission);
@@ -1303,21 +1310,21 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
           const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
           const proof = submissionKey && createHmac("sha256",secret).update(JSON.stringify([id,submissionKey,author,body])).digest("hex");
-          const prior = submissionKey && db.get("SELECT content_proof FROM memory_submissions WHERE space=? AND digest=? AND expires>?",id,submissionKey,now);
+          const prior = submissionKey && db.get("SELECT content_proof FROM memory_submissions WHERE space=? AND digest=? AND expires>?",id,submissionKey,time);
           if (prior) {
             if (equals(prior.content_proof,proof)) return finish("memoryReceived");
             throw new InputError("先前版本已交给家人，这次修改没有保存。可先复制当前文字，再到「我的回忆」查看或撤回先前版本。",409);
           }
-          limit("memory-ip",client,30,3600000,now);
+          limit("memory-ip",client,30,3600000,time);
           const visitorKey = identify();
-          limit("memory-viewer",visitorKey+id,8,3600000,now);
+          limit("memory-viewer",visitorKey+id,8,3600000,time);
           if (db.get("SELECT count(*) n FROM memories WHERE space=?",id).n>=500) throw new InputError("留言已满，暂时不能添加新的回忆。");
           db.transaction(()=>{
             if (submissionKey) {
-              db.run("DELETE FROM memory_submissions WHERE space=? AND digest=? AND expires<=?",id,submissionKey,now);
-              db.run("INSERT INTO memory_submissions VALUES(?,?,?,?)",id,submissionKey,proof,now+dayMs);
+              db.run("DELETE FROM memory_submissions WHERE space=? AND digest=? AND expires<=?",id,submissionKey,time);
+              db.run("INSERT INTO memory_submissions VALUES(?,?,?,?)",id,submissionKey,proof,time+dayMs);
             }
-            db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now,receiptFor(id,visitorKey));
+            db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,time,receiptFor(id,visitorKey));
             if (s.owner===email) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
           if (visitor) issue(visitorName,visitor,35*86400);
@@ -1325,15 +1332,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (action==="report") {
           await getForm();
-          s = spaceById(id);
-          if (!accessible(s)) return notFound();
+          const time = Date.now();
+          if (!recheckRemembrance(time)) return reportJson ? remembranceReply(404,{error:"访问权限已变化，这次反馈没有保存。请先复制文字；若无法重新打开纪念空间，可到「隐私与使用」联系念归。"}) : notFound();
           const reason = field(form,"reason",{min:1,max:1000,label:"问题说明"});
           const raw = form.get("report_ticket");
           let key, proof, expires;
           if (raw!==null || reportJson) {
             const parts = raw?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
             expires = Number(parts?.[1]);
-            if (!parts || expires<=Date.now() || !equals(parts[3],creationProof(secret,["report-ticket-v1",id,expires,parts[2]]))) {
+            if (!parts || expires<=time || !equals(parts[3],creationProof(secret,["report-ticket-v1",id,expires,parts[2]]))) {
               throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
             }
             key = digest(raw);
@@ -1351,10 +1358,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
                 return null;
               }
             }
-            limit("report-ip",client,10,3600000,now);
+            limit("report-ip",client,10,3600000,time);
             const report = token(12);
-            db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,now);
-            if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,now);
+            db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,time);
+            if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,time);
             if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
             return report;
           });

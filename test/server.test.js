@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +42,7 @@ export async function setup(t, options = {}) {
       return response;
     };
   }
-  return {url, client, outbox};
+  return {url, client, outbox, server:app.server};
 }
 
 const location = (res) => res.headers.get("location");
@@ -152,6 +153,81 @@ test("ending other browser sessions does not revoke family visitor invitations",
   responseCode(await other("/login/verify",{email,code:oldCode}),400);
   responseCode(await guest(memorial),200);
   responseCode(await guest(invite),200);
+});
+
+test("visitor writes recheck invitation and session rights after waiting for the form body",{timeout:15000},async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-slow-visitor-"));
+  const dbPath = join(dir,"memora.sqlite");
+  const requests = [];
+  t.after(()=>{for (const req of requests) req.destroy();});
+  const {client,outbox,url,server} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(dir,{recursive:true,force:true});});
+  const owner=client(), oldBrowser=client(), guest=client(), email=addresses[0];
+  let oldCookie;
+  for (const browser of [owner,oldBrowser]) {
+    responseCode(await browser("/login/send",{email}),200);
+    const result = await browser("/login/verify",{email,code:outbox.get(email)});
+    responseCode(result,303);
+    oldCookie = result.headers.getSetCookie()[0].split(";")[0];
+  }
+  const edit = location(await owner("/spaces",{name:"湖边的故事"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,""), read=base.replace("/spaces/","/m/"), id=read.slice(3);
+  async function admit() {
+    const markup = await (await issueInvite(owner,base)).text();
+    const invite = markup.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+    const accepted = await guest(invite,{});
+    responseCode(accepted,303);
+    return {cookie:accepted.headers.getSetCookie()[0]?.split(";")[0],revoke:markup.match(/href="([^"]+\/revoke)"/)[1]};
+  }
+  const openBody = async (operation,cookie,fields,{accept="application/json"}={})=>{
+    const path = read+"/"+operation;
+    const received = new Promise(resolve=>{
+      function watch(req) {
+        if (req.method!=="POST" || req.url!==path) return;
+        server.off("request",watch);
+        resolve();
+      }
+      server.prependListener("request",watch);
+    });
+    const req = httpRequest(url+path,{method:"POST",headers:{Origin:origin,Cookie:cookie,"Content-Type":"application/x-www-form-urlencoded",Accept:accept},agent:false});
+    requests.push(req);
+    const reply = once(req,"response").then(async ([res])=>{
+      const chunks = [];
+      for await (const chunk of res) chunks.push(chunk);
+      return {code:res.statusCode,body:Buffer.concat(chunks).toString()};
+    });
+    void reply.catch(()=>{});
+    req.flushHeaders();
+    await received;
+    return async ()=>{req.end(new URLSearchParams(fields).toString());return reply;};
+  };
+  const first = await admit();
+  const revoked = await openBody("memory",first.cookie,{memory:"不应被交给家人"});
+  responseCode(await owner(first.revoke,{confirm:"yes"}),303);
+  const rejected = await revoked();
+  assert.equal(rejected.code,404);
+  assert.match(JSON.parse(rejected.body).error,/这次回忆没有保存/);
+
+  await admit();
+  const expiredNote = await openBody("memory",first.cookie,{memory:"邀请已到期"});
+  const expiredFlag = await openBody("report",first.cookie,{reason:"反馈不应被登记"});
+  const invalidForm = await openBody("report",first.cookie,{reason:"a".repeat(90000)},{accept:"text/html"});
+  const expiredLight = await openBody("light",first.cookie,{});
+  db.run("UPDATE invites SET expires=? WHERE space=?",Date.now()-1,id);
+  for (const finish of [expiredNote,expiredFlag,expiredLight]) assert.equal((await finish()).code,404);
+  const rejectedForm = await invalidForm();
+  assert.equal(rejectedForm.code,404);
+  assert.doesNotMatch(rejectedForm.body,/湖边的故事|内容超过大小限制/);
+
+  const gate = await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await gate.text())),303);
+  const signedOut = await openBody("memory",oldCookie,{memory:"不应以负责人身份发表"});
+  responseCode(await owner("/account/security/end-others",{confirm:"yes"}),303);
+  assert.equal((await signedOut()).code,404);
+  for (const table of ["memories","reports","lights"]) assert.equal(db.get("SELECT count(*) n FROM "+table+" WHERE space=?",id).n,0);
+  responseCode(await owner(read+"/memory",{memory:"仍有权限的浏览器可以继续"}),303);
+  assert.deepEqual({...db.get("SELECT approved,body FROM memories WHERE space=?",id)},{approved:1,body:"仍有权限的浏览器可以继续"});
 });
 
 test("an unconfirmed email can never authenticate and a new code can be requested",async t=>{
