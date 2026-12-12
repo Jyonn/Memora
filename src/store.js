@@ -22,6 +22,11 @@ function initialize(db) {
       email TEXT PRIMARY KEY, digest TEXT NOT NULL, issued INTEGER NOT NULL,
       expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS login_flows (
+      digest TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES codes(email) ON DELETE CASCADE,
+      destination TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS login_flow_email ON login_flows(email);
     CREATE TABLE IF NOT EXISTS sessions (
       digest TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL
     );

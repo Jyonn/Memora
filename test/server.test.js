@@ -72,6 +72,46 @@ test("login codes are single-use, incorrect codes fail, and cross-origin writes 
   responseCode(await request("/spaces"),303);
 });
 
+test("refreshing a browser's code page never resends or exposes the pending email to another browser",async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-login-flow-"));
+  const dbPath = join(dir,"memora.sqlite");
+  let sends = 0, sent;
+  const {client} = await setup(t,{dbPath,sendCode:(_address,value)=>{sends++;sent=value;}});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(dir,{recursive:true,force:true});});
+  const browser=client(), other=client(), email=addresses[0];
+  const payload = {email,next:"create",continue_in_browser:"yes"};
+  const first = await browser("/login/send",payload);
+  responseCode(first,303);
+  const codePage = location(first);
+  assert.equal(codePage,"/login/code?next=create");
+  assert.match(first.headers.getSetCookie()[0],/^__Host-memora_login=.*HttpOnly; SameSite=Lax; Secure$/);
+  responseCode(await other(codePage),303);
+  for (let i=0;i<6;i++) {
+    const response = await browser("/login/send",payload);
+    responseCode(response,429);
+    assert.match(response.headers.get("retry-after"),/^[1-9]\d?$/);
+  }
+  assert.equal(sends,1);
+  assert.match(await (await browser("/login")).text(),/继续输入验证码/);
+  assert.doesNotMatch(await (await browser("/login?change=1")).text(),/继续输入验证码/);
+  for (let i=0;i<2;i++) {
+    const response = await browser(codePage);
+    responseCode(response,200);
+    assert.match(await response.text(),/family@example\.org/);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+  }
+  assert.equal(sends,1);
+  db.run("UPDATE codes SET issued=? WHERE email=?",Date.now()-61000,email);
+  responseCode(await browser("/login/send",payload),303);
+  assert.equal(sends,2);
+  const success = await browser("/login/verify",{email,code:sent,next:"create"});
+  responseCode(success,303);
+  assert.equal(location(success),"/spaces/new");
+  assert.ok(success.headers.getSetCookie().some(value=>value.startsWith("__Host-memora_login=;")));
+  assert.equal(db.get("SELECT count(*) n FROM login_flows").n,0);
+});
+
 test("ending other browser sessions does not revoke family visitor invitations",async t=>{
   const {client,outbox} = await setup(t);
   const owner=client(), other=client(), guest=client(), email=addresses[0];

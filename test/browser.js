@@ -164,6 +164,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByLabel("邮箱地址").fill(email);
   await family.getByRole("button",{name:"发送登录验证码"}).click();
   await family.getByLabel("六位验证码").waitFor();
+  assert.equal(new URL(family.url()).pathname,"/login/code");
+  await family.getByRole("button",{name:/秒后可重发/}).waitFor();
+  assert.equal(await family.getByRole("button",{name:/秒后可重发/}).isEnabled(),false);
+  await family.reload();
+  await family.getByLabel("六位验证码").waitFor();
   await family.getByLabel("六位验证码").fill(outbox.get(email));
   await family.getByRole("button",{name:"登入念归"}).click();
   await family.getByLabel("想留下的故事").fill("还没想好名字，先留下一段。");

@@ -85,6 +85,7 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .field input::placeholder, .field textarea::placeholder { color: var(--muted); opacity: 1; }
 .field textarea { resize: vertical; }
 .form-help { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .85rem; margin: 1rem 0; font-size: .91rem; color: var(--muted); }
+.form-help button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 .notice { margin-block: .75rem; padding: .64rem .88rem; background: var(--fern); border-left: 3px solid var(--forest); color: var(--forest-deep); font-size: .94rem; }
 .notice.error { background: #f1e6df; border-color: var(--error); color: #732b20; }
 .quiet { color: var(--muted); font-size: .9rem; font-weight: 400; }

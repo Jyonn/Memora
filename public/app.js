@@ -13,6 +13,22 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   });
 }
 
+const resendForm = document.querySelector("[data-resend-wait]");
+if (resendForm && Number(resendForm.dataset.resendWait)>0) {
+  const button = resendForm.querySelector("button");
+  const until = Date.now()+Number(resendForm.dataset.resendWait)*1000;
+  let timer;
+  function updateResend() {
+    const remaining = Math.max(0,Math.ceil((until-Date.now())/1000));
+    button.disabled = remaining>0;
+    button.textContent = remaining ? remaining+" 秒后可重发" : "重新发送";
+    if (!remaining) clearInterval(timer);
+  }
+  timer = setInterval(updateResend,1000);
+  updateResend();
+  window.addEventListener("pageshow",updateResend);
+}
+
 for (const button of document.querySelectorAll("[data-share]")) {
   if (typeof navigator.share !== "function") continue;
   button.hidden = false;

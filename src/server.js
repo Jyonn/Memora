@@ -128,6 +128,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const sessionName = secure ? "__Host-memora_session" : "memora_session";
   const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
   const oauthName = secure ? "__Host-memora_frienden" : "memora_frienden";
+  const loginFlowName = secure ? "__Host-memora_login" : "memora_login";
   const callbackUrl = origin+friendenCallback;
   let nextCleanup = 0;
   let conversions = 0;
@@ -271,7 +272,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
-        for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["codes","login_flows","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
         for (const table of ["memory_submissions","photo_uploads","space_creations","report_submissions"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
@@ -324,10 +325,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support,policy),200,{index:true});
 
-      if (path === "/login" && method !== "POST") {
+      if (["/login","/login/code"].includes(path) && method !== "POST") {
         const next = url.searchParams.get("next")==="create"?"create":"";
         if (email) return go(next?"/spaces/new":"/spaces");
-        return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden)}));
+        const flow = cookieToken(current[loginFlowName]);
+        const resume = flow && db.get("SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f JOIN codes c ON c.email=f.email WHERE f.digest=? AND f.expires>? AND c.expires>?",digest(flow),now,now);
+        if (path==="/login/code") {
+          if (!resume || !enrolled(resume.email)) return go("/login"+(next?"?next=create":""));
+          return html("查看邮箱",view.login({email:resume.email,next:resume.destination,phase:"verify",development,rehearsal,sent:true,
+            wait:Math.max(0,Math.ceil((resume.issued+60000-now)/1000)),exhausted:resume.attempts>=6}));
+        }
+        return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden),canContinue:Boolean(!url.searchParams.has("change") && resume && enrolled(resume.email))}));
       }
       if (frienden && method==="POST" && path==="/auth/frienden/start") {
         const data = await getForm();
@@ -367,7 +375,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱，或使用念归的邮箱验证码。");
         if (!enrolled(identity.email)) return invalid("这个邮箱尚未加入试用","如受邀试用管理功能，请联系试用组织者。受邀访客可直接使用纪念空间邀请链接。",403);
-      if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
+        if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
           return invalid("念归登录已过期","请重新登录念归，再发起绑定。");
         }
         if (pending.account && pending.account!==identity.email) return invalid("两个账号的邮箱不同","请使用和当前念归账号相同的已验证邮箱。念归不会合并两个账号。",409);
@@ -390,15 +398,23 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const next = form.get("next")==="create"?"create":"";
         const verify = path.endsWith("/verify");
         const displayEmail = bounded(form,"email",254);
-        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,rehearsal,frienden:Boolean(frienden),error:err.message}),err.status);
+        renderError = (err) => {
+          const row = verify ? db.get("SELECT issued,expires,attempts FROM codes WHERE email=?",displayEmail.trim().toLowerCase()) : null;
+          const wait = row ? Math.max(0,Math.ceil((row.issued+60000-Date.now())/1000)) : 0;
+          return html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,rehearsal,frienden:Boolean(frienden),error:err.message,wait,
+            exhausted:verify && (!row || row.attempts>=6 || row.expires<=Date.now())}),err.status);
+        };
         const address = emailField(form);
         if (!enrolled(address)) throw new InputError("这个邮箱尚未加入试用。如受邀试用管理功能，请联系试用组织者。",403);
         if (!verify) {
           limit("send-ip",client,30,60*60*1000,now);
-          limit("send-email",address,5,60*60*1000,now);
-          if (db.get("SELECT 1 FROM codes WHERE email=? AND issued>?",address,now-60000)) {
-            return html("登录",view.login({email:address,phase:"verify",next,development,rehearsal,error:"刚刚已发出验证码。请等一分钟再重新发送。"}),429);
+          const previous = db.get("SELECT issued FROM codes WHERE email=? AND issued>?",address,now-60000);
+          if (previous) {
+            const wait = Math.ceil((previous.issued+60000-now)/1000);
+            res.setHeader("Retry-After",String(wait));
+            return html("登录",view.login({email:address,phase:"verify",next,development,rehearsal,wait,error:"刚刚已请求验证码，请稍等。"}),429);
           }
+          limit("send-email",address,5,60*60*1000,now);
           const value = code();
           const hash = codeHash(secret,address,value);
           db.run("INSERT INTO codes VALUES(?,?,?,?,0) ON CONFLICT(email) DO UPDATE SET digest=excluded.digest,issued=excluded.issued,expires=excluded.expires,attempts=0",address,hash,now,now+600000);
@@ -409,7 +425,18 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               "暂时无法确认邮件是否发出。若稍后收到这封邮件，请忽略其中的验证码，再从这里重新发送。" :
               "验证码暂时发不出去。请稍后再试。",503);
           }
-          return html("查看邮箱",view.login({email:address,phase:"verify",next,development,rehearsal,sent:true}));
+          if (form.get("continue_in_browser")==="yes") {
+            const flow = token();
+            const currentCode = db.get("SELECT 1 FROM codes WHERE email=? AND digest=? AND expires>?",address,hash,Date.now());
+            if (currentCode) {
+              const previousFlow = cookieToken(current[loginFlowName]);
+              if (previousFlow) db.run("DELETE FROM login_flows WHERE digest=?",digest(previousFlow));
+              db.run("INSERT INTO login_flows VALUES(?,?,?,?)",digest(flow),address,next,now+600000);
+              issue(loginFlowName,flow,600);
+              return go("/login/code"+(next?"?next=create":""));
+            }
+          }
+          return html("查看邮箱",view.login({email:address,phase:"verify",next,development,rehearsal,sent:true,wait:Math.max(0,Math.ceil((now+60000-Date.now())/1000))}));
         }
         limit("verify-ip",client,90,15*60*1000,now);
         const attempt = bounded(form,"code",20).trim();
@@ -423,11 +450,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           db.run("DELETE FROM codes WHERE email=?",address);
           signIn(address);
         });
+        if (current[loginFlowName]) issue(loginFlowName,"",0);
         return go(next ? "/spaces/new" : "/spaces");
       }
       if (method === "POST" && path === "/logout") {
         if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
         issue(sessionName,"",0);
+        if (current[loginFlowName]) issue(loginFlowName,"",0);
         return go("/");
       }
       if (path === "/account/security" || path === "/account/security/end-others") {
