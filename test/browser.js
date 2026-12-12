@@ -1383,7 +1383,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const requestsToPages=[];
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
-    "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
+    "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
   const website=httpServer(async(req,res)=>{
     requestsToPages.push(req.url);
     const path=new URL(req.url,"http://127.0.0.1").pathname;
@@ -1472,9 +1472,9 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByText("每次路过窗台，都想起她种的花。",{exact:true}).waitFor();
   await outsider.getByText("已经审核的合成回忆",{exact:true}).waitFor();
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
-  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading img")].length===2&&
-    [...document.querySelectorAll(".pages-reading img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
-  assert.equal(await outsider.getByRole("link",{name:"去点灯或写回忆"}).getAttribute("href"),memorial+"#remember");
+  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===2&&
+    [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
+  assert.equal(await outsider.getByRole("link",{name:"写下回忆"}).getAttribute("href"),memorial+"#write");
   assert.ok(requestsToPages.every(path=>!path.includes(id)));
   await outsider.getByRole("link",{name:"跳到主要内容"}).focus();
   await outsider.keyboard.press("Enter");
@@ -1483,10 +1483,30 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(outsider);
   await checkLargeText(outsider,"Pages reading");
   await checkAccessibility(outsider);
+  const lightUrl=origin+"/api/v1/memorials/"+id+"/light";
+  await outsider.route(lightUrl,route=>route.abort(),{times:1});
+  const light=outsider.getByRole("button",{name:"点亮这盏灯"});
+  await light.focus();
+  await outsider.keyboard.press("Enter");
+  await outsider.getByRole("alert").filter({hasText:"还没收到点灯确认"}).waitFor();
+  await outsider.keyboard.press("Enter");
+  const litTitle=outsider.getByRole("heading",{name:"今天的灯已经亮了"});
+  await litTitle.waitFor();
+  assert.equal(await litTitle.evaluate(element=>element===document.activeElement),true);
+  assert.equal(outsider.url(),reading);
+  await outsider.reload();
+  await litTitle.waitFor();
+  await outsider.getByRole("link",{name:"打开完整纪念页"}).click();
+  await outsider.getByRole("heading",{name:"今天的灯已经亮了"}).waitFor();
+  assert.equal(outsider.url(),memorial);
+  await outsider.context().clearCookies();
+  await outsider.goto(invitation);
+  await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
+  await light.waitFor();
   await page.getByRole("link",{name:"撤销这条邀请"}).click();
   await page.getByRole("button",{name:"确认撤销"}).click();
   await page.getByText("没有有效邀请。",{exact:true}).waitFor();
-  await outsider.reload();
+  await light.click();
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.equal(await outsider.locator(".pages-reading img").count(),0);

@@ -32,8 +32,8 @@ if (reading) {
     error.textContent=message;
     error.hidden=retry.hidden=false;
   }
-  async function request(path,controller) {
-    return fetch(api+"/api/v1/memorials/"+path,{credentials:"include",cache:"no-store",redirect:"error",
+  async function request(path,controller,options) {
+    return fetch(api+"/api/v1/memorials/"+path,{...options,credentials:"include",cache:"no-store",redirect:"error",
       referrerPolicy:"no-referrer",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
   }
   function picture(photo,id,controller,current,cover=false) {
@@ -74,6 +74,72 @@ if (reading) {
     result.append(node("h2",title));
     return result;
   }
+  function lamp(state,id,controller,current,base) {
+    const panel=node("section",undefined,"light-panel"), art=node("div",undefined,"light-photo"), img=node("img");
+    art.setAttribute("aria-hidden","true");
+    img.src="/assets/evening-lamp.webp";
+    img.alt="";
+    img.width=720;
+    img.height=480;
+    img.loading="lazy";
+    art.append(img);
+    const content=node("div",undefined,"light-content"), label=node("p","留一盏灯","light-kicker");
+    const heading=node("h2","点一盏灯"), description=node("p","不必写下什么，也可以留下一份想念。");
+    heading.tabIndex=-1;
+    const button=node("button","点亮这盏灯","button light-button"), confirmed=node("span","已点亮","light-state");
+    const progress=node("p",undefined,"light-note"), problem=node("p",undefined,"light-note light-error");
+    const fallback=link(base+"?check=light#light","在完整纪念页点灯","light-reopen");
+    button.type="button";
+    confirmed.hidden=problem.hidden=fallback.hidden=true;
+    progress.setAttribute("role","status");
+    problem.setAttribute("role","alert");
+    problem.tabIndex=-1;
+    content.append(label,heading,description,button,confirmed,progress,problem,fallback);
+    panel.append(art,content);
+    let sending=false;
+    function showLit(moveFocus=false,announce=false) {
+      panel.classList.add("lit");
+      heading.textContent="今天的灯已经亮了";
+      description.textContent="愿这盏灯陪你安静地待一会儿。";
+      confirmed.hidden=false;
+      button.hidden=true;
+      progress.textContent=announce&&!moveFocus?"今天的灯已经亮了。":"";
+      if (moveFocus) heading.focus({preventScroll:true});
+    }
+    if (state.lit) showLit();
+    button.addEventListener("click",async()=>{
+      if (sending) return;
+      sending=true;
+      button.setAttribute("aria-disabled","true");
+      problem.hidden=fallback.hidden=true;
+      progress.textContent="正在点灯。";
+      try {
+        const response=await request(id+"/light",controller,{method:"POST",body:new URLSearchParams({light_ticket:state.ticket||""})});
+        if (current!==revision) return;
+        if (response.status===404) {await load({focusError:true});return;}
+        if (response.status===409) {
+          progress.textContent="";
+          problem.textContent="这次点灯已无法确认。请在完整纪念页重试。";
+          problem.hidden=fallback.hidden=false;
+          if (document.activeElement===button) problem.focus({preventScroll:true});
+          return;
+        }
+        if (!response.ok || (await response.json()).lit!==true) throw new Error("Light not confirmed");
+        if (current!==revision) return;
+        showLit(document.activeElement===button,true);
+      } catch {
+        if (current!==revision) return;
+        progress.textContent="";
+        problem.textContent="还没收到点灯确认。可以再试一次，同一浏览器今天只记一盏灯。";
+        button.textContent="再试一次";
+        problem.hidden=fallback.hidden=false;
+      } finally {
+        sending=false;
+        button.removeAttribute("aria-disabled");
+      }
+    });
+    return panel;
+  }
   function render(data,id,controller,current) {
     const base=api+"/m/"+id;
     title.textContent=data.name;
@@ -96,6 +162,7 @@ if (reading) {
     if (list.childElementCount) album.append(list,link(base+(data.photoCount>6?"/album":"#album"),"查看完整相册"));
     else album.append(node("p","这里还没有照片。","quiet"));
     body.append(album);
+    if (typeof data.light?.lit==="boolean") body.append(lamp(data.light,id,controller,current,base));
     const memories=section("亲友留下的回忆");
     if (data.memories.length) {
       const entries=node("ul",undefined,"entry-list");
@@ -107,12 +174,12 @@ if (reading) {
       }
       memories.append(entries);
     } else memories.append(node("p","还没有展示的回忆。","quiet"));
-    memories.append(link(base+"#remember","去点灯或写回忆","button primary"));
+    memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     body.append(memories);
     body.hidden=false;
     status.textContent="";
   }
-  async function load() {
+  async function load({focusError=false}={}) {
     clear();
     const id=location.hash.slice(1), current=revision;
     error.hidden=retry.hidden=true;
@@ -123,7 +190,11 @@ if (reading) {
     try {
       const response=await request(id,controller);
       if (current!==revision) return;
-      if (response.status===404) {fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");return;}
+      if (response.status===404) {
+        fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
+        if (focusError) error.focus();
+        return;
+      }
       if (!response.ok) throw new Error("Memorial not available");
       const data=await response.json();
       if (current!==revision) return;
@@ -134,6 +205,7 @@ if (reading) {
       if (current!==revision) return;
       clear();
       fail("暂时无法打开纪念空间。请稍后重试。");
+      if (focusError) error.focus();
     }
   }
   retry.addEventListener("click",load);

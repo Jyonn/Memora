@@ -98,6 +98,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
     }
   } finally {db.close();}
   const query=(suffix="",cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+suffix,{headers:{Origin:source,Cookie:cookie}});
+  const light=(cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+"/light",{method:"POST",headers:{Origin:source,Cookie:cookie},body:new URLSearchParams()});
   const visit=(viewer,operation,source=webOrigin,raw=invitation)=>viewer("/api/v1/invites/visit",{operation,invitation:raw},{source});
   responseCode(await visit(guest,"accept","https://unrelated.example.org"),403);
   const preview=await visit(guest,"preview");
@@ -109,6 +110,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(invisible,404);
   assert.doesNotMatch(await invisible.text(),/不透露|允许展示/);
   responseCode(await query("/photos/"+photo),404);
+  responseCode(await light(),404);
   responseCode(await visit(unclaimed,"continue"),409);
   const accepted=await visit(guest,"accept");
   assert.deepEqual(await accepted.json(),{accepted:true});
@@ -125,6 +127,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.equal(reading.name,"不透露的合成姓名");
   assert.equal(reading.story,"不透露的合成生平");
   assert.equal(reading.visibility,"private");
+  assert.deepEqual(reading.light,{lit:false,ticket:""});
   assert.deepEqual(reading.cover,{id:photo,caption:"合成照片",description:""});
   assert.deepEqual(reading.photos,[reading.cover]);
   assert.deepEqual(reading.memories,[{author:"验收亲友",body:"允许展示的回忆",created:1}]);
@@ -134,6 +137,21 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.deepEqual(Buffer.from(await picture.arrayBuffer()),webp);
   responseCode(await query("/photos/"+foreignPhoto,cookie),404);
   responseCode(await query("",cookie,"https://unrelated.example.org"),403);
+  responseCode(await light(cookie,"https://unrelated.example.org"),403);
+  responseCode(await query("/light",cookie),405);
+  for (let index=0;index<2;index++) {
+    const lit=await light(cookie);
+    responseCode(lit,200);
+    assert.equal(lit.headers.get("cache-control"),"no-store");
+    assert.equal(lit.headers.get("access-control-allow-origin"),webOrigin);
+    assert.deepEqual(lit.headers.getSetCookie(),[]);
+    assert.deepEqual(await lit.json(),{lit:true});
+  }
+  assert.deepEqual((await (await query("",cookie)).json()).light,{lit:true,ticket:""});
+  assert.match(await (await guest(read)).text(),/今天的灯已经亮了/);
+  const lightStore=openStore(dbPath);
+  try {assert.equal(lightStore.get("SELECT count(*) AS n FROM lights WHERE space=?",id).n,1);}
+  finally {lightStore.close();}
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   for (const operation of ["preview","accept","continue"]) {
     const denied=await visit(guest,operation);
@@ -143,6 +161,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await guest(read),404);
   responseCode(await query("",cookie),404);
   responseCode(await query("/photos/"+photo,cookie),404);
+  responseCode(await light(cookie),404);
 });
 
 export async function setup(t, options = {}) {
@@ -338,9 +357,10 @@ test("leaving a shared browser clears its server grants without revoking the sha
 test("visitor writes recheck invitation and session rights after waiting for the form body",{timeout:15000},async t=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-slow-visitor-"));
   const dbPath = join(dir,"memora.sqlite");
+  const webOrigin="https://www.example.org";
   const requests = [];
   t.after(()=>{for (const req of requests) req.destroy();});
-  const {client,outbox,url,server} = await setup(t,{dbPath});
+  const {client,outbox,url,server} = await setup(t,{dbPath,webOrigin});
   const db = openStore(dbPath);
   t.after(()=>{db.close();return rm(dir,{recursive:true,force:true});});
   const owner=client(), oldBrowser=client(), guest=client(), email=addresses[0];
@@ -360,8 +380,8 @@ test("visitor writes recheck invitation and session rights after waiting for the
     responseCode(accepted,303);
     return {cookie:accepted.headers.getSetCookie()[0]?.split(";")[0],revoke:markup.match(/href="([^"]+\/revoke)"/)[1]};
   }
-  const openBody = async (operation,cookie,fields,{accept="application/json"}={})=>{
-    const path = read+"/"+operation;
+  const openBody = async (operation,cookie,fields,{accept="application/json",pages=false}={})=>{
+    const path = (pages?"/api/v1/memorials/"+id:read)+"/"+operation;
     const received = new Promise(resolve=>{
       function watch(req) {
         if (req.method!=="POST" || req.url!==path) return;
@@ -370,7 +390,7 @@ test("visitor writes recheck invitation and session rights after waiting for the
       }
       server.prependListener("request",watch);
     });
-    const req = httpRequest(url+path,{method:"POST",headers:{Origin:origin,Cookie:cookie,"Content-Type":"application/x-www-form-urlencoded",Accept:accept},agent:false});
+    const req = httpRequest(url+path,{method:"POST",headers:{Origin:pages?webOrigin:origin,Cookie:cookie,"Content-Type":"application/x-www-form-urlencoded",Accept:accept},agent:false});
     requests.push(req);
     const reply = once(req,"response").then(async ([res])=>{
       const chunks = [];
@@ -384,10 +404,12 @@ test("visitor writes recheck invitation and session rights after waiting for the
   };
   const first = await admit();
   const revoked = await openBody("memory",first.cookie,{memory:"不应被交给家人"});
+  const lateLight = await openBody("light",first.cookie,{}, {pages:true});
   responseCode(await owner(first.revoke,{confirm:"yes"}),303);
   const rejected = await revoked();
   assert.equal(rejected.code,404);
   assert.match(JSON.parse(rejected.body).error,/这次回忆没有保存/);
+  assert.equal((await lateLight()).code,404);
 
   await admit();
   const expiredNote = await openBody("memory",first.cookie,{memory:"邀请已到期"});

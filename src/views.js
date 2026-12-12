@@ -639,7 +639,7 @@ function invitationPaper(title, content, {opens = false} = {}) {
 export function pagesMemorial(api) {
   return '<article class="shell remembrance pages-reading" data-pages-reading data-api="'+h(api)+'">'+dash("家庭纪念 · 念归")+
     '<h1 data-reading-title>纪念空间</h1><p class="quiet" role="status" data-reading-status>正在核对访问权限。</p>'+
-    '<p class="notice error" role="alert" hidden data-reading-error></p><div data-reading-content hidden></div>'+
+    '<p class="notice error" role="alert" tabindex="-1" hidden data-reading-error></p><div data-reading-content hidden></div>'+
     '<div class="page-actions"><button type="button" class="button outline" hidden data-reading-retry>重新打开</button>'+
     '<a class="button outline" hidden data-reading-original>打开完整纪念页</a>'+link(api+"/shared-device","离开共享设备","quiet-button")+link("/","返回念归","quiet-button")+'</div>'+
     '<noscript><p class="quiet">此页面需要脚本核对权限。你也可以重新打开亲友最初发来的邀请。</p></noscript></article>';

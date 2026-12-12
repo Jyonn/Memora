@@ -345,11 +345,12 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .lit .light-photo img { opacity: 1; }
 .light-content { padding: clamp(1rem,3vw,2rem); }
 .light-kicker { display: flex; align-items: center; gap: .38rem; color: #efce96; font-size: .8rem; letter-spacing: .11em; }
-.light-content h3 { margin: .4rem 0; font-size: clamp(1.44rem,2.8vw,2rem); line-height: 1.4; }
-.light-content h3:focus-visible { outline-color: #ffe0a7; }
+.light-content :is(h2,h3) { margin: .4rem 0; font-size: clamp(1.44rem,2.8vw,2rem); line-height: 1.4; }
+.light-content :is(h2,h3):focus-visible { outline-color: #ffe0a7; }
 .light-content p { color: #f0e3d1; font-size: .92rem; }
 .light-button { margin-top: .85rem; border-radius: .18rem; color: #262229; background: #edcc94; }
 .light-button:hover { background: #ffdfaa; }
+.light-button[aria-disabled="true"] { cursor: wait; }
 .light-button:focus-visible { outline-color: #ffe0a7; }
 .light-state { display: inline-block; padding: .1rem .45rem; margin-top: .75rem; border: 1px solid #ad936b; color: #ffdfa7; font-size: .81rem; }
 .light-content .light-note { margin-top: .72rem; }
