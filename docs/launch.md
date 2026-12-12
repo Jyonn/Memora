@@ -19,6 +19,8 @@
 
 另启用[独立清理服务](../ops/tencent/memora-backup-prune.service)及[每小时定时器](../ops/tencent/memora-backup-prune.timer)。先以对应服务账号和环境运行 `npm run backup:prune -- --dry-run` 核对数量。清理按归档生成时刻而不是文件修改时间计算，且只处理当前阶段、符合格式的加密归档。备份失败不会暂停到期清理；若长期失败，最后一份备份也会到期。必须给备份失败、清理失败和剩余归档不足配置值守告警。异地加密副本也需独立到期策略，单盘快照不算异地备份。先核对内存容量、swap 限制和异地恢复，再启用真实试用。
 
+使用 `npm run backup:audit` 或启用[归档审计服务](../ops/tencent/memora-backup-audit.service)与[定时器](../ops/tencent/memora-backup-audit.timer)。默认要求最近一份不超过 30 小时，且保留至少两个不同备份日期（UTC），可用 `BACKUP_MAX_AGE_HOURS` 与 `BACKUP_MIN_COPIES` 调整。缺最新归档、数量不足、清理未完成或发现异常文件时返回非零；输出不含具体文件名。开始允许上传前运行检查，接入独立告警并测试降级时能通知值守；审计验证格式与库存，不解密、不证明可恢复，也不代替检查异地副本。
+
 不要把历史文件直接替换成生产数据库。先停止写入，用备份命令对最新可信数据库取一份单独副本。将两份加密归档带到隔离恢复机，准备归属当前操作人、权限为 0700 且不写入未加密 swap 的 tmpfs，设为 `BACKUP_SCRATCH`。设置 `BACKUP_IDENTITY`（本机私钥文件，0600）和对应的 `RELEASE_STAGE` 后执行：
 
     npm run restore:sealed -- HISTORICAL.sqlite.age VERIFIED_CURRENT.sqlite.age /secure/NEW.sqlite --verified-latest-authority

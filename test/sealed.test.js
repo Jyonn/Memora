@@ -6,10 +6,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
-import { pruneArchives, seal, restoreSealed } from "../ops/sealed.js";
+import { auditArchives, pruneArchives, seal, restoreSealed } from "../ops/sealed.js";
 import { openStore } from "../src/store.js";
 
 const exec = promisify(execFile);
+
+test("backup audit mistakes neither repeated copies nor malformed files for independent daily backups",async t=>{
+  const destination = await mkdtemp(join(tmpdir(),"memora-audit-"));
+  t.after(()=>rm(destination,{recursive:true,force:true}));
+  const settings = {destination,stage:"pilot",keepDays:7,maxAgeHours:30,minCopies:2,now:Date.parse("2026-12-12T12:00:00Z")};
+  const empty = await auditArchives(settings);
+  assert.deepEqual(empty.issues,["no-recent-archive","too-few-backup-days"]);
+  const file = (stamp,stage = "pilot") => join(destination,"memora-"+stage+"-"+stamp+".sqlite.age");
+  const valid = "age-encryption.org/v1\n"+"f".repeat(140);
+  for (const stamp of ["20261212T030000000Z","20261212T040000000Z"]) await writeFile(file(stamp),valid,{mode:0o600});
+  await writeFile(file("20261211T040000000Z","public"),valid,{mode:0o600});
+  assert.deepEqual((await auditArchives(settings)).issues,["too-few-backup-days"]);
+  await writeFile(file("20261211T040000000Z"),valid,{mode:0o600});
+  const healthy = await auditArchives(settings);
+  assert.equal(healthy.healthy,true);
+  assert.equal(healthy.inWindow,3);
+  assert.equal(healthy.backupDays,2);
+  assert.equal(healthy.latestAgeHours,8);
+  assert.equal(healthy.decryptionVerified,false);
+  await writeFile(file("20261210T040000000Z"),"age-encryption.org/v1\n",{mode:0o600});
+  await writeFile(file("20261201T040000000Z"),valid,{mode:0o600});
+  assert.deepEqual((await auditArchives(settings)).issues,["expired-archives-remain","unrecognized-archives"]);
+  assert.deepEqual((await auditArchives({...settings,now:Date.parse("2026-12-14T12:00:00Z")})).issues,["no-recent-archive","expired-archives-remain","unrecognized-archives"]);
+  assert.equal((await readdir(destination)).length,6);
+  const env = {BACKUP_DIRECTORY:destination,BACKUP_KEEP_DAYS:"7",RELEASE_STAGE:"pilot"};
+  await assert.rejects(exec(process.execPath,["ops/audit-backups.js"],{env}),error=>{
+    assert.equal(error.code,1);
+    assert.equal(JSON.parse(error.stdout).healthy,false);
+    assert.ok(!error.stdout.includes(destination));
+    return true;
+  });
+});
 
 test("archive expiry runs even without a new backup and cannot delete unrelated files",async t=>{
   const destination = await mkdtemp(join(tmpdir(),"memora-prune-"));

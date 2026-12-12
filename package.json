@@ -16,6 +16,7 @@
     "backup": "node --env-file-if-exists=.env ops/backup.js",
     "backup:sealed": "node ops/backup-sealed.js",
     "backup:prune": "node ops/prune-backups.js",
+    "backup:audit": "node ops/audit-backups.js",
     "restore": "node ops/restore.js",
     "restore:sealed": "node ops/restore-sealed.js",
     "preflight": "node ops/preflight.js",

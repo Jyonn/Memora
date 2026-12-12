@@ -72,10 +72,9 @@ function validRetention(stage,keepDays,now) {
   if (!Number.isFinite(new Date(now).getTime())) throw new Error("Invalid archive clock.");
 }
 
-export async function pruneArchives({destination,stage,keepDays,now = Date.now(),dryRun = false}) {
-  validRetention(stage,keepDays,now);
+async function scanArchives({destination,stage,now}, visit) {
   await privateDirectory(destination);
-  let expired = 0, skipped = 0, remaining = 0;
+  let skipped = 0;
   for (const entry of await readdir(destination,{withFileTypes:true})) {
     const match = entry.name.match(archiveName);
     if (match?.[1]!==stage) continue;
@@ -87,22 +86,54 @@ export async function pruneArchives({destination,stage,keepDays,now = Date.now()
     try {
       const info = await lstat(path);
       if (!info.isFile() || info.nlink!==1 || (info.mode&0o077) || (process.getuid && info.uid!==process.getuid())) { skipped++; continue; }
-      if (+stamped>now-keepDays*day) { remaining++; continue; }
       const file = await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
       try {
         const opened = await file.stat();
         const prefix = Buffer.alloc(22);
         const {bytesRead} = await file.read(prefix,0,prefix.length,0);
         if (opened.dev!==info.dev || opened.ino!==info.ino || bytesRead!==prefix.length || prefix.toString()!=="age-encryption.org/v1\n") { skipped++; continue; }
-        if (!dryRun) await rm(path);
+        await visit(path,+stamped,opened.size);
       } finally { await file.close(); }
-      expired++;
     } catch (error) {
-      if (error.code!=="ENOENT") throw error;
+      if (error.code!=="ENOENT" && error.code!=="ELOOP") throw error;
+      if (error.code==="ELOOP") skipped++;
     }
   }
+  return skipped;
+}
+
+export async function pruneArchives({destination,stage,keepDays,now = Date.now(),dryRun = false}) {
+  validRetention(stage,keepDays,now);
+  let expired = 0, remaining = 0;
+  const skipped = await scanArchives({destination,stage,now},async(path,stamp)=>{
+    if (stamp>now-keepDays*day) { remaining++; return; }
+    if (!dryRun) await rm(path);
+    expired++;
+  });
   if (expired && !dryRun) await sync(destination);
   return {stage,dryRun,expired,skipped,remaining};
+}
+
+export async function auditArchives({destination,stage,keepDays,maxAgeHours,minCopies,now = Date.now()}) {
+  validRetention(stage,keepDays,now);
+  if (!Number.isInteger(maxAgeHours) || maxAgeHours<1 || maxAgeHours>keepDays*24) throw new Error("Set BACKUP_MAX_AGE_HOURS within the retention window.");
+  if (!Number.isInteger(minCopies) || minCopies<1 || minCopies>keepDays) throw new Error("Set BACKUP_MIN_COPIES within the daily retention window.");
+  let latest = null, expired = 0, undersized = 0, inWindow = 0;
+  const days = new Set();
+  const skipped = await scanArchives({destination,stage,now},(_path,stamp,bytes)=>{
+    if (bytes<128) { undersized++; return; }
+    if (stamp<=now-keepDays*day) { expired++; return; }
+    latest = latest===null?stamp:Math.max(latest,stamp);
+    inWindow++;
+    days.add(Math.floor(stamp/day));
+  });
+  const issues = [];
+  if (latest===null || now-latest>maxAgeHours*3600000) issues.push("no-recent-archive");
+  if (days.size<minCopies) issues.push("too-few-backup-days");
+  if (expired) issues.push("expired-archives-remain");
+  if (skipped+undersized) issues.push("unrecognized-archives");
+  return {stage,healthy:issues.length===0,inWindow,backupDays:days.size,latestAgeHours:latest===null?null:Math.ceil((now-latest)/3600000),
+    expired,invalid:skipped+undersized,issues,decryptionVerified:false};
 }
 
 export async function seal({source,destination,scratch,recipient,stage,keepDays,now = Date.now(),binary = "age"}) {
