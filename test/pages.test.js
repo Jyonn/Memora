@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { appHost, buildPages } from "../ops/build-pages.js";
 
-test("Pages builds only public files and routes dynamic operations to the separate app origin",async t=>{
+test("the default Pages build is a complete holding site with no personal data entry links",async t=>{
   const parent=await mkdtemp(join(tmpdir(),"memora-pages-")), output=join(parent,"site");
   t.after(()=>rm(parent,{recursive:true,force:true}));
   await buildPages(output);
@@ -13,12 +13,13 @@ test("Pages builds only public files and routes dynamic operations to the separa
   const files=entries.map(e=>join(e.parentPath,e.name).slice(output.length+1));
   assert.deepEqual(files.filter(name=>name.endsWith(".html")).sort(),[
     "404.html","example/album/canal/index.html","example/album/index.html","example/album/table/index.html",
-    "example/album/window/index.html","example/index.html","index.html",
+    "example/album/window/index.html","example/index.html","index.html","privacy/index.html",
   ]);
-  assert.ok(files.every(name=>/^(?:assets\/[a-z-]+\.(?:svg|webp)|example\/(?:album\/(?:canal\/|table\/|window\/)?)?index\.html|index\.html|404\.html|\.nojekyll|robots\.txt|styles\.css|app\.js)$/.test(name)));
+  assert.ok(files.every(name=>/^(?:assets\/[a-z-]+\.(?:svg|webp)|example\/(?:album\/(?:canal\/|table\/|window\/)?)?index\.html|privacy\/index\.html|index\.html|404\.html|\.nojekyll|robots\.txt|styles\.css|app\.js)$/.test(name)));
   for (const file of files.filter(name=>name.endsWith(".html"))) {
     const markup=await readFile(join(output,file),"utf8");
-    assert.doesNotMatch(markup,/<form\b|data-history-recheck|href="\/(?:login|spaces|privacy)|(?:href|src)="\/(?:m|i)\//);
+    assert.doesNotMatch(markup,/<form\b|data-history-recheck|href="\/(?:login|start|spaces|story|sharing|invite|remember|device-cleared)\b|(?:href|src)="\/(?:m|i)\//);
+    assert.ok(!markup.includes(appHost));
     for (const [,route] of markup.matchAll(/(?:href|src)="(\/[^"#?]*)/g)) {
       const target=join(output,route,route.endsWith("/")?"index.html":"");
       assert.ok((await stat(target)).isFile(),route);
@@ -26,13 +27,16 @@ test("Pages builds only public files and routes dynamic operations to the separa
   }
   const home=await readFile(join(output,"index.html"),"utf8");
   assert.match(home,/给想念/);
-  assert.ok(home.includes('href="'+appHost+'/login?next=create"'));
+  assert.match(home,/念归正在准备开放/);
+  assert.match(home,/暂不接收真实姓名、照片或回忆/);
   assert.ok(home.includes('href="/example/#story"'));
-  assert.ok(home.includes('href="'+appHost+'/privacy"'));
+  assert.ok(home.includes('href="/privacy/"'));
+  assert.match(await readFile(join(output,"privacy/index.html"),"utf8"),/没有收集家人资料的表单/);
   const example=await readFile(join(output,"example/index.html"),"utf8");
   assert.match(example,/虚构纪念示例/);
   assert.match(example,/name="robots" content="noindex, nofollow"/);
   await assert.rejects(buildPages(output),{code:"EEXIST"});
+  await assert.rejects(buildPages(output,{holding:true,enableStart:true}),/cannot serve interactive routes/);
 });
 
 test("interactive Pages entry is opt-in and trusts only the selected app origin",async t=>{
@@ -41,6 +45,7 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   await buildPages(output,{enableStart:true});
   const home=await readFile(join(output,"index.html"),"utf8");
   assert.match(home,/href="\/start\/\?next=create"/);
+  assert.doesNotMatch(home,/念归正在准备开放/);
   assert.match(home,/href="\/spaces\/"/);
   const start=await readFile(join(output,"start/index.html"),"utf8");
   assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));

@@ -2,14 +2,15 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { album, albumSheet, home, layout, memorial, pagesDirectory, pagesInvitation, pagesMemorial, pagesSharing, pagesStart, pagesStory, problem } from "../src/views.js";
+import { album, albumSheet, holdingPrivacy, home, layout, memorial, pagesDirectory, pagesInvitation, pagesMemorial, pagesSharing, pagesStart, pagesStory, problem } from "../src/views.js";
 import { example, examplePhotos, exampleMemories } from "../src/example.js";
 
 export const appHost = "https://api.memora.jyonn.space";
 const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-canal.webp","archive-canal-small.webp","archive-table.webp","evening-lamp.webp"];
 
-function routes(html,api,enableStart) {
+function routes(html,api,enableStart,holding) {
   return html.replace(/href="(\/[^"]*)"/g,(attribute,path)=>{
+    if (holding && (path==="/privacy"||path==="/privacy/")) return 'href="/privacy/"';
     if (enableStart && path==="/login?next=create") return 'href="/start/?next=create"';
     if (enableStart && (path==="/login" || path==="/spaces/")) return 'href="/spaces/"';
     if (/^\/(?:login|spaces|privacy)(?:[/?#]|$)/.test(path)) return 'href="'+api+path+'"';
@@ -19,7 +20,8 @@ function routes(html,api,enableStart) {
   });
 }
 
-export async function buildPages(output,{api=appHost,enableStart=false}={}) {
+export async function buildPages(output,{api=appHost,enableStart=false,holding=!enableStart}={}) {
+  if (holding&&enableStart) throw new Error("A holding site cannot serve interactive routes.");
   const url = new URL(api);
   if (url.origin!==api || (url.protocol!=="https:" && !(url.protocol==="http:"&&url.hostname==="127.0.0.1"))) throw new Error("Use a canonical HTTPS app origin.");
   const root = resolve(output);
@@ -37,9 +39,10 @@ export async function buildPages(output,{api=appHost,enableStart=false}={}) {
     await put(file,bytes);
   }
   for (const file of assets) await put("assets/"+file,await source("assets/"+file));
-  const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,...options}),api,enableStart));
-  await document("index.html","为想念留一处地方",home(),{index:true,home:true});
-  await document("example/index.html","虚构示例",memorial(example,{example:true,photos:examplePhotos,memories:exampleMemories}),{reading:true});
+  const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,holding,...options}),api,enableStart,holding));
+  await document("index.html","为想念留一处地方",home({holding}),{index:true,home:true});
+  if (holding) await document("privacy/index.html","隐私与使用",holdingPrivacy());
+  await document("example/index.html","虚构示例",memorial(example,{example:true,holding,photos:examplePhotos,memories:exampleMemories}),{reading:true});
   await document("example/album/index.html","相册 · 虚构示例",albumSheet(example,examplePhotos,{example:true}));
   for (const [index,photo] of examplePhotos.entries()) await document("example/album/"+photo.id+"/index.html","相册 · 虚构示例",album(example,examplePhotos,index,{example:true}));
   if (enableStart) {

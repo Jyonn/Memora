@@ -24,9 +24,9 @@ const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZ
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 const archiveRetention = policy => policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice, holding} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
-  const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
+  const navigation = holding ? '<a href="/example/">看看示例</a><a href="/privacy/">隐私与使用</a>' : invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
   const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : publicShare ?
     "一处公开的纪念空间。来读一段故事，留一盏灯，或写下你的回忆。" :
@@ -39,7 +39,7 @@ export function layout(title, body, {email, index = false, home = false, support
     (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(sharedDevice?'<a href="/shared-device">离开共享设备</a>':'')+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
-export function home({email} = {}) {
+export function home({email,holding} = {}) {
   const create = email ? "/spaces/new" : "/login?next=create";
   const index = [
     ["01","照片与故事","先写一个名字，照片和故事以后慢慢补。","/example#story"],
@@ -47,7 +47,9 @@ export function home({email} = {}) {
     ["03","点灯与回忆","受邀的人不用注册，就能来看看、点灯或留言。","/example#remember"],
   ];
   return '<div class="archive-band"><div class="shell"><section class="archive" aria-labelledby="hero-title"><div class="archive-copy">'+dash("念归 · 家庭纪念")+
-    '<h1 id="hero-title">给想念，<br>一个地方。</h1><p>为想念的家人留下照片和故事。准备好时，再邀请亲友一起记得。</p><div class="hero-actions">'+link(create,"创建纪念空间","primary","arrow")+link("/example","看看示例","outline")+'</div><span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span></div>'+
+    '<h1 id="hero-title">给想念，<br>一个地方。</h1><p>为想念的家人留下照片和故事。准备好时，再邀请亲友一起记得。</p><div class="hero-actions">'+
+    (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","outline"):link(create,"创建纪念空间","primary","arrow")+link("/example","看看示例","outline"))+
+    '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><span>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</span></p>':'<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>')+'</div>'+
     '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/archive-canal.webp" srcset="/assets/archive-canal-small.webp 720w, /assets/archive-canal.webp 1440w" sizes="(max-width: 690px) calc(100vw - 36px), 53vw" alt="一位挎着菜篮的长辈沿河而行" width="1440" height="1080" fetchpriority="high"></div><figcaption><span>河边买菜</span><span class="print-number">No. 017</span></figcaption></figure>'+
     '<div class="contact-prints"><figure class="archive-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="三代家人围坐在旧木窗旁吃饭" width="540" height="360"></div><figcaption><span>一桌饭</span><span class="print-number">No. 062</span></figcaption></figure><figure class="archive-print"><div class="print-image"><img src="/assets/windowsill-small.webp" alt="木窗边的枝叶与叠放的相片" width="720" height="480"></div><figcaption><span>窗台</span><span class="print-number">No. 083</span></figcaption></figure></div>'+
     '<p class="archive-credit">家庭底片 <span>·</span> 图片为虚构示例</p></div></section></div></div>'+
@@ -56,6 +58,14 @@ export function home({email} = {}) {
 
 function page(label, title, intro, content, kind = "") {
   return '<section class="shell page '+kind+'">'+dash(label)+'<h1>'+title+'</h1>'+(intro ? '<p class="intro">'+intro+'</p>' : "")+content+'</section>';
+}
+
+export function holdingPrivacy() {
+  return page("开放前说明","隐私与使用","念归还在准备开放。现在可以阅读虚构示例，不需要登录，也没有收集家人资料的表单。",
+    '<div class="prose"><h2>示例不是真实空间</h2><p>示例中的人物、照片和故事用于展示页面。不会保存点灯或回忆。</p>'+
+    '<h2>正式开放后，由家人决定谁能看见</h2><p>新空间将默认私密。负责人可以发出带有效期的邀请，也可以撤销。如果选择公开，其他人和搜索引擎可能看到内容。</p>'+
+    '<h2>什么时候可以提交真实资料？</h2><p>开放前，念归不会请你在此站留下联系方式、真实姓名或照片。正式开放时会公布运营联系、数据保留和删除说明。</p></div>'+
+    '<div class="page-actions">'+link("/example/","看看虚构示例","outline","arrow")+'</div>',"narrow");
 }
 
 export function problem(title, message) {
@@ -760,7 +770,7 @@ function memoryLengthHint(id,limit) {
   return '<p class="quiet memory-length" id="'+id+'" data-limit="'+limit+'">最多 '+limit+' 字</p>';
 }
 
-export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
+export function memorial(s, {owner, manager, example = false, holding, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? memorialPrint(base,cover,example?"在家的日子":"封面照片") : "";
@@ -774,7 +784,7 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
   return (preview?previewBar(s,publish):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
-    '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
+    '<div class="page-actions memorial-shortcuts">'+(holding?link("/","了解念归开放状态","quiet-button","arrow"):example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div>'+
     (publicShare?'<details class="memorial-share"><summary>分享公开纪念页</summary><div><p class="quiet" id="memorial-link-help">这是公开地址。所有人都能打开，无需邀请。</p>'+
       '<label class="field"><span>公开纪念页链接</span><input id="memorial-share-address" aria-describedby="memorial-link-help" readonly value="'+h(publicShare.address)+'"></label>'+

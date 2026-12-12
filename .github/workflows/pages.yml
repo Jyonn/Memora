@@ -26,6 +26,19 @@ jobs:
       - run: npm run build:pages -- pages-output
         env:
           MEMORA_PAGES_START: '${{ vars.MEMORA_PAGES_START }}'
+      - name: Confirm the artifact matches the selected opening mode
+        env:
+          MEMORA_PAGES_START: '${{ vars.MEMORA_PAGES_START }}'
+        run: |
+          if [ "$MEMORA_PAGES_START" = 1 ]; then
+            test -f pages-output/start/index.html
+            test -f pages-output/remember/index.html
+            test ! -e pages-output/privacy/index.html
+          else
+            test -f pages-output/privacy/index.html
+            test ! -e pages-output/start
+            test ! -e pages-output/remember
+          fi
       - uses: actions/upload-pages-artifact@v4
         with:
           path: pages-output
