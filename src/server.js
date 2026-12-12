@@ -166,6 +166,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     "/api/v1/invites/visit":["POST","/api/invites/visit"],
     "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/logout":["POST","/logout"],
     "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"],
+    "/api/v1/spaces/new/draft":["GET","/api/new-draft"],"/api/v1/spaces/new/draft/save":["POST","/api/new-draft"],
     "/api/v1/spaces/creation-check":["POST","/api/creation-check"]};
   const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
     const now = Date.now();
@@ -1196,6 +1197,25 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         return joined==="joined" ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
       const checkCreation = path==="/api/creation-check" && api;
+      if (path==="/api/new-draft" && api) {
+        if (!email) return apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"});
+        const draftView=({name,years,story,version,expires})=>({name,years,story,version,expires});
+        const draft=()=>currentDraft(db,email,"new");
+        if (method==="GET") {
+          const saved=draft();
+          return apiReply(200,{draft:saved?draftView(saved):null});
+        }
+        const data=await getForm();
+        if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"});
+        data.delete("revision");
+        data.delete("reviewed_draft");
+        const result=saveDraft(db,email,"new",data);
+        if (result.saved) {
+          const {version,expires}=draft();
+          return apiReply(200,{version,expires});
+        }
+        return apiReply(result.status,{error:result.error,...(result.current?{current:draftView(result.current)}:{}),...(result.missing?{missing:true}:{})});
+      }
       if (checkCreation || path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return api ? apiReply(401,{error:"请先登录念归。"}) : go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {

@@ -91,10 +91,16 @@ export function pagesStart(api) {
     '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
     '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
-    '<form class="stack" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+fields({})+
+    '<form class="stack" autocomplete="off" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+
+    '<aside class="draft-note" aria-label="私人草稿"><p class="quiet">还没想好名字？可以先存一段私人草稿。只在登录后可见，保留 30 天，不会创建空间。</p>'+
+    '<p class="quiet" hidden data-draft-summary></p><div class="page-actions"><button class="button outline" type="button" hidden data-open-draft>继续私人草稿</button>'+
+    '<a class="button quiet-button" href="'+h(api)+'/spaces/new" hidden data-manage-draft>管理已存草稿</a></div></aside>'+fields({})+
+    '<details class="saved-copy" hidden data-compare-draft><summary>核对已保存的私人草稿</summary><dl><dt>名字</dt><dd data-draft-name></dd><dt>年份</dt><dd data-draft-years></dd><dt>故事</dt><dd data-draft-story></dd></dl>'+
+    '<button class="button outline" type="button" data-use-draft>改用已保存的草稿</button></details>'+
     '<p class="quiet" id="creation-recovery" hidden data-creation-recovery></p><div class="page-actions">'+button('<span data-create-submit>保存私密空间</span>',"primary","arrow")+
+    '<button class="button outline" type="button" data-save-draft>保存私人草稿</button>'+
     '<button class="button outline" type="button" hidden data-check-creation>核对保存结果</button><a class="button quiet-button" href="/spaces/" target="_blank" rel="noopener" hidden data-review-directory>在新标签页核对空间</a></div>'+
-    '<p class="quiet" hidden data-server-draft>另有一份已保存的草稿。此次创建不会覆盖它。'+link(api+"/spaces/new?draft=open","打开原草稿","quiet-button")+'</p></form>'+
+    '</form>'+
     '<p class="form-help">'+link(api+"/login","改用原登录入口","quiet-button")+'</p></div>');
 }
 

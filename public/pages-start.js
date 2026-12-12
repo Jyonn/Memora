@@ -10,6 +10,12 @@ if (root) {
   const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
   const create=panels.create, createLabel=create.querySelector("[data-create-submit]"), createSubmit=createLabel.closest("button");
   const checkCreation=create.querySelector("[data-check-creation]"), reviewDirectory=create.querySelector("[data-review-directory]"), recovery=create.querySelector("[data-creation-recovery]");
+  const saveDraft=create.querySelector("[data-save-draft]"), openDraft=create.querySelector("[data-open-draft]"), manageDraft=create.querySelector("[data-manage-draft]");
+  const draftSummary=create.querySelector("[data-draft-summary]"), comparison=create.querySelector("[data-compare-draft]"), useDraft=create.querySelector("[data-use-draft]");
+  const draftFields=["name","years","story"], versionPattern=/^[A-Za-z\d_-]{16}$/;
+  const draftDate=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
+  const flowController=new AbortController();
+  let hasDraft=false, draftVersion="", draftExpiry, compared, missingDraft=false;
   let active = false, ticket = "", creation, timer, until = 0, canVerify = false;
   function show(name,moveFocus=false) {
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
@@ -28,7 +34,11 @@ if (root) {
     createLabel.textContent=phase==="uncertain"?"按原内容重试":"保存私密空间";
     checkCreation.hidden=phase!=="uncertain";
     checkCreation.disabled=active;
-    for (const name of ["name","years","story"]) create.elements[name].readOnly=Boolean(creation);
+    for (const name of draftFields) create.elements[name].readOnly=active||Boolean(creation);
+    openDraft.hidden=manageDraft.hidden=draftSummary.hidden=!hasDraft;
+    draftSummary.textContent=draftExpiry?"已保存的草稿保留至 "+draftDate.format(draftExpiry)+"。创建空间不会删除这份草稿。":"你有一份已保存的私人草稿。";
+    openDraft.disabled=saveDraft.disabled=useDraft.disabled=active||Boolean(creation);
+    saveDraft.textContent=missingDraft?"确认保存为新草稿":compared?"用当前文字替换私人草稿":"保存私人草稿";
     reviewDirectory.hidden=!phase;
     recovery.hidden=!phase;
     recovery.textContent=phase==="uncertain"?"原文仍在。核对只查询这次保存，不会创建新空间；也可以按原内容重试。":
@@ -49,8 +59,9 @@ if (root) {
   }
   async function request(path,body) {
     const response = await fetch(api+"/api/v1/"+path,{credentials:"include",cache:"no-store",redirect:"error",
-      signal:AbortSignal.timeout(15000),...(body?{method:"POST",body}:{} )});
+      signal:AbortSignal.any([flowController.signal,AbortSignal.timeout(15000)]),...(body?{method:"POST",body}:{} )});
     const payload = await response.json();
+    flowController.signal.throwIfAborted();
     if (!response.ok) throw {payload,status:response.status};
     return payload;
   }
@@ -62,6 +73,7 @@ if (root) {
     controls();
     try { await work(); }
     catch (fail) {
+      if (flowController.signal.aborted) return;
       status.textContent = "";
       error.textContent = onError?.(fail)||(typeof fail.payload?.error==="string"?fail.payload.error:"暂时无法连接念归。请稍后重试，或使用下方的原登录入口。");
       error.hidden = false;
@@ -72,7 +84,7 @@ if (root) {
     const reply = await request("spaces/new");
     if (!/^\d{13}\.[A-Za-z\d_-]{16}\.[a-f0-9]{64}$/.test(reply.ticket||"")) throw new Error("Unexpected creation response");
     ticket=reply.ticket;
-    root.querySelector("[data-server-draft]").hidden=!reply.hasDraft;
+    hasDraft=reply.hasDraft===true;
     show("create",true);
     status.textContent="";
   }
@@ -133,6 +145,81 @@ if (root) {
     error.hidden=true; status.textContent=""; code.value=""; show("email",true);
   });
   root.querySelector("[data-new-space]").addEventListener("click",()=>perform("正在准备创建表单。",beginCreate));
+  function validDraft(draft) {
+    return versionPattern.test(draft?.version||"")&&Number.isFinite(draft.expires)&&draftFields.every(name=>typeof draft[name]==="string");
+  }
+  function compareDraft(draft) {
+    compared=draft;
+    comparison.hidden=!draft;
+    comparison.open=Boolean(draft);
+    for (const name of draftFields) comparison.querySelector("[data-draft-"+name+"]").textContent=draft?draft[name]||"未填写":"";
+  }
+  function adoptDraft(draft) {
+    for (const name of draftFields) create.elements[name].value=draft[name];
+    draftVersion=draft.version;
+    draftExpiry=draft.expires;
+    compareDraft(null);
+    status.textContent="已打开私人草稿。没有创建或发布空间。";
+    status.tabIndex=-1;
+    status.focus();
+  }
+  openDraft.addEventListener("click",()=>{
+    if (creation) return;
+    perform("正在读取私人草稿。",async()=>{
+      const {draft}=await request("spaces/new/draft");
+      missingDraft=false;
+      if (!draft) {
+        hasDraft=false;
+        draftExpiry=undefined;
+        compareDraft(null);
+        status.textContent="已保存的草稿已删除或到期。当前输入没有改动。";
+        return;
+      }
+      if (!validDraft(draft)) throw new Error("Unexpected draft response");
+      draftExpiry=draft.expires;
+      if (draftFields.some(name=>create.elements[name].value.trim()&&create.elements[name].value!==draft[name])) {
+        compareDraft(draft);
+        status.textContent="当前还有不同的输入。可以先核对，原文不会自动替换。";
+        comparison.querySelector("summary").focus();
+      } else adoptDraft(draft);
+    },fail=>!fail.status?"暂时无法读取草稿。当前输入没有改动，可以再试。":null);
+  });
+  useDraft.addEventListener("click",()=>{
+    if (active||creation||!compared) return;
+    error.hidden=true;
+    adoptDraft(compared);
+    controls();
+  });
+  saveDraft.addEventListener("click",()=>{
+    if (active||creation) return;
+    const body=new URLSearchParams(draftFields.map(name=>[name,create.elements[name].value]));
+    body.set("draft_version",missingDraft?"":compared?.version||draftVersion);
+    perform("正在保存私人草稿。",async()=>{
+      const saved=await request("spaces/new/draft/save",body);
+      if (!versionPattern.test(saved.version||"")||!Number.isFinite(saved.expires)) throw new Error("Unexpected draft save response");
+      hasDraft=true;
+      missingDraft=false;
+      draftVersion=saved.version;
+      draftExpiry=saved.expires;
+      compareDraft(null);
+      status.textContent="私人草稿已保存。没有创建或发布空间。";
+      status.tabIndex=-1;
+      status.focus();
+    },fail=>{
+      if (fail.status===409&&validDraft(fail.payload?.current)) {
+        hasDraft=true;
+        missingDraft=false;
+        draftExpiry=fail.payload.current.expires;
+        compareDraft(fail.payload.current);
+      } else if (fail.status===409&&fail.payload?.missing===true) {
+        missingDraft=true;
+        hasDraft=false;
+        draftExpiry=undefined;
+        compareDraft(null);
+      } else if (!fail.status||fail.status>=500) return "没收到草稿保存确认。当前文字仍在，可以原样重试。";
+      return null;
+    });
+  });
   function openCreated(reply) {
     if (!/^\/spaces\/[A-Za-z\d_-]{16}\/edit\?done=made$/.test(reply.location||"")) throw new Error("Unexpected destination");
     location.assign(api+reply.location);
@@ -172,8 +259,13 @@ if (root) {
     },fail=>creation&&!reviewCreation(fail)?"暂时无法核对保存结果。原文仍在，可以再核对一次。":null);
   });
   document.addEventListener("memora-browser-cleared",()=>{
+    flowController.abort();
     creation=undefined;
     ticket="";
+    compareDraft(null);
+    hasDraft=false;
+    draftVersion="";
+    draftExpiry=undefined;
     for (const panel of Object.values(panels)) {if (panel instanceof HTMLFormElement) panel.reset(); panel.hidden=true;}
     frienden.hidden=true;
     location.replace("/");

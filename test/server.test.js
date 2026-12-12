@@ -83,6 +83,47 @@ test("the separate web origin can sign in and create a private space with the ex
   assert.equal((await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin,Cookie:cookie}})).status,401);
 });
 
+test("Pages first-space drafts are private, explicit and never silently replaced",async t=>{
+  const webOrigin="https://www.example.org";
+  const {client,outbox}=await setup(t,{webOrigin});
+  const owner=client(), other=client(), second=client();
+  const api=(browser,path,body)=>browser("/api/v1/"+path,body,{source:webOrigin});
+  const draft=(browser,body)=>api(browser,"spaces/new/draft"+(body?"/save":""),body);
+  responseCode(await draft(owner),401);
+  for (const [browser,email] of [[owner,addresses[0]],[second,addresses[0]],[other,addresses[1]]]) {
+    await browser("/login/send",{email});
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const story="暂时不与亲友分享的故事。";
+  const saved=await (await draft(owner,{story})).json();
+  assert.match(saved.version,/^[A-Za-z\d_-]{16}$/);
+  assert.deepEqual(await (await draft(owner,{story})).json(),saved);
+  const newSpace=await (await api(owner,"spaces/new")).json();
+  assert.equal(newSpace.hasDraft,true);
+  assert.doesNotMatch(JSON.stringify(newSpace),/暂时不与亲友/);
+  assert.deepEqual(await (await draft(other)).json(),{draft:null});
+  assert.deepEqual((await (await api(owner,"spaces/mine")).json()).owned,[]);
+  const loaded=await draft(second);
+  assert.equal(loaded.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await loaded.json(),{draft:{name:"",years:"",story,version:saved.version,expires:saved.expires}});
+  const updated=await (await draft(owner,{story:"另一台设备已保存。",draft_version:saved.version})).json();
+  const outdated=await draft(second,{story:"本机不同的文字。",draft_version:saved.version});
+  responseCode(outdated,409);
+  assert.equal((await outdated.json()).current.version,updated.version);
+  const replacement=await (await draft(second,{story:"本机不同的文字。",draft_version:updated.version})).json();
+  assert.notEqual(replacement.version,updated.version);
+  const made=await api(owner,"spaces",{name:"合成纪念",creation_ticket:newSpace.ticket});
+  responseCode(made,200);
+  assert.equal((await (await draft(owner)).json()).draft.story,"本机不同的文字。");
+  const path=(await made.json()).location.replace("/spaces/","/m/").split("/edit")[0];
+  assert.doesNotMatch(await (await owner(path)).text(),/本机不同的文字/);
+  responseCode(await owner("/spaces/new/draft/discard",{draft_version:replacement.version}),303);
+  const removed=await draft(second,{story:"不能把另处删除的草稿悄悄找回来。",draft_version:replacement.version});
+  responseCode(removed,409);
+  assert.equal((await removed.json()).missing,true);
+  assert.deepEqual(await (await draft(owner)).json(),{draft:null});
+});
+
 test("the Pages story editor is owner-only, compare-and-save, and never touches private drafts",async t=>{
   const webOrigin="https://www.example.org", dir=await mkdtemp(join(tmpdir(),"memora-web-story-"));
   const dbPath=join(dir,"memora.sqlite");
