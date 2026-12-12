@@ -451,6 +451,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByLabel("选择照片").isVisible(),false);
   assert.equal(await family.getByText("相册是空的。",{exact:false}).isVisible(),false);
   const [review] = await Promise.all([family.context().waitForEvent("page"),family.getByRole("link",{name:"在新标签页核对相册"}).click()]);
+  await review.waitForURL(management+"?section=photos",{waitUntil:"domcontentloaded",timeout:12000});
   await review.locator(".managed-photos > li").filter({hasText:"家里的饭桌"}).waitFor();
   assert.equal(await review.locator(".managed-photos > li").count(),2);
   await review.close();
