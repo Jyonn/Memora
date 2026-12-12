@@ -335,7 +335,7 @@ export function reviewCover(s,{photo,scope},{expires,proof,message}) {
 
 export function albumSheet(s,photos,{example=false,preview,publish}={}) {
   const base = example?"/example":"/m/"+s.id, navigation = preview||base;
-  return (preview?previewBar(s,publish):"")+'<section class="shell contact-album album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
+  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'的相册</h1></div>'+link(navigation+'#album',"返回纪念页","outline","back")+'</header>'+
     '<p class="quiet album-sheet-count">'+(photos.length?"共 "+photos.length+" 张照片。选择一张，便可打开大图。":"这里还没有照片。")+'</p>'+
     (photos.length?photoList(photos,base,false,preview,{fromSheet:true}):"")+'</section>';
@@ -349,7 +349,7 @@ export function album(s, photos, index, {example=false,preview,publish,fromSheet
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
     '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+trail+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
-  return (preview?previewBar(s,publish):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
+  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(back,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
@@ -390,11 +390,12 @@ export function albumUnavailable(s,preview,fromSheet=false) {
   return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link((preview||"/m/"+s.id)+(fromSheet?"/album":"#album"),"返回相册","outline","back"),"narrow");
 }
 
-function previewBar(s,publish) {
+function previewBar(s,publish,preview) {
   const title = publish?"公开后预览":"访客预览";
+  const overview = preview.endsWith("/overview");
   return '<aside class="visitor-preview" aria-label="'+title+'"><div class="shell preview-inner"><div><strong>'+title+'</strong><p>'+
     (publish?"这里只模拟公开后的页面。预览本身不会公开、分享或被收录。":"这里只展示访客可见的内容，不会改变访问权限。")+
-    '</p></div>'+link("/spaces/"+s.id+"/edit?section=sharing","返回访问与邀请","outline","back")+'</div></aside>';
+    '</p></div>'+link("/spaces/"+s.id+"/edit"+(overview?"":"?section=sharing"),overview?"返回空间概览":"返回访问与邀请","outline","back")+'</div></aside>';
 }
 
 export function confirmPublic(s, counts, expires, proof, {stale=false}={}) {
@@ -420,13 +421,24 @@ const workspaceTabs = [
   ["moderation","回忆审核"],["team","家人协管"],["handover","家庭交接"],["data","导出与删除"],
 ];
 
-function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
+function workspaceAccess(s,{totals,restricted,pilot},base,href) {
+  const active = totals.invites, isPublic = s.visibility==="public"&&!pilot&&!restricted;
+  const title = restricted?"分享已暂停":isPublic?"任何人都能访问":active?"受邀亲友可以访问":"没有有效的亲友邀请";
+  const detail = restricted?"目前只有负责人能访问。故事、照片和回忆仍保留。":
+    isPublic?"知道网址的人无需邀请即可访问，也可能从搜索结果找到这个空间。":
+    active?"目前有 "+active+" 条有效邀请。除你和协管外，只有受邀亲友可以打开纪念页。":"目前只有你和已加入的协管可以访问。照片和故事可以慢慢补，准备好再分享。";
+  return '<section class="workspace-access" aria-labelledby="workspace-access-title"><span class="eyebrow">'+
+    icon(isPublic?"globe":"lock")+' 当前访问范围</span><h2 id="workspace-access-title">'+title+'</h2><p>'+detail+'</p>'+
+    (restricted?'':'<div class="page-actions">'+link(base+"/preview/overview","预览亲友看到的页面","outline","arrow")+
+      link(href("sharing"),isPublic?"管理公开地址":active?"管理邀请":"邀请亲友","quiet-button")+'</div>')+'</section>';
+}
+
+function workspaceOverview(s, {totals,cover,role}, memorial, href) {
   const moderation = ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"];
   const rows = [
     ...(totals.pending?[moderation]:[]),
     ["photos","整理相册",totals.photos?totals.photos+" 张照片":"选一张你想留下的照片。"],
     ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
-    ["sharing","邀请亲友",restricted?"分享已暂停":totals.invites?totals.invites+" 条邀请有效":"准备好后，再把邀请发给亲友。"],
     ...(!totals.pending?[moderation]:[]),
   ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
   return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
@@ -666,7 +678,8 @@ export function manage(s, options) {
       '<div class="subsection"><h3>删除空间</h3><p class="quiet">删除没有恢复期。你可以先下载备份，再核对将要删除的内容。</p>'+link(base+'/delete',"删除这个空间","danger-button")+'</div>',
   };
   const active = workspaceTabs.find(([id])=>id===section);
-  const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":s.visibility==="public"?"公开空间":"私密空间";
+  const isPublic = s.visibility==="public"&&!options.pilot&&!restricted;
+  const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":isPublic?"公开空间":"私密空间";
   const tabs = (items) => '<ul>'+items.map(([id,label])=>{
     const index=workspaceTabs.findIndex(([key])=>key===id)+1;
     return '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+index+'</span><span>'+label+'</span>'+
@@ -675,10 +688,11 @@ export function manage(s, options) {
   const primary=workspaceTabs.slice(0,5).filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key));
   const advanced=workspaceTabs.slice(5);
   return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
-    '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(s.visibility==="public"?"globe":"lock")+' '+scope+'</p></div>'+
+    '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(isPublic?"globe":"lock")+' '+scope+'</p></div>'+
     '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
-    (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),s.visibility==="public"&&!options.pilot?"分享空间":"邀请亲友","primary","plus"):"")+'</div></header>'+
+    (role==="owner"&&section!=="sharing"&&section!=="overview"&&!restricted?link(href("sharing"),isPublic?"分享空间":"邀请亲友","primary","plus"):"")+'</div></header>'+
     (status?'<div class="workspace-status">'+notice(status)+'</div>':'')+
+    (role==="owner"&&section==="overview"?workspaceAccess(s,options,base,href):"")+
     '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p>'+tabs(primary)+
     (role==="owner"?'<details class="workspace-more"'+(advanced.some(([id])=>id===section)?' open':'')+'><summary>更多管理</summary>'+tabs(advanced)+'</details>':'')+'</nav>'+
     '<section class="workspace-main" id="workspace-panel">'+notice(error,"error")+
@@ -787,7 +801,7 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
     (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
     '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
-  return (preview?previewBar(s,publish):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
+  return (preview?previewBar(s,publish,preview):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(holding?link("/","了解念归开放状态","quiet-button","arrow"):example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div>'+

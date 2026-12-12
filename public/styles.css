@@ -127,6 +127,16 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .workspace-grid { margin-top: clamp(1.3rem,3.1vw,2.5rem); display: grid; grid-template-columns: minmax(11rem,.32fr) minmax(0,1fr); gap: clamp(1.5rem,4.6vw,4.5rem); }
 .workspace-status { margin-top: .7rem; }
 .workspace-status + .workspace-grid { margin-top: 1rem; }
+.workspace-access { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .2rem 1.5rem; align-items: start; margin-top: clamp(.9rem,3vw,1.6rem); padding: clamp(.85rem,2.3vw,1.4rem) clamp(.9rem,3vw,1.7rem); border-block: 1px solid var(--line); background: var(--ivory); }
+.workspace-access > :not(.page-actions) { grid-column: 1; }
+.workspace-access .eyebrow { color: var(--forest-deep); }
+.workspace-access h2 { font-size: clamp(1.4rem,3.1vw,2.25rem); line-height: 1.35; }
+.workspace-access p { color: var(--muted); max-width: 36em; }
+.workspace-access .page-actions { grid-column: 2; grid-row: 1 / 4; align-self: center; }
+@media (max-width: 52rem) {
+  .workspace-access { grid-template-columns: minmax(0,1fr); }
+  .workspace-access .page-actions { grid-area: auto / 1; margin-top: .4rem; }
+}
 .workspace-nav { align-self: start; border-right: 1px solid var(--line); padding-right: 1.3rem; }
 .workspace-nav p { font: 700 1.26rem var(--display); margin-bottom: .7rem; }
 .workspace-nav ul, .workspace-index { list-style: none; padding: 0; margin: 0; }

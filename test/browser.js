@@ -278,6 +278,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const createdY=await family.getByRole("status").filter({hasText:"私密空间已创建"}).evaluate(el=>el.getBoundingClientRect().top+scrollY);
   const indexY=await mobileMenu.evaluate(el=>el.getBoundingClientRect().top+scrollY);
   assert.ok(createdY<indexY);
+  await family.getByRole("region",{name:"没有有效的亲友邀请"}).getByText(/只有你和已加入的协管/).waitFor();
+  await family.getByRole("link",{name:"预览亲友看到的页面"}).click();
+  await family.getByRole("complementary",{name:"访客预览"}).waitFor();
+  assert.equal(await family.getByRole("button",{name:"点亮这盏灯"}).count(),0);
+  await family.getByRole("link",{name:"返回空间概览"}).click();
+  assert.equal(family.url(),management);
   const directory = await familyContext.newPage();
   directory.setDefaultTimeout(8000);
   await directory.setViewportSize({width:320,height:760});
@@ -718,7 +724,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal((await narrow.goto(originalInvitation)).status(),404);
   await family.setViewportSize({width:1440,height:1000});
   await sections.getByRole("link",{name:"空间概览",exact:true}).click();
-  await family.getByRole("link",{name:"邀请亲友",exact:true}).click();
+  await family.getByRole("region",{name:"受邀亲友可以访问"}).getByText(/1 条有效邀请/).waitFor();
+  await family.getByRole("link",{name:"管理邀请",exact:true}).click();
   await family.getByRole("button",{name:"再次分享",exact:true}).click();
   assert.equal(await family.getByLabel("复制这条邀请链接").inputValue(),invitation);
   await checkAccessibility(family);

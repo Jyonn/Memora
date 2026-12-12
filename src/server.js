@@ -429,7 +429,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         pending:db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=0",s.id).n,
       };
       const added = url.searchParams.get("added");
-      const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
+      const done = url.searchParams.get("done");
+      const result = done==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" :
+        done==="made" && (s.visibility==="public"||role!=="owner") ? "" : status();
       const stored = role==="owner" && section==="details" ? currentDraft(db,email,s.id) : null;
       const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
       let moderation;
@@ -1202,12 +1204,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action==="delete") return confirmDeletion();
-          const previewPath = action.match(/^preview(\/public)?(\/album(?:\/([A-Za-z\d_-]{16}))?)?$/);
+          const previewPath = action.match(/^preview(\/public|\/overview)?(\/album(?:\/([A-Za-z\d_-]{16}))?)?$/);
           if (previewPath) {
-            const publish = Boolean(previewPath[1]);
-            if (publish && (pilot || db.get("SELECT 1 FROM restrictions WHERE space=?",id))) return notFound();
+            const publish = previewPath[1]==="/public", overview = previewPath[1]==="/overview";
+            if ((publish&&pilot) || ((publish||overview) && db.get("SELECT 1 FROM restrictions WHERE space=?",id))) return notFound();
             res.setHeader("Referrer-Policy","no-referrer");
-            const preview = "/spaces/"+id+"/preview"+(publish?"/public":"");
+            const preview = "/spaces/"+id+"/preview"+(previewPath[1]||"");
             if (!previewPath[2]) return remembrance(publish?{...s,visibility:"public"}:s,{preview,publish});
             const photos = listPhotos(id);
             const title = (publish?"公开后预览":"访客预览")+" · 相册";
