@@ -765,7 +765,7 @@ if (reading) {
   }
   function writeMemory(initial,id,controller,current,base,hasPersonalMemories) {
     const wrap=node("section",undefined,"write-panel reading-write"), form=node("form",undefined,"pen-form stack");
-    const heading=node("h2","写一段回忆","entry-title"), audience=node("p",initial.audience,"quiet");
+    const heading=node("h2","写一段回忆","entry-title"), audience=node("p",initial.audience,"memory-audience");
     audience.id="reader-memory-audience";
     const note=node("p","请勿写下联系方式等私人信息。未提交的文字默认不保存。","quiet");
     const text=node("textarea"), author=node("input");
@@ -781,6 +781,9 @@ if (reading) {
     problem.tabIndex=-1;
     problem.setAttribute("role","alert");
     status.setAttribute("role","status");
+    const receipt=node("div",undefined,"memory-receipt"), receiptStatus=node("p",undefined,"notice"), receiptHelp=node("p","在原来的浏览器里查看审核状态，也可以撤回自己的回忆。","quiet");
+    receiptStatus.setAttribute("role","status");
+    receiptStatus.tabIndex=-1;
     const action=node("button",initial.submit,"button primary"), actions=node("div",undefined,"page-actions");
     action.type="submit";
     const personal=hasPersonalMemories?node("button","查看我的回忆","button outline"):link(base+"/my-memories","查看我的回忆","button outline");
@@ -788,7 +791,8 @@ if (reading) {
       personal.type="button";
       personalView=personalMemories(id,current,personal);
     }
-    actions.append(action,personal);
+    actions.append(action);
+    receipt.append(receiptStatus,receiptHelp,personal);
     let state=initial, sending=false;
     const local=node("div",undefined,"memory-draft"), localLabel=node("label"), localSwitch=node("input");
     const localNote=node("p","开启后，两小时内可在此标签页刷新找回。未提交的文字只留在浏览器，不会上传。共享设备上请勿开启。","quiet");
@@ -809,7 +813,7 @@ if (reading) {
       return {input,max,count};
     });
     form.append(local,problem,actions,status);
-    wrap.append(heading,audience,note,form);
+    wrap.append(heading,audience,note,form,receipt);
     if (personalView) wrap.append(personalView.panel);
     const preventLoss=event=>{event.preventDefault();event.returnValue=true;};
     const draft=()=>({text:text.value,author:author.value});
@@ -887,6 +891,7 @@ if (reading) {
       status.textContent="";
       const tooLong=lengths();
       if (tooLong) {reject("请删减超出的文字后再提交，原文仍在。");tooLong.focus();return;}
+      receiptStatus.textContent="";
       const payload=new URLSearchParams({memory:text.value,author:author.value,submission:state.submission,memory_scope:state.proof});
       sending=text.readOnly=author.readOnly=localSwitch.disabled=true;
       action.setAttribute("aria-disabled","true");
@@ -916,7 +921,8 @@ if (reading) {
           forget();
           lengths();
           window.removeEventListener("beforeunload",preventLoss);
-          status.textContent=reply.result==="memory"?"已交给家人。审核通过后才会展示。":reply.result==="accepted"?"这段回忆已发布。":"这次提交已处理，没有重复保存。";
+          receiptStatus.textContent=reply.result==="memory"?"已交给家人。审核通过后才会展示。":reply.result==="accepted"?"这段回忆已发布。":"这次提交已处理，没有重复保存。";
+          if (form.contains(document.activeElement)||document.activeElement===document.body) receiptStatus.focus();
         } else throw new Error("Unconfirmed memory receipt");
       } catch {
         if (current===revision) reject("还没收到提交确认。文字仍在，原样重试不会重复保存。");

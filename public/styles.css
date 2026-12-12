@@ -314,7 +314,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .pages-reading .memorial-section > [role="status"]:not(:empty) { margin-top: .7rem; }
 .pages-reading .memorial-section > .receipt-pagination:empty { display: none; }
 .pages-reading .memorial-section > .receipt-pagination .page-actions { margin-block: 0; }
-.pages-reading .reading-write { margin-block: 1.5rem 2rem; padding-block: .55rem 1.15rem; }
+.pages-reading .reading-write { margin-block: 1.5rem 2rem; }
 .pages-reading .pen-form { margin-top: .85rem; }
 .reading-receipts { margin-top: 1.35rem; padding: clamp(.85rem,3vw,1.5rem); border-block: 1px solid var(--line); background: var(--ivory); }
 .reading-receipts h3 { margin-block: 0 .45rem; font-size: clamp(1.3rem,4vw,1.75rem); }
@@ -427,9 +427,14 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .memory-draft input { accent-color: var(--forest); inline-size: 1.08rem; block-size: 1.08rem; flex-shrink: 0; margin: 0; }
 .memory-draft p { margin: 0; font-size: .88rem; }
 .memory-draft p:empty { display: none; }
-.write-panel { margin-top: 1.65rem; padding: .2rem clamp(1rem,3vw,1.65rem) .7rem; border: 1px solid var(--line); background: var(--ivory); }
+.write-panel { margin-top: 1.65rem; padding-block: clamp(.8rem,3vw,1.55rem); border-block: 1px solid var(--control); }
+.write-panel .entry-title { margin-block: 0 .65rem; font-size: clamp(1.75rem,4vw,3.2rem); line-height: 1.2; }
+.memory-audience { max-width: 38em; border-inline-start: 2px solid var(--control); padding-inline-start: .75rem; margin-block: .65rem .5rem; }
+.write-panel .pen-form textarea { border: 0; border-block: 1px solid var(--control); border-radius: 0; background: var(--ivory); }
+.memory-receipt { margin-block-start: 1.25rem; padding-block-start: .7rem; border-block-start: 1px solid var(--line); }
+.memory-receipt > .notice:empty { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+.memory-receipt > .button, .memory-receipt > .page-actions { margin-block-start: .5rem; }
 .own-memories:empty { display: none; }
-.own-memories { margin-top: 1.25rem; }
 .receipt-tools { margin-bottom: .12rem; }
 .receipt-tools .quiet-button { padding-inline: .25rem; }
 .receipt-pagination { margin-top: 1rem; }
