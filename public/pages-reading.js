@@ -1057,6 +1057,7 @@ if (reading) {
         measure();
         target.focus({preventScroll:true});
         target.scrollIntoView({block:"start"});
+        highlight(button);
         followScroll();
       });
       item.append(button);
@@ -1068,13 +1069,20 @@ if (reading) {
     function measure() {
       body.style.setProperty("--reading-index-height",Math.ceil(nav.getBoundingClientRect().height)+"px");
     }
+    function highlight(active) {
+      for (const {button} of items) {
+        if (button===active) button.setAttribute("aria-current","location");
+        else button.removeAttribute("aria-current");
+      }
+    }
     function followScroll() {
       if (frame||body.hidden) return;
       frame=requestAnimationFrame(()=>{
         frame=undefined;
         if (body.hidden) return;
-        const margin=parseFloat(getComputedStyle(document.documentElement).fontSize)+2;
-        const line=(getComputedStyle(nav).position==="sticky"?nav.getBoundingClientRect().bottom:0)+margin;
+        // Match the actual scroll offset after text zoom and subpixel layout.
+        const firstHeading=body.querySelector('h2[id^="reading-"]');
+        const line=firstHeading?parseFloat(getComputedStyle(firstHeading).scrollMarginBlockStart)+4:0;
         let current=items[0], last=current;
         for (const item of items) {
           const target=body.querySelector("#"+item.id);
@@ -1083,10 +1091,7 @@ if (reading) {
           if (target.getBoundingClientRect().top<=line) current=item;
         }
         if (scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2) current=last;
-        for (const {button} of items) {
-          if (button===current.button) button.setAttribute("aria-current","location");
-          else button.removeAttribute("aria-current");
-        }
+        highlight(current.button);
       });
     }
     function sync() {

@@ -1,4 +1,112 @@
 const historyPage = document.querySelector("[data-history-recheck]");
+const help = document.querySelector(".invitation-help");
+if (help) {
+  document.addEventListener("click",event=>{
+    if (!help.contains(event.target)) help.open=false;
+  });
+  help.addEventListener("keydown",event=>{
+    if (event.key==="Escape") {
+      help.open=false;
+      help.querySelector("summary").focus();
+    }
+  });
+  help.addEventListener("focusout",event=>{
+    if (!help.contains(event.relatedTarget)) help.open=false;
+  });
+}
+
+const negatives = document.querySelector(".negatives");
+if (negatives) {
+  const buttons=[...negatives.querySelectorAll("button")];
+  const frame=document.querySelector(".main-print");
+  const caption=document.querySelector(".plate-caption span");
+  let requested;
+  async function select(button) {
+    requested=button;
+    if (button.getAttribute("aria-pressed")==="true") return;
+    const image=new Image();
+    image.alt=button.dataset.description;
+    const path=button.querySelector("img").getAttribute("src");
+    image.sizes="100vw";
+    image.srcset=path+" 720w, "+path.replace("-small.webp",".webp")+" 1440w";
+    image.src=path;
+    try { await image.decode(); }
+    catch {
+      if (button!==requested) return;
+      image.removeAttribute("srcset");
+      try { await image.decode(); } catch { return; }
+    }
+    if (button!==requested) return;
+    frame.replaceChildren(image);
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      image.animate?.([{opacity:.55},{opacity:1}],{duration:420,easing:"ease-out"});
+    }
+    caption.textContent=button.dataset.caption;
+    buttons.forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+  }
+  buttons.forEach((button,i)=>{
+    button.addEventListener("click",()=>select(button));
+    button.addEventListener("keydown",event=>{
+      const offset={ArrowLeft:-1,ArrowRight:1}[event.key];
+      if (!offset) return;
+      event.preventDefault();
+      const next=buttons[(i+offset+buttons.length)%buttons.length];
+      next.focus();
+      select(next);
+    });
+  });
+  negatives.hidden=false;
+}
+
+// Keep the viewer inside the protected figure so removing a private cover removes its viewer too.
+const portrait=document.querySelector(".reading-edition .edition-image");
+if (portrait && typeof HTMLDialogElement!=="undefined" && HTMLDialogElement.prototype.showModal) {
+  function enableViewer(image) {
+    const figure=image.closest(".memorial-print");
+    if (!figure || !image.naturalWidth || figure.querySelector(".enlarge")) return;
+    const open=document.createElement("button"), close=document.createElement("button");
+    const viewer=document.createElement("dialog");
+    viewer.className="portrait-viewer";
+    viewer.setAttribute("aria-label","封面大图");
+    open.type=close.type="button";
+    open.className="enlarge";
+    open.setAttribute("aria-haspopup","dialog");
+    open.textContent="放大封面";
+    close.textContent="关闭大图";
+    viewer.append(close);
+    function expand() {
+      const source=figure.querySelector("img");
+      if (!source?.naturalWidth || viewer.open) return;
+      const full=new Image();
+      full.alt=source.alt;
+      full.src=source.currentSrc;
+      viewer.append(full);
+      viewer.showModal();
+    }
+    open.addEventListener("click",expand);
+    figure.addEventListener("click",event=>{
+      if (event.target.matches("img") && !viewer.contains(event.target)) expand();
+    });
+    viewer.addEventListener("click",()=>viewer.close());
+    viewer.addEventListener("close",()=>viewer.querySelector("img")?.remove());
+    figure.append(open,viewer);
+  }
+  portrait.addEventListener("load",event=>{
+    if (event.target.matches(".memorial-print img")) enableViewer(event.target);
+  },true);
+  // Pages inserts already decoded private images, and can upgrade a preview in place.
+  const refresh=()=>{
+    const image=portrait.querySelector(".memorial-print img");
+    if (image) enableViewer(image);
+    const enlarged=portrait.querySelector("dialog[open] img");
+    if (enlarged && image?.currentSrc && enlarged.src!==image.currentSrc) enlarged.src=image.currentSrc;
+  };
+  if (portrait.hasAttribute("data-reading-portrait")) new MutationObserver(refresh).observe(portrait,{subtree:true,childList:true});
+  refresh();
+  const dismiss=()=>portrait.querySelector("dialog[open]")?.close();
+  window.addEventListener("pagehide",dismiss);
+  document.addEventListener("memora-browser-cleared",dismiss);
+}
 const invitationReader = document.querySelector("[data-invitation-reader]");
 if (invitationReader && typeof AbortSignal.any==="function" && typeof AbortSignal.timeout==="function" && typeof URL.createObjectURL==="function") {
   invitationReader.value="web";

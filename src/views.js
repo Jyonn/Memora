@@ -1,4 +1,4 @@
-import { exampleCover } from "./example.js";
+import { exampleCover, examplePhotos } from "./example.js";
 
 const entities = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 export const h = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => entities[c]);
@@ -23,14 +23,18 @@ const form = (path, content, attrs = "") => '<form action="'+path+'" method="pos
 const hidden = (name,value) => '<input type="hidden" name="'+name+'" value="'+h(value)+'">';
 const notice = (message, type = "info") => message ? '<p tabindex="-1" class="notice '+type+'" role="'+(type === "error" ? "alert" : "status")+'">'+h(message)+'</p>' : "";
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
-const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
+const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true">'+
+  [0,30,60,90,120,150].map(angle=>'<ellipse cx="20" cy="20" rx="6.1" ry="18" transform="rotate('+angle+' 20 20)"/>').join("")+
+  '</svg><b>念归</b><small>MEMORA</small></a>';
+const invitationHelp = '<details class="invitation-help"><summary>收到邀请？</summary><section aria-labelledby="invitation-title">'+
+  '<h2 id="invitation-title">收到亲友邀请？</h2><p>从原消息打开邀请链接，无需注册。</p><p>如果链接已过期，请联系发来邀请的亲友重新分享。</p></section></details>';
 const noBackupNotice = "念归不提供自动备份。服务器故障可能导致资料永久丢失，请保留原件，定期从「导出与删除」下载空间备份。";
 const archiveRetention = policy => policy?.backupDays===0 ? noBackupNotice : policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
 export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice, holding} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = holding ? '<a href="/example/">看看示例</a><a href="/privacy/">隐私与使用</a>' : invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
-    '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
+    (home?invitationHelp:"")+'<a href="'+(email?"/spaces":"/login")+'">我的空间'+(home?icon("arrow"):"")+'</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
   const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : publicShare ?
     "一处公开的纪念空间。来读一段故事，留一盏灯，或写下你的回忆。" :
     "念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。";
@@ -38,26 +42,40 @@ export function layout(title, body, {email, index = false, home = false, support
     publicShare ? '<link rel="canonical" href="'+h(publicShare.address)+'"><meta property="og:type" content="website"><meta property="og:title" content="'+h(publicShare.title)+'">'+
     '<meta property="og:url" content="'+h(publicShare.address)+'"><meta property="og:description" content="'+description+'">' : "";
   const environment = rehearsal ? "私有验收 · 请勿使用真实资料 · 数据不会保留" : pilot ? "封闭试用 · 空间仅向受邀亲友开放" : "";
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="'+(home?"#151515":"#fafaf8")+'"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
     (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(sharedDevice?'<a href="/shared-device">离开共享设备</a>':'')+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email,holding} = {}) {
   const create = email ? "/spaces/new" : "/login?next=create";
-  const index = [
-    ["01","照片与故事","先写一个名字，照片和故事以后慢慢补。","/example#story"],
-    ["02","谁能看见","了解私密邀请的有效期、转发与撤销。","/privacy"],
-    ["03","点灯与回忆","受邀的人不用注册，就能来看看、点灯或留言。","/example#remember"],
+  const plates = [
+    [exampleCover,"周静宜","肖像"],
+    [examplePhotos[0],"河边买菜","河畔"],
+    [examplePhotos[2],"旧照与窗台","窗台"],
   ];
-  return '<div class="archive-band"><div class="shell"><section class="archive" aria-labelledby="hero-title"><div class="archive-copy">'+dash("念归 · 家庭纪念")+
-    '<h1 id="hero-title">给想念，<br>一个地方。</h1><p>为想念的家人留下照片和故事。准备好时，再邀请亲友一起记得。</p><div class="hero-actions">'+
-    (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","outline"):link(create,"创建纪念空间","primary","arrow")+link("/example","看看虚构示例","outline"))+
-    '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><span>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</span></p>':
-    '<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>'+
-    '<section class="invited-entry" aria-labelledby="invited-entry-title"><h2 id="invited-entry-title">收到亲友邀请？</h2><p>从原消息打开邀请链接，无需注册。</p></section>')+'</div>'+
-    '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/zhou-portrait.webp" srcset="/assets/zhou-portrait-small.webp 720w, /assets/zhou-portrait.webp 1440w" sizes="(max-width: 720px) 100vw, 68vw" alt="'+h(exampleCover.description)+'" width="1440" height="960" fetchpriority="high"></div><figcaption><span>周静宜 / 虚构纪念肖像</span><span class="print-number" aria-hidden="true">PL. 01</span></figcaption></figure></div></section></div></div>'+
-    '<section class="shell archive-index" id="about" aria-labelledby="about-title"><div class="index-head"><h2 id="about-title">把故事留下</h2><p>可以从一件小事开始，也可以先只留一个名字。这里没有打卡，也不催你写完什么。</p></div><ol>'+index.map(([number,title,desc,path])=>'<li><a href="'+path+'"><span class="print-number">'+number+'</span><strong>'+title+'</strong><span>'+desc+'</span>'+icon("arrow")+'</a></li>').join("")+'</ol></section>';
+  const selector = plates.map(([photo,title,label],i)=>
+    '<button type="button" aria-label="查看'+label+'" aria-pressed="'+(i===0)+'" data-caption="'+title+'" data-description="'+h(photo.description)+'">'+
+    '<img alt="" src="/assets/'+(photo.smallAsset||photo.asset)+'" width="72" height="54"></button>').join("");
+  return '<section class="archive" aria-labelledby="hero-title">'+
+    '<div class="main-print"><img src="/assets/zhou-portrait.webp" srcset="/assets/zhou-portrait-small.webp 720w, /assets/zhou-portrait.webp 1440w" sizes="100vw" alt="'+h(exampleCover.description)+'" width="1440" height="960" fetchpriority="high"></div>'+
+    '<div class="archive-copy"><span class="dedication" lang="en">In loving memory</span>'+
+    '<h1 id="hero-title">给想念，<br>留个地方。</h1><p>为逝去的家人留下一本纪念册，<br>和亲友一起，记住那些平常的日子。</p><div class="hero-actions">'+
+    (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","quiet-button"):
+      link(create,"创建纪念空间","primary","arrow")+'<a class="sample-link" href="/example">'+icon("book")+'看看虚构示例</a>')+
+    '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><br>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</p>':
+      '<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>')+'</div>'+
+    '<div class="archive-foot"><a class="discover" href="#about">'+icon("arrow")+'了解念归</a>'+
+    '<div class="plate-picker"><a class="plate-caption" href="/example" aria-live="polite" aria-atomic="true"><span>周静宜</span><small>虚构示例</small></a>'+
+    '<div class="negatives" role="group" aria-label="翻阅示例照片" hidden>'+selector+'</div></div></div></section>'+
+    '<section class="shell first-page" id="about" aria-labelledby="about-title"><figure><img loading="lazy" src="/assets/archive-table.webp" alt="三代人围坐在窗边吃饭。" width="540" height="360">'+
+    '<figcaption>「饿不饿？锅里还有呢。」<a href="/example#story">读外婆的故事'+icon("arrow")+'</a></figcaption></figure>'+
+    '<div><h2 id="about-title">从一个名字开始。</h2><p>一张旧照，一句常挂在嘴边的话。想起什么，就记下一点。不必一次写完。</p>'+
+    '<details><summary>还没整理好照片，也能开始吗？</summary><p>可以。只写名字或称呼就能创建纪念空间，照片、年份和故事都能以后再添。</p></details>'+
+    '<details><summary>谁能看见这些回忆？</summary><p>新空间默认私密。拿到有效邀请链接的人都能访问，包括收到转发的人。你可以撤销邀请。<a href="/privacy">了解隐私与使用</a></p></details>'+
+    '<details><summary>亲友能一起参与吗？</summary><p>亲友通过邀请链接就能来看照片、点灯、写下回忆，不需要注册。留言经审核后才会展示。<a href="/example#remember">看看点灯与留言</a></p></details>'+
+    (holding?"":link(create,"开始创建","primary","arrow"))+'</div></section>';
 }
+
 
 function page(label, title, intro, content, kind = "") {
   return '<section class="shell page '+kind+'">'+dash(label)+'<h1>'+title+'</h1>'+(intro ? '<p class="intro">'+intro+'</p>' : "")+content+'</section>';
