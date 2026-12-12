@@ -1510,6 +1510,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(new URL(page.url()).origin,origin);
   const visitorContext=await browser.newContext({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const outsider=await visitorContext.newPage();
+  outsider.setDefaultTimeout(7000);
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
   const id=new URL(memorial).pathname.split("/").at(-1), reading=webOrigin+"/remember/#"+id;
   const sample=await readFile(new URL("../public/assets/windowsill-small.webp",import.meta.url));
@@ -1709,16 +1710,58 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await fullLoaded.waitFor();
   await checkLargeText(outsider,"Pages photo reader");
   await checkAccessibility(outsider);
+  const reportPath="/api/v1/memorials/"+id+"/report", photoIssue=outsider.getByRole("button",{name:"反馈这张照片"});
+  const report=outsider.getByRole("region",{name:"反馈这张照片"}), reportReason=outsider.getByRole("textbox",{name:"问题说明"});
+  await photoIssue.focus();
+  await outsider.keyboard.press("Enter");
+  await report.getByText(/只有念归处理人员可以看到/).waitFor();
+  await reportReason.fill("这是未提交的合成照片反馈。");
+  await checkLargeText(outsider,"Pages private feedback");
+  await checkAccessibility(outsider);
+  await outsider.keyboard.press("Escape");
+  assert.equal(await photoIssue.evaluate(button=>document.activeElement===button),true);
+  await photoIssue.click();
+  assert.equal(await reportReason.inputValue(),"这是未提交的合成照片反馈。");
+  const photoReportPost=reportPath+"/photo/"+laterRemoved+"/send";
+  const lostReport=dropNextPostReply(photoReportPost);
+  await report.getByRole("button",{name:"提交反馈"}).click();
+  assert.equal(await lostReport,200);
+  await report.getByRole("alert").filter({hasText:"还没收到反馈确认"}).waitFor();
+  assert.equal(await reportReason.inputValue(),"这是未提交的合成照片反馈。");
+  await report.getByRole("button",{name:"提交反馈"}).click();
+  await report.getByRole("status").filter({hasText:"反馈已交给念归"}).waitFor();
+  await report.getByRole("button",{name:"返回阅读"}).click();
+  assert.equal(await photoIssue.evaluate(button=>document.activeElement===button),true);
+  assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
+  const reported=openStore(dbPath);
+  try {
+    assert.equal(reported.get("SELECT count(*) n FROM reports WHERE space=?",id).n,1);
+    assert.equal(reported.get("SELECT photo FROM report_photos").photo,laterRemoved);
+  } finally {reported.close();}
   await outsider.getByRole("button",{name:"返回相册",exact:true}).click();
   const removed=outsider.getByRole("link",{name:"合成相册第 8 张"});
   await removed.waitFor();
+  await removed.click();
+  await photoIssue.click();
+  await reportReason.fill("照片已经移除时仍需补充说明。");
+  const submitReport=outsider.getByRole("button",{name:"提交反馈"});
+  await outsider.waitForFunction(()=>document.querySelector(".reading-feedback button[type='submit']")?.disabled===false);
   const concurrent=openStore(dbPath);
   try {concurrent.run("DELETE FROM photos WHERE id=? AND space=?",laterRemoved,id);}
   finally {concurrent.close();}
-  await removed.click();
-  await outsider.getByRole("alert").filter({hasText:"这张照片已无法打开"}).waitFor();
+  await submitReport.click();
+  await report.getByRole("alert").filter({hasText:"说明没有提交"}).waitFor();
+  await report.getByRole("button",{name:"改为反馈这个空间"}).click();
+  const spaceReport=outsider.getByRole("region",{name:"反馈这个纪念空间"});
+  await spaceReport.waitFor();
+  assert.equal(await reportReason.inputValue(),"照片已经移除时仍需补充说明。");
+  assert.equal(observed.includes(origin+reportPath+"/send"),false);
+  await spaceReport.getByRole("button",{name:"提交反馈"}).click();
+  await spaceReport.getByRole("status").filter({hasText:"反馈已交给念归"}).waitFor();
+  await spaceReport.getByRole("button",{name:"返回阅读"}).click();
   await outsider.getByRole("button",{name:"返回相册",exact:true}).click();
   await outsider.getByRole("status").filter({hasText:"共 7 张 · 第 2 / 2 页"}).waitFor();
+  assert.equal(await removed.count(),0);
   await outsider.keyboard.press("Escape");
   assert.equal(await openAlbum.evaluate(link=>document.activeElement===link),true);
   assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
@@ -1938,6 +1981,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const returning=await outsider.context().newPage();
   await returning.goto(reading);
   await returning.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  await returning.getByRole("button",{name:"反馈这个纪念空间"}).click();
+  await returning.getByRole("textbox",{name:"问题说明"}).fill("失去访问前写下的合成说明。");
   await draft.fill("这段未提交的文字留给自己复制。");
   await page.goto(sharing);
   await page.getByText("撤销这条邀请",{exact:true}).click();
@@ -1952,7 +1997,9 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await returning.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await returning.getByRole("alert").filter({hasText:"访问权限已结束"}).waitFor();
   assert.equal(await returning.getByText("Pages 合成纪念",{exact:true}).count(),0);
-  assert.equal(await returning.locator(".pages-reading img, .pages-reading textarea").count(),0);
+  assert.equal(await returning.locator(".pages-reading img").count(),0);
+  assert.equal(await returning.getByRole("textbox",{name:"未提交的反馈说明，可复制"}).inputValue(),"失去访问前写下的合成说明。");
+  assert.equal(await returning.getByRole("button",{name:"提交反馈"}).count(),0);
   await returning.close();
   assert.equal((await outsider.goto(invitation)).status(),404);
   await outsider.goto(webOrigin+"/invite/#"+invite);

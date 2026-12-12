@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, personalView, loaded, checking, sheltered, personalNotice;
+  let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, personalView, reportView, loaded, checking, sheltered, personalNotice;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -30,6 +30,8 @@ if (reading) {
     composer=undefined;
     personalView?.close();
     personalView=undefined;
+    reportView?.dispose();
+    reportView=undefined;
     body.replaceChildren();
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
@@ -52,13 +54,14 @@ if (reading) {
   }
   function closeRestricted(message) {
     const draft=sheltered?undefined:composer?.draft();
+    const reason=reportView?.draft();
     clear();
     fail(message);
-    if (draft && (draft.text.trim()||draft.author.trim())) {
+    if (draft?.text.trim()||draft?.author.trim()||reason?.trim()) {
       retry.hidden=true;
       const recovery=section("先带走你写下的文字");
       recovery.append(node("p","下面只保留你在此页输入的文字，没有显示纪念空间内容。请先复制，离开此页后不会保留。","quiet"));
-      for (const [label,value] of [["你写的回忆",draft.text],["你写的署名",draft.author]]) {
+      for (const [label,value] of [["你写的回忆",draft?.text],["你写的署名",draft?.author],["未提交的反馈说明，可复制",reason]]) {
         if (!value) continue;
         const field=node("label",undefined,"field"), input=node("textarea");
         input.value=value;
@@ -67,6 +70,7 @@ if (reading) {
         field.append(node("span",label),input);
         recovery.append(field);
       }
+      if (reason?.trim()) recovery.append(link(api+"/privacy","查看如何联系念归","button quiet-button"));
       body.append(recovery);
       body.hidden=false;
     }
@@ -270,7 +274,8 @@ if (reading) {
           status.textContent=numbering;
           interior.append(nav,picture(photo,id,session,current,false,{full:true,hasPreview,urls}));
           const actions=node("div",undefined,"page-actions");
-          actions.append(button("返回相册",()=>show(null,page)),link(base+"/album/"+photo.id+"/report?from=album","反馈这张照片","button quiet-button"));
+          const feedback=reportView?.action("反馈这张照片",{id:photo.id,number})||link(base+"/album/"+photo.id+"/report?from=album","反馈这张照片","button quiet-button");
+          actions.append(button("返回相册",()=>show(null,page)),feedback);
           interior.append(actions);
         } else {
           const list=node("ul",undefined,"photo-grid");
@@ -374,6 +379,178 @@ if (reading) {
   }
   const validComposer=state=>state&&/^[A-Za-z\d_-]{32}$/.test(state.submission)&&/^[a-f\d]{64}$/.test(state.proof)&&
     typeof state.audience==="string"&&typeof state.submit==="string"&&Number.isSafeInteger(state.limits?.body)&&Number.isSafeInteger(state.limits?.author);
+
+  function feedbackForm(id,current) {
+    const panel=node("section",undefined,"reading-feedback"), heading=node("h2"), intro=node("p",undefined,"quiet");
+    heading.id="reading-feedback-title";
+    heading.tabIndex=-1;
+    panel.id="reading-feedback";
+    panel.setAttribute("aria-labelledby",heading.id);
+    const form=node("form",undefined,"stack"), field=node("label",undefined,"field"), reason=node("textarea"), count=node("small");
+    const problem=node("p",undefined,"notice error"), status=node("p",undefined,"quiet"), controls=node("div",undefined,"page-actions");
+    const send=node("button","提交反馈","button primary"), back=node("button","返回阅读","button outline");
+    const recheck=node("button","重试准备反馈","button outline"), change=node("button","改为反馈这个空间","button outline");
+    const contact=link(api+"/privacy","其他联系方式","button quiet-button");
+    send.type="submit";
+    recheck.type=change.type=back.type="button";
+    form.method="post";
+    form.autocomplete="off";
+    reason.name="reason";
+    reason.rows=4;
+    reason.required=true;
+    count.id="reading-feedback-count";
+    reason.setAttribute("aria-describedby",count.id);
+    problem.setAttribute("role","alert");
+    status.setAttribute("role","status");
+    field.append(node("span","问题说明"),reason,count);
+    controls.append(send,recheck,change,back,contact);
+    form.append(field,problem,status,controls);
+    panel.append(heading,intro,form);
+    panel.hidden=problem.hidden=recheck.hidden=change.hidden=true;
+    let source, photo=null, ticket, pending, sending=false, finished=false;
+    const guard=event=>{event.preventDefault();event.returnValue=true;};
+    const endpoint=()=>id+"/report"+(photo?"/photo/"+photo.id:"");
+    function lengths() {
+      const used=[...reason.value.trim()].length;
+      count.textContent=used>1000?"超出 "+(used-1000)+" 字 · 最多 1000 字":"还可写 "+(1000-used)+" 字 · 最多 1000 字";
+      if (used>1000) reason.setAttribute("aria-invalid","true");
+      else reason.removeAttribute("aria-invalid");
+      return used;
+    }
+    function issue(text) {problem.textContent=text;problem.hidden=false;}
+    function unavailable() {
+      ticket=undefined;
+      change.hidden=false;
+      send.disabled=true;
+      issue("这张照片已无法打开，说明没有提交。若仍想告诉念归，可以改为反馈整个空间。");
+    }
+    async function prepare() {
+      pending?.abort();
+      const controller=pending=new AbortController();
+      const valid=()=>current===revision&&!controller.signal.aborted;
+      ticket=undefined;
+      problem.hidden=recheck.hidden=change.hidden=send.disabled=true;
+      status.textContent="正在准备反馈。";
+      try {
+        const response=await request(endpoint(),controller);
+        if (!valid()) return;
+        if (response.status===404) {closeRestricted("现在无法反馈这个空间。请重新打开原邀请，或联系念归。");return;}
+        const data=await response.json();
+        if (!valid()) return;
+        if (response.status===409&&data.photoMissing) {unavailable();return;}
+        if (!response.ok||!/^\d{13}\.[A-Za-z\d_-]{16}\.[a-f\d]{64}$/.test(data.ticket||"")) throw new Error("No feedback ticket");
+        ticket=data.ticket;
+        send.disabled=false;
+      } catch {
+        if (!valid()) return;
+        issue("暂时无法准备反馈。说明仍在，可以重试。");
+        recheck.hidden=false;
+      } finally {if (valid()) status.textContent="";}
+    }
+    function label() {
+      heading.textContent=photo?"反馈这张照片":"反馈这个纪念空间";
+      intro.textContent=(photo?"反馈关联你打开表单时相册的第 "+photo.number+" 张照片。":"反馈仅关联这个纪念空间。")+"只有念归处理人员可以看到，不会显示给空间负责人或访客。请不要填写证件号码或联系方式。";
+    }
+    function open(target,trigger) {
+      if (sending) return;
+      const changed=target?.id!==photo?.id;
+      const keep=reason.value.trim()&&changed;
+      source=trigger;
+      panel.hidden=false;
+      if (!keep&&changed) {
+        photo=target;
+        ticket=undefined;
+      }
+      if (finished) {
+        finished=false;
+        field.hidden=send.hidden=false;
+        ticket=undefined;
+      }
+      label();
+      heading.focus();
+      if (keep) {
+        if (!ticket&&!change.hidden) change.focus();
+        else {
+          issue("先前的说明仍关联原来的反馈对象。请先提交，或清空说明后再选择其他反馈对象。");
+          if (!ticket) recheck.hidden=false;
+        }
+      } else if (!ticket) prepare();
+      lengths();
+    }
+    function dismiss() {
+      if (sending) return;
+      pending?.abort();
+      panel.hidden=true;
+      if (source?.isConnected&&source.getClientRects().length) source.focus();
+      else title.focus();
+    }
+    reason.addEventListener("input",()=>{
+      lengths();
+      if (reason.value.trim()) window.addEventListener("beforeunload",guard);
+      else window.removeEventListener("beforeunload",guard);
+    });
+    recheck.addEventListener("click",()=>{heading.focus();prepare();});
+    change.addEventListener("click",()=>{
+      photo=null;
+      label();
+      heading.focus();
+      prepare();
+    });
+    back.addEventListener("click",dismiss);
+    panel.addEventListener("keydown",event=>{if (event.key==="Escape") {event.preventDefault();dismiss();}});
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      if (sending||!ticket||finished) return;
+      const length=lengths();
+      if (!length||length>1000) {issue("请核对说明字数后再提交，原文仍在。");reason.focus();return;}
+      const data=new URLSearchParams({reason:reason.value,report_ticket:ticket});
+      const controller=pending=new AbortController();
+      const valid=()=>current===revision&&!controller.signal.aborted;
+      sending=reason.readOnly=true;
+      problem.hidden=true;
+      send.setAttribute("aria-disabled","true");
+      status.textContent="正在提交给念归。";
+      try {
+        const response=await request(endpoint()+"/send",controller,{method:"POST",body:data});
+        if (!valid()) return;
+        if (response.status===404) {closeRestricted("现在无法反馈这个空间。说明没有确认提交。");return;}
+        const receipt=await response.json();
+        if (!valid()) return;
+        if (response.status===409&&receipt.photoMissing) {unavailable();change.focus();return;}
+        if (response.status===409&&receipt.ticketExpired) {
+          ticket=undefined;
+          send.disabled=true;
+          recheck.hidden=false;
+          issue("这份反馈已超过确认期限。说明仍在；只有你重新准备并提交，才会另发一条反馈。");
+          recheck.focus();
+          return;
+        }
+        if (!response.ok&&response.status<500&&typeof receipt.error==="string") {issue(receipt.error);return;}
+        if (!response.ok||receipt.received!==true) throw new Error("No report receipt");
+        reason.value="";
+        window.removeEventListener("beforeunload",guard);
+        ticket=undefined;
+        field.hidden=send.hidden=finished=true;
+        status.textContent="反馈已交给念归，无需重复提交。";
+        if (panel.contains(document.activeElement)||document.activeElement===document.body) back.focus();
+      } catch {
+        if (valid()) issue("还没收到反馈确认。说明仍在，原样重试不会重复提交。");
+      } finally {
+        if (valid()) {
+          sending=reason.readOnly=false;
+          send.removeAttribute("aria-disabled");
+          if (!finished) status.textContent="";
+        }
+      }
+    });
+    return {panel,draft:()=>reason.value,dispose:()=>{pending?.abort();window.removeEventListener("beforeunload",guard);},action(label,target=null) {
+      const control=node("button",label,"button quiet-button");
+      control.type="button";
+      control.setAttribute("aria-controls",panel.id);
+      control.addEventListener("click",()=>open(target,control));
+      return control;
+    }};
+  }
 
   function personalMemories(id,current,trigger) {
     const panel=node("section",undefined,"reading-receipts"), heading=node("h3","我的回忆"), intro=node("p",undefined,"quiet");
@@ -811,6 +988,11 @@ if (reading) {
     const memories=memoryReading(data,id,controller,current);
     if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     display.append(memories);
+    if (reportView) {
+      const actions=node("div",undefined,"page-actions reading-feedback-entry");
+      actions.append(reportView.action("反馈这个纪念空间"));
+      display.append(actions);
+    }
   }
   function edition(response) {
     const value=response.headers.get("Memora-Reading-Version");
@@ -879,12 +1061,14 @@ if (reading) {
       display=node("div");
       chapterIndex=makeChapterIndex();
       body.append(chapterIndex.nav,display);
+      if (data.hasReport===true) reportView=feedbackForm(id,current);
       renderDisplay(data,id,current);
       if (validComposer(data.composer)) {
         const write=writeMemory(data.composer,id,controller,current,api+"/m/"+id,data.hasPersonalMemories===true);
         chapter(write.querySelector("h2"),"reading-write");
         body.append(write);
       }
+      if (reportView) body.append(reportView.panel);
       if (document.hidden) shelter();
       else {showReading();focusResult(title);}
     } catch {
@@ -903,6 +1087,7 @@ if (reading) {
     if (retrying||sheltered.focus) status.focus({preventScroll:true});
     const active=()=>current===revision&&!controller.signal.aborted&&!document.hidden;
     const endAccess=()=>{
+      if (reportView?.draft().trim()) {closeRestricted("访问权限已结束。你可以先复制未确认的反馈说明，再联系念归。");return;}
       const moveFocus=document.activeElement===status;
       clear();
       fail("访问权限已结束。请重新打开亲友发来的邀请。");

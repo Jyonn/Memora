@@ -362,7 +362,7 @@ export async function setup(t, options = {}) {
     return async (path, body, {source = options.origin || origin, method = body === undefined ? "GET" : "POST", accept} = {}) => {
       const headers = {};
       if (cookies.size) headers.Cookie = [...cookies.entries()].map((pair)=>pair.join("=")).join("; ");
-      if (method==="POST") headers.Origin = source;
+      if (method==="POST" || path.startsWith("/api/v1/")) headers.Origin = source;
       if (accept) headers.Accept = accept;
       const payload = body instanceof FormData ? body : body!==undefined ? new URLSearchParams(body) : undefined;
       const response = await fetch(url+path,{method,body:payload,headers,redirect:"manual"});
@@ -638,9 +638,15 @@ test("visitor writes recheck invitation and session rights after waiting for the
   responseCode(personal,200);
   const [entry]=(await personal.json()).items;
   assert.equal(entry.body,"撤销时仍保留的投稿");
+  const report=await fetch(url+"/api/v1/memorials/"+id+"/report",{headers:{Origin:webOrigin,Cookie:first.cookie}});
+  responseCode(report,200);
+  const {ticket}=await report.json();
+  const lateReport=await openBody("report/send",first.cookie,{reason:"撤回访问之后不应保存",report_ticket:ticket},{pages:true});
   const lateWithdrawal=await openBody("my-memories/"+entry.id+"/withdraw",first.cookie,{proof:entry.proof},{pages:true});
   responseCode(await owner(last.revoke,{confirm:"yes"}),303);
   assert.equal((await lateWithdrawal()).code,404);
+  assert.equal((await lateReport()).code,404);
+  assert.equal(db.get("SELECT count(*) n FROM reports WHERE space=?",id).n,0);
   assert.equal(db.get("SELECT body FROM memories WHERE id=?",entry.id).body,entry.body);
   db.run("DELETE FROM memories WHERE id=?",entry.id);
   responseCode(await leaveMemory(owner,read,{memory:"仍有权限的浏览器可以继续"}),303);
@@ -1416,6 +1422,49 @@ test("photo feedback only links the original photo, even after removal",async t=
   responseCode(missing,404);
   assert.match(await missing.text(),/返回纪念空间反馈/);
   assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
+});
+
+test("Pages feedback tickets bind the browser and target without revealing the report to a family",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"memora-pages-feedback-"));
+  const dbPath=join(dir,"memora.sqlite"), webOrigin="https://www.example.org", notified=[];
+  const {client,outbox}=await setup(t,{dbPath,webOrigin,notifyReport:id=>{notified.push(id);}});
+  const db=openStore(dbPath);
+  t.after(()=>{db.close();return rm(dir,{recursive:true,force:true});});
+  const owner=client(), guest=client(), other=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"私密反馈合成空间"})).split("/edit")[0], id=base.split("/").at(-1);
+  const issued=await (await issueInvite(owner,base)).text();
+  const invite=issued.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const endpoint="/api/v1/memorials/"+id+"/report", photo=token(12), gone=token(12);
+  for (const target of [photo,gone]) db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",target,id,"不应返回的说明",Buffer.from("fixture"),Date.now());
+  const req=(reader,suffix="",body)=>reader(endpoint+suffix,body,{source:webOrigin});
+  assert.deepEqual((await req(guest)).headers.getSetCookie(),[]);
+  responseCode(await req(guest,"/photo/"+photo),404);
+  for (const reader of [guest,other]) responseCode(await reader(invite,{}),303);
+  const scope="/photo/"+photo, removed="/photo/"+gone;
+  const ready=await req(guest,scope);
+  assert.equal(ready.headers.get("cache-control"),"no-store");
+  assert.equal(ready.headers.get("referrer-policy"),"no-referrer");
+  const contents=await ready.json();
+  assert.deepEqual(Object.keys(contents),["ticket"]);
+  const form={reason:"给念归的合成隐私反馈",report_ticket:contents.ticket};
+  responseCode(await req(other,scope+"/send",form),409);
+  responseCode(await req(guest,"/send",form),409);
+  responseCode(await guest(endpoint+scope+"/send",form,{source:"https://unrelated.example.org"}),403);
+  assert.deepEqual(await (await req(guest,scope+"/send",form)).json(),{received:true});
+  db.run("DELETE FROM photos WHERE id=?",photo);
+  assert.deepEqual(await (await req(guest,scope+"/send",form)).json(),{received:true});
+  const next=(await (await req(guest,removed)).json()).ticket;
+  db.run("DELETE FROM photos WHERE id=?",gone);
+  assert.deepEqual(await (await req(guest,removed+"/send",{...form,report_ticket:next})).json(),{photoMissing:true});
+  assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
+  assert.equal(db.get("SELECT photo FROM report_photos").photo,photo);
+  assert.equal(notified.length,1);
+  assert.doesNotMatch(await (await owner("/m/"+id)).text(),/给念归的合成隐私反馈/);
+  const revoke=issued.match(/href="([^"]+\/revoke)"/)[1];
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  responseCode(await req(guest,scope+"/send",form),404);
 });
 
 test("large albums keep a short memorial preview and literal return paths within the same audience",async t=>{

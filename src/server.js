@@ -170,9 +170,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
     const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|memories|album|access|my-memories)|\/(my-memories)\/([A-Za-z\d_-]{16})\/withdraw)?$/);
+    const reporting = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})\/report(?:\/photo\/([A-Za-z\d_-]{16}))?(\/send)?$/);
     const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
     const sharing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/invites(?:\/(create)|\/([A-Za-z\d_-]{16})\/(show|revoke|renew))?$/);
-    const route = sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
+    const route = reporting?[reporting[3]?"POST":"GET","/api/memorial-report"]:sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
       reading?[["light","memory"].includes(reading[3])||reading[5]?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
@@ -479,12 +480,48 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         status:result,...extra,
       }),code,{localPhoto:section==="photos",resume:method==="POST"?"/spaces/"+s.id+"/edit?section="+section:undefined});
     }
-    function reportProof(id,expires,nonce,photo) {
+    function reportProof(id,expires,nonce,photo,binding) {
+      if (binding) return creationProof(secret,["reading-report-v1",id,photo||"",binding,expires,nonce]);
       return creationProof(secret,photo ? ["photo-report-ticket-v1",id,photo,expires,nonce] : ["report-ticket-v1",id,expires,nonce]);
     }
-    function reportFormTicket(id,expires,photo) {
+    function reportFormTicket(id,expires,photo,binding) {
       const nonce = token(12);
-      return [expires,nonce,reportProof(id,expires,nonce,photo)].join(".");
+      return [expires,nonce,reportProof(id,expires,nonce,photo,binding)].join(".");
+    }
+    function saveReport(id,photo,data,time,{required=false,binding}={}) {
+      const reason = field(data,"reason",{min:1,max:1000,label:"问题说明"});
+      const raw = data.get("report_ticket");
+      let key, proof, expires;
+      if (raw!==null || required || photo) {
+        const parts = raw?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
+        expires = Number(parts?.[1]);
+        if (!parts || !equals(parts[3],reportProof(id,expires,parts[2],photo,binding))) {
+          throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
+        }
+        if (expires<=time) {
+          if (binding) return "expired";
+          throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
+        }
+        key = digest(raw);
+        proof = creationProof(secret,["report-content-v1",key,reason]);
+      }
+      return db.transaction(()=>{
+        if (key) {
+          const prior = db.get("SELECT content_proof FROM report_submissions WHERE digest=?",key);
+          if (prior) {
+            if (!equals(prior.content_proof,proof)) throw new InputError("先前的反馈已提交，这次修改没有保存。若需要补充，请另发一条反馈。",409);
+            return "replayed";
+          }
+        }
+        if (photo && !db.get("SELECT 1 FROM photos WHERE id=? AND space=?",photo,id)) return "missing";
+        limit("report-ip",client,10,3600000,time);
+        const report = token(12);
+        db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,time);
+        if (photo) db.run("INSERT INTO report_photos VALUES(?,?)",report,photo);
+        if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,time);
+        if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
+        return "saved";
+      });
     }
     function displayedMemories(id,requested) {
       const perPage = 12;
@@ -607,6 +644,25 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (result.conflict) return apiReply(409,{error:result.conflict.error,current:result.current});
         return apiReply(200,result.current);
       }
+      if (reporting) {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const [,id,photo,send]=reporting;
+        const denied=()=>apiReply(404,{error:"现在无法反馈这个空间。请重新打开原邀请，或到「隐私与使用」联系念归。"});
+        const admitted=s=>accessible(s)&&(pilot||s.visibility==="private");
+        const binding=browser?"visitor:"+browser:email&&"session:"+digest(session);
+        if (!admitted(spaceById(id))||!binding) return denied();
+        if (!send) {
+          if (photo&&!db.get("SELECT 1 FROM photos WHERE id=? AND space=?",photo,id)) return apiReply(409,{photoMissing:true});
+          return apiReply(200,{ticket:reportFormTicket(id,now+dayMs,photo,binding)});
+        }
+        const data=await getForm(), time=Date.now();
+        if (!admitted(recheckRemembrance(id,time))) return denied();
+        const result=saveReport(id,photo,data,time,{required:true,binding});
+        if (result==="missing") return apiReply(409,{photoMissing:true});
+        if (result==="expired") return apiReply(409,{ticketExpired:true});
+        if (result==="saved") deliveries?.kick();
+        return apiReply(200,{received:true});
+      }
       if (reading) {
         res.setHeader("Referrer-Policy","no-referrer");
         const [,id,photoId,readingAction,withdrawalAction,withdrawalId]=reading, action=readingAction||withdrawalAction, s=spaceById(id);
@@ -694,7 +750,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const cover=photos.find(photo=>photo.cover);
         const memories=db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 4",id);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
-          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasPersonalMemories:true,hasMoreMemories:memories.length>3}:{}),
+          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasPersonalMemories:true,hasReport:true,hasMoreMemories:memories.length>3}:{}),
           cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
           memories:memories.slice(0,3)});
       }
@@ -1823,42 +1879,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           await getForm();
           const time = Date.now();
           if (!recheckRemembrance(id,time)) return reportJson ? remembranceReply(404,{error:"访问权限已变化，这次反馈没有保存。请先复制文字；若无法重新打开纪念空间，可到「隐私与使用」联系念归。"}) : notFound();
-          const reason = field(form,"reason",{min:1,max:1000,label:"问题说明"});
-          const raw = form.get("report_ticket");
-          let key, proof, expires;
-          if (raw!==null || reportJson || photoReport) {
-            const parts = raw?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
-            expires = Number(parts?.[1]);
-            if (!parts || expires<=time || !equals(parts[3],reportProof(id,expires,parts[2],photoReport))) {
-              throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
-            }
-            key = digest(raw);
-            proof = creationProof(secret,["report-content-v1",key,reason]);
-          }
-          const finish = () => {
-            const location = (photoReport?reportPath:base)+"?done=report"+(photoReport&&fromSheet?"&from=album":"")+"#report";
-            return reportJson ? remembranceReply(200,{location}) : go(location);
-          };
-          const reportId = db.transaction(()=>{
-            if (key) {
-              const prior = db.get("SELECT content_proof FROM report_submissions WHERE digest=?",key);
-              if (prior) {
-                if (!equals(prior.content_proof,proof)) throw new InputError("先前的反馈已提交，这次修改没有保存。若需要补充，请另发一条反馈。",409);
-                return null;
-              }
-            }
-            if (photoReport && !reportTarget()) throw new InputError("这张照片已无法打开，反馈未提交。你仍可以反馈空间的问题。",409);
-            limit("report-ip",client,10,3600000,time);
-            const report = token(12);
-            db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,time);
-            if (photoReport) db.run("INSERT INTO report_photos VALUES(?,?)",report,photoReport);
-            if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,time);
-            if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
-            return report;
-          });
-          if (!reportId) return finish();
-          deliveries?.kick();
-          return finish();
+          const result=saveReport(id,photoReport,form,time,{required:reportJson});
+          if (result==="missing") throw new InputError("这张照片已无法打开，反馈未提交。你仍可以反馈空间的问题。",409);
+          if (result==="saved") deliveries?.kick();
+          const location = (photoReport?reportPath:base)+"?done=report"+(photoReport&&fromSheet?"&from=album":"")+"#report";
+          return reportJson ? remembranceReply(200,{location}) : go(location);
         }
         return notFound();
       }
