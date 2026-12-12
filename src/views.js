@@ -178,8 +178,19 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
       (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s)+'</li>').join("")+'</ul></section>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
     (shared.length?'<section class="shared-spaces" data-space-group><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li data-space-title="'+h(s.name)+'" data-space-years="'+h(s.years)+'"><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.years?'<span class="quiet">'+h(s.years)+'</span>':'')+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s,true)+'</li>').join("")+'</ul></section>':"")+
     '<p class="quiet account-note">当前账号：'+h(email)+' · <a href="/account/security">账号安全</a></p>'+
-    (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
+    (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>'+link("/account/frienden/unlink","解除友间绑定","outline"):
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
+}
+
+export function friendenUnlink(email,{canConfirm,error}) {
+  const base="/account/frienden/unlink";
+  return page("账号安全","解除友间绑定","先用念归邮箱验证身份。完成后，友间不能再登录这个念归账号，但你仍可用邮箱验证码登录。",
+    notice(error,"error")+'<p class="quiet">验证码只会发往当前念归邮箱：<strong>'+h(email)+'</strong>。</p>'+
+    '<p>当前浏览器会保持登录，其他浏览器会退出。纪念空间、协管和已发出的邀请不变。</p>'+
+    form(base+"/send",button(canConfirm?"重新发送验证码":"发送解绑验证码","outline"),'class="page-actions"')+
+    (canConfirm?form(base+"/confirm",input("解绑邮件中的六位验证码","code","",'inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required')+
+      button("验证并解除绑定","danger-button"),'class="stack"'):"")+
+    '<div class="page-actions">'+link("/spaces","保留绑定，返回我的空间","quiet-button","back")+'</div>',"narrow");
 }
 
 export function accountSecurity(email,others,message,error) {

@@ -53,6 +53,7 @@ const feedback = {
   cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
   taken:"空间已交接给你，原有邀请已失效。需要时可以创建新邀请。",
   linked:"友间登录已绑定。下次可以直接使用友间登录。",
+  unlinked:"友间绑定已解除。当前浏览器保持登录，其他浏览器已退出。",
   sessionsEnded:"其他浏览器已退出，当前浏览器仍保持登录。",
   collaboratorAdded:"协管已加入，可以整理相册和审核回忆。",
   collaboratorDeclined:"已婉拒协管邀请。",
@@ -600,7 +601,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       if (!api && method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
-        for (const table of ["codes","login_flows","sessions","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["codes","login_flows","sessions","limits","handovers","frienden_attempts","frienden_unlinks"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM grants WHERE invite IN (SELECT id FROM invites WHERE expires<=?)",now);
         db.run("DELETE FROM invites WHERE expires<=?",now-expiredInviteRetention);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
@@ -1046,6 +1047,57 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         });
         return go("/account/security?done=sessionsEnded");
       }
+      if (["/account/frienden/unlink","/account/frienden/unlink/send","/account/frienden/unlink/confirm"].includes(path)) {
+        if (!email) return go("/login");
+        const base="/account/frienden/unlink", key=digest(session);
+        const binding=()=>db.get("SELECT subject FROM frienden_accounts WHERE email=?",email)?.subject;
+        const live=()=>db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",key,email,Date.now());
+        const challenge=()=>db.get("SELECT * FROM frienden_unlinks WHERE session=? AND expires>?",key,Date.now());
+        const review=(error,status=200)=>{
+          res.setHeader("Referrer-Policy","strict-origin");
+          const current=challenge();
+          return html("解除友间绑定",view.friendenUnlink(email,{canConfirm:Boolean(current?.attempts<6&&current.subject===binding()),error}),status);
+        };
+        if (!binding()) return notFound();
+        if (path===base) return method==="GET"?review():notFound();
+        if (method!=="POST") return notFound();
+        const data=await getForm();
+        const subject=binding();
+        if (!subject||!live()) return notFound();
+        const time=Date.now();
+        const proof=value=>creationProof(secret,["frienden-unlink-v1",key,subject,value]);
+        renderError=err=>review(err.message,err.status);
+        if (path.endsWith("/send")) {
+          const current=challenge();
+          if (current?.issued>time-60000) return review("刚刚已请求验证码，请稍等一分钟再重发。",429);
+          limit("send-ip",client,30,3600000,time);
+          limit("send-email",email,5,3600000,time);
+          const value=code(), hash=proof(value);
+          db.run("INSERT OR REPLACE INTO frienden_unlinks VALUES(?,?,?,?,?,0)",key,subject,hash,time,time+600000);
+          try {await sendCode(email,value,"frienden-unlink");}
+          catch {
+            db.run("DELETE FROM frienden_unlinks WHERE session=? AND digest=?",key,hash);
+            return review("没有确认验证码已发送。如果稍后收到，请忽略并重新发送。",503);
+          }
+          return go(base);
+        }
+        limit("verify-ip",client,90,900000,time);
+        const current=challenge(), value=bounded(data,"code",20).trim();
+        if (!current||current.subject!==subject||current.attempts>=6) return review("此验证码已失效，请重新发送。",409);
+        if (!/^\d{6}$/.test(value)||!equals(current.digest,proof(value))) {
+          db.run("UPDATE frienden_unlinks SET attempts=attempts+1 WHERE session=?",key);
+          return review("验证码不正确。请核对解除绑定邮件里的六位数字。",400);
+        }
+        db.transaction(()=>{
+          db.run("DELETE FROM frienden_accounts WHERE subject=? AND email=?",subject,email);
+          db.run("DELETE FROM frienden_attempts WHERE account=?",email);
+          db.run("DELETE FROM codes WHERE email=?",email);
+          db.run("DELETE FROM sessions WHERE email=?",email);
+          signIn(email);
+        });
+        if (current[oauthName]) issue(oauthName,"",0);
+        return go("/account/security?done=unlinked");
+      }
       const handover = path.match(/^\/handover\/([A-Za-z\d_-]{16})(?:\/(verify|accept|decline))?$/);
       if (handover) {
         if (!email) return go("/login");
@@ -1147,13 +1199,13 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
           const incoming = db.all("SELECT h.id,h.expires,h.sender FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now).filter(item=>enrolled(item.sender));
-          const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
+          const linked = Boolean(db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
           const shared = db.all("SELECT s.id,s.name,s.years,s.visibility,s.owner,c.accepted,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted>0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.accepted DESC",email).filter(item=>enrolled(item.owner));
           const requests = db.all("SELECT c.id,c.sender,c.expires FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.expires",email,now).filter(item=>enrolled(item.sender));
           const owned = db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM active_spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email);
           if (api) return apiReply(200,{owned,shared:shared.map(({id,name,years,visibility,pending})=>({id,name,years,visibility,pending})),
             incoming:{handover:incoming.length,collaboration:requests.length}});
-          return html("我的纪念空间",view.dashboard(owned,email,msg,incoming,frienden?{linked}:null,{shared,requests}));
+          return html("我的纪念空间",view.dashboard(owned,email,msg,incoming,frienden||linked?{linked}:null,{shared,requests}));
         }
         function creation(extra={},code=200) {
           const stored = currentDraft(db,email,"new");
@@ -1959,7 +2011,9 @@ function start(env) {
   const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
     releaseCommit:production?installedRelease():undefined,
     trustProxy,
-    sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
+    sendCode:production?(to,value,purpose)=>purpose==="frienden-unlink"?
+      mail(to,"念归解除友间绑定验证码",value+" 用于解除念归与友间的绑定，不用于登录。10 分钟内有效。若非本人操作，请忽略。"):
+      mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,
   });
   app.server.listen(port,host,()=>console.log("念归："+origin));

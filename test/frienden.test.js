@@ -6,6 +6,7 @@ import { createApp } from "../src/server.js";
 import { verifyFriendenRegistration } from "../src/frienden.js";
 import { buildPages } from "../ops/build-pages.js";
 import { checkFriendenIngress } from "../ops/check-frienden.js";
+import { openStore } from "../src/store.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,10 +46,12 @@ test("Frienden verification reads only dedicated email-scope registration metada
 test("Frienden uses only verified email and binds explicitly without changing account ownership", async(t)=>{
   const origin = "https://memora.example.org";
   const webOrigin = "https://www.example.org";
+  const temp=await mkdtemp(join(tmpdir(),"memora-frienden-account-"));
+  const dbPath=join(temp,"memora.sqlite");
   const clientId = "memora-test";
   const authorizationCode = "test_authorization_code";
   const accessToken = "test-only-bearer-token";
-  let expectedChallenge, identity, exchanged = 0, revoked = 0, fetchedIdentity = 0, code, verificationRequired = false, tokenScope = "email";
+  let expectedChallenge, identity, exchanged = 0, revoked = 0, fetchedIdentity = 0, code, purpose, verificationRequired = false, tokenScope = "email";
   const frienden = {
     clientId, authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
     async fetch(url,options) {
@@ -74,11 +77,11 @@ test("Frienden uses only verified email and binds explicitly without changing ac
       return Response.json({...identity,nickname:"don't retain this",phone:"don't read this"});
     },
   };
-  const app = createApp({origin,webOrigin,frienden,secret:"test-only",sendCode:(_email,value)=>{code=value;}});
+  const app = createApp({origin,webOrigin,dbPath,frienden,secret:"test-only",sendCode:(_email,value,label)=>{code=value;purpose=label;}});
   app.server.listen(0,"127.0.0.1");
   await once(app.server,"listening");
   const address = "http://127.0.0.1:"+app.server.address().port;
-  t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();});
+  t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();await rm(temp,{recursive:true,force:true});});
   function browser() {
     const jar = new Map();
     return async (path,body,source)=>{
@@ -181,6 +184,44 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   const returning=browser();
   path=await start(returning,{entry:"web"});
   assert.equal((await returning(path)).headers.get("location"),webOrigin+"/spaces/");
+  const unlink="/account/frienden/unlink", cookieHolder=browser();
+  identity={email:"old@example.org",email_verified:true,sub:"sermo:1:20"};
+  path=await start(cookieHolder);
+  assert.equal((await cookieHolder(path)).status,303);
+  assert.equal((await cookieHolder(edit)).status,200);
+  assert.match(await (await existing("/spaces")).text(),/解除友间绑定/);
+  const confirmation=await existing(unlink);
+  assert.equal(confirmation.status,200);
+  assert.equal(confirmation.headers.get("cache-control"),"no-store");
+  assert.doesNotMatch(await confirmation.text(),/验证并解除绑定/);
+  assert.equal((await existing(unlink+"/send",{},webOrigin)).status,403);
+  assert.equal((await existing(unlink+"/send",{email:"wrong@example.org"})).status,303);
+  let unlinkCode=code;
+  assert.equal(purpose,"frienden-unlink");
+  assert.equal((await existing(unlink+"/send",{})).status,429);
+  assert.match(await (await existing(unlink)).text(),/验证并解除绑定/);
+  assert.equal((await cookieHolder(unlink+"/confirm",{code:unlinkCode})).status,409);
+  assert.equal((await existing(unlink+"/confirm",{code:unlinkCode==="000000"?"999999":"000000"})).status,400);
+  const opened=openStore(dbPath);
+  try {opened.run("UPDATE frienden_unlinks SET expires=?",Date.now()-1);}
+  finally {opened.close();}
+  assert.equal((await existing(unlink+"/confirm",{code:unlinkCode})).status,409);
+  assert.equal((await existing(unlink+"/send",{})).status,303);
+  unlinkCode=code;
+  const pendingLink=await start(cookieHolder,{mode:"link"});
+  const disconnected=await existing(unlink+"/confirm",{code:unlinkCode});
+  assert.equal(disconnected.status,303);
+  assert.equal(disconnected.headers.get("location"),"/account/security?done=unlinked");
+  assert.match(await (await existing(disconnected.headers.get("location"))).text(),/友间绑定已解除/);
+  assert.equal((await existing(edit)).status,200);
+  assert.equal((await existing(unlink+"/confirm",{code:unlinkCode})).status,404);
+  assert.equal((await cookieHolder(edit)).status,404);
+  assert.equal((await cookieHolder(pendingLink)).status,400);
+  const detached=browser();
+  path=await start(detached);
+  assert.equal((await detached(path)).status,409);
+  await login(detached,"old@example.org");
+  assert.equal((await detached(edit)).status,200);
 });
 
 test("the read-only OAuth launch check verifies the built entry, backend configuration and callback guard",async t=>{

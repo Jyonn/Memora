@@ -62,6 +62,7 @@ export async function recover({snapshot, current, output}) {
     `).get();
     candidate.exec(`
       BEGIN IMMEDIATE;
+      DELETE FROM frienden_unlinks;
       DELETE FROM sessions;
       DELETE FROM codes;
       DELETE FROM frienden_attempts;

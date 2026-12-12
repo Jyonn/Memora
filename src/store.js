@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export const databaseVersion = 5;
+export const databaseVersion = 6;
 
 export function verifyDatabaseVersion(db) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
@@ -59,6 +59,11 @@ function initialize(db) {
     CREATE TABLE IF NOT EXISTS frienden_attempts (
       digest TEXT PRIMARY KEY, state TEXT NOT NULL, verifier TEXT NOT NULL,
       account TEXT NOT NULL, destination TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS frienden_unlinks (
+      session TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,
+      subject TEXT NOT NULL, digest TEXT NOT NULL, issued INTEGER NOT NULL,
+      expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS handovers (
       id TEXT PRIMARY KEY, space TEXT NOT NULL UNIQUE REFERENCES spaces(id) ON DELETE CASCADE,
