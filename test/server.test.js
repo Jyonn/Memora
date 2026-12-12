@@ -199,7 +199,7 @@ test("private content and photos are protected; guests can remember and lose acc
   const admin = await (await owner(moderation)).text();
   const approve = admin.match(/action="([^"]+\/approve)"/)[1];
   responseCode(await guest(approve,{}),404);
-  responseCode(await owner(approve,{}),303);
+  responseCode(await owner(approve,{review_scope:"private"}),303);
   assert.match(await (await guest(path)).text(),/春日还是会想你。/);
   assert.match(await (await otherGuest(path)).text(),/春日还是会想你。/);
   responseCode(await guest(path+"/memory",{author:"小满",memory:"很快会撤回的留言。"}),303);
@@ -210,7 +210,7 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await guest(path+"/memory",{author:"小满",memory:"已展示也可以撤回。"}),303);
   const publishedWithdrawal = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   const approvedPath = (await (await owner(moderation)).text()).match(/action="([^"]+\/approve)"/)[1];
-  responseCode(await owner(approvedPath,{}),303);
+  responseCode(await owner(approvedPath,{review_scope:"private"}),303);
   assert.match(await (await otherGuest(path)).text(),/已展示也可以撤回。/);
   responseCode(await guest(publishedWithdrawal,{}),303);
   assert.ok(!(await (await otherGuest(path)).text()).includes("已展示也可以撤回。"));
@@ -424,6 +424,40 @@ test("handover requires the chosen account and independently shared proof; exist
   assert.match(await (await recipient(path)).text(),/要和照片一起保存的故事/);
   responseCode(await recipient(base+"/export"),200);
   responseCode(await recipient(base+"/invites",{}),201);
+});
+
+test("memory moderation respects the reviewed audience and requires a separate removal confirmation",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner=client(), guest=client(), stranger=client(), email=addresses[0];
+  responseCode(await owner("/login/send",{email}),200);
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"外婆的相册"})).split("?")[0].replace(/\/edit$/,"");
+  const memorial=base.replace("/spaces/","/m/"), review=base+"/edit?section=moderation";
+  const invitation = await (await owner(base+"/invites",{})).text();
+  const invite=invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const story="她总是先叫我们吃饭。";
+  responseCode(await guest(memorial+"/memory",{memory:story,author:"亲友"}),303);
+  const screen = await (await owner(review)).text();
+  const approve=screen.match(/action="([^"]+\/approve)"/)[1];
+  const remove=screen.match(/href="([^"]+\/memories\/[^"]+\/delete)"/)[1];
+  assert.match(screen,/这是私密空间/);
+  const visibility = await (await owner(base+"/visibility",{visibility:"public"})).text();
+  responseCode(await owner(base+"/visibility",disclosureForm(visibility)),303);
+  const stale = await owner(approve,{review_scope:"private"});
+  responseCode(stale,409);
+  assert.match(await stale.text(),/空间展示范围已变化/);
+  assert.doesNotMatch(await (await stranger(memorial)).text(),new RegExp(story));
+  responseCode(await owner(approve,{review_scope:"public"}),303);
+  assert.match(await (await stranger(memorial)).text(),new RegExp(story));
+  responseCode(await stranger(remove),404);
+  const confirmation = await owner(remove);
+  responseCode(confirmation,200);
+  assert.match(await confirmation.text(),new RegExp(story));
+  responseCode(await owner(remove,{}),400);
+  assert.match(await (await stranger(memorial)).text(),new RegExp(story));
+  responseCode(await owner(remove,{confirm:"yes"}),303);
+  assert.doesNotMatch(await (await stranger(memorial)).text(),new RegExp(story));
 });
 
 test("approved memories can be read beyond the first page without revealing pending submissions", async(t)=>{
@@ -707,7 +741,7 @@ test("family collaborators can curate but never change sharing, ownership or dat
   responseCode(await visitor(memorial+"/memory",{author:"朋友",memory:"一段等待审核的回忆"}),303);
   const review = await (await helper(edit+"?section=moderation")).text();
   const approve = review.match(/action="([^"]+\/approve)"/)[1];
-  responseCode(await helper(approve,{}),303);
+  responseCode(await helper(approve,{review_scope:"private"}),303);
   assert.match(await (await visitor(memorial)).text(),/一段等待审核的回忆/);
   const team = await (await owner(edit+"?section=team")).text();
   const revoke = team.match(/href="([^"]+\/remove)"/)[1];

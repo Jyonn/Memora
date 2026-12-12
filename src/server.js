@@ -509,6 +509,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const section = sectionFor(action);
         const after = (done) => go(edit+"?section="+section+"&done="+done);
         const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete)$/);
+        const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
         function newInvite(label,expires) {
@@ -549,6 +550,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (photoAction && photoAction[2]==="delete") {
             const record = db.get("SELECT id,caption,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
             return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
+          }
+          if (mod?.[2]==="delete") {
+            const record = db.get("SELECT id,body,author,approved FROM memories WHERE id=? AND space=?",mod[1],id);
+            return record ? html("移除回忆",view.confirmMemoryRemoval(s,record)) : notFound();
           }
           if (action!=="export") return notFound();
           const {owner,revision,scope_revision,deleted_at,...details} = s;
@@ -722,10 +727,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (operation==="caption") return go(edit+"?section=photos&done=caption#photo-"+photoId);
           return after(operation==="cover"?"cover":"removed");
         }
-        const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         if (mod) {
+          const data = await managementForm();
+          if (mod[2]==="delete" && data.get("confirm")!=="yes") throw new InputError("尚未确认移除，这段回忆没有改变。",400);
           const changed = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
+            if (mod[2]==="approve" && data.get("review_scope")!==s.visibility) throw new InputError("空间展示范围已变化。请核对当前范围后，再决定是否展示这段回忆。",409);
             const changed = mod[2]==="approve" ? db.run("UPDATE memories SET approved=1 WHERE id=? AND space=? AND approved=0",mod[1],id) : db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
             if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return changed;

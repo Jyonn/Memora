@@ -274,15 +274,23 @@ export function confirmInviteChange(s,invite,operation) {
       link(base+'/edit?section=sharing',"先保留原邀请","outline")+'</div>','class="stack"'),"narrow");
 }
 
-function workspaceModeration({pending,approved}, base) {
+function workspaceModeration({pending,approved}, base, visibility) {
   function list(items, isPending) {
     if (!items.length) return '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
     return '<ul class="entry-list">'+items.map(m=>record(m,
-      '<div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',button("通过并展示","outline")):"")+
-      form(base+'/memories/'+m.id+'/delete',button("移除留言","quiet-button"))+'</div>')).join("")+'</ul>';
+      '<div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',hidden("review_scope",visibility)+button("通过并展示","outline")):"")+
+      link(base+'/memories/'+m.id+'/delete',"移除留言","quiet-button")+'</div>')).join("")+'</ul>';
   }
-  return '<p>访客的回忆只有经过你的确认才会展示。你可以不展示，也可以随时移除。</p><h3>待审核 · '+pending.length+'</h3>'+list(pending,true)+
+  const audience = visibility==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友能看到。";
+  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+audience+'</p><h3>待审核 · '+pending.length+'</h3>'+list(pending,true)+
     '<details class="manage-fold"><summary>已展示的回忆 · '+approved.length+'</summary>'+list(approved,false)+'</details>';
+}
+
+export function confirmMemoryRemoval(s,item) {
+  const base = "/spaces/"+s.id;
+  return page("审核回忆","移除这段回忆？",item.approved?"移除后，亲友将不能再从纪念空间读到这段回忆。":"移除后，这段回忆将从待审核列表移除，不会展示给其他亲友。",
+    '<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">移除后不可恢复。</p>'+
+    form(base+'/memories/'+item.id+'/delete',hidden("confirm","yes")+'<div class="page-actions">'+link(base+'/edit?section=moderation',"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
 function workspaceHandover({handover,handoverProof,error},base) {
@@ -309,7 +317,7 @@ export function manage(s, options) {
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
-    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base),
+    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base,s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       (photos.length<24?form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-formats"')+
       '<p class="quiet photo-formats" id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG；只改文件名不会转换格式。</p>'+

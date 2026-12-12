@@ -284,6 +284,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await family.getByRole("button",{name:"通过并展示"}).click();
   await friend.reload();
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
+  await family.getByText("已展示的回忆 · 1",{exact:true}).click();
+  await family.getByRole("link",{name:"移除留言",exact:true}).click();
+  await family.getByRole("heading",{name:"移除这段回忆？"}).waitFor();
+  await checkAccessibility(family);
+  await family.getByRole("link",{name:"保留这段回忆"}).click();
+  await family.getByRole("heading",{name:"回忆审核",exact:true}).waitFor();
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
   await family.getByRole("link",{name:"撤销这条邀请"}).click();
   await family.getByRole("heading",{name:"撤销这条邀请？"}).waitFor();
