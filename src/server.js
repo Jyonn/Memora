@@ -170,7 +170,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const api = url.pathname.startsWith("/api/v1/");
     const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album|access))?$/);
     const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
-    const route = editing?[editing[2]?"POST":"GET","/api/space-story"]:
+    const sharing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/invites(?:\/(create)|\/([A-Za-z\d_-]{16})\/(show|revoke))?$/);
+    const route = sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
       reading?[["light","memory"].includes(reading[3])?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
@@ -349,6 +350,40 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     function inviteResult(invite) {
       return {id:invite.id,address:origin+"/i/"+inviteToken(invite.id,invite.space),label:invite.label,expires:invite.expires};
     }
+    function inviteTicketFor(s) {
+      const expires=Date.now()+dayMs, nonce=token(12);
+      return [expires,nonce,inviteCreationProof(secret,s,session,expires,nonce)].join(".");
+    }
+    function newInvite(id,label,expires) {
+      const inviteId=token(12), raw=inviteToken(inviteId,id);
+      db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(raw),id,expires,label);
+      return {id:inviteId,address:origin+"/i/"+raw,label,expires};
+    }
+    function createInvitation(s,data,keepTicket) {
+      const id=s.id, raw=data.get("invite_ticket")||"", time=Date.now();
+      const parts=raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/), expires=Number(parts?.[1]);
+      if (!parts||expires<=time||!equals(parts[3],inviteCreationProof(secret,s,session,expires,parts[2]))) {
+        throw new InputError("这份表单已失效，未生成新邀请。请先核对有效邀请，再决定是否生成。",409);
+      }
+      keepTicket?.(raw);
+      const label=field(data,"label",{max:40,label:"邀请备注"}), days=data.get("days")||"";
+      if (!inviteDays.has(days)) throw new InputError("请选择有效期。");
+      const key=digest(raw), proof=creationProof(secret,["invite-content-v1",key,label,days]);
+      const prior=db.get("SELECT r.content_proof,i.* FROM invite_creations r LEFT JOIN invites i ON i.id=r.invite WHERE r.digest=?",key);
+      if (prior) {
+        if (!prior.id||prior.expires<=time||!replayable(prior)) throw new InputError("这次邀请已处理，但链接已不可用。未生成新邀请。",409);
+        if (!equals(prior.content_proof,proof)) throw new InputError("原来的邀请已生成，这次改动未保存。请核对有效邀请。",409);
+        return inviteResult(prior);
+      }
+      if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,time).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
+      const invite=newInvite(id,label,time+Number(days)*dayMs);
+      db.run("INSERT INTO invite_creations VALUES(?,?,?,?)",key,proof,invite.id,expires);
+      return invite;
+    }
+    function activeInvites(id,time=Date.now()) {
+      return db.all("SELECT id,space,digest,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires,id",id,time)
+        .map(invite=>({id:invite.id,label:invite.label,expires:invite.expires,reusable:replayable(invite)}));
+    }
     function management(s, extra = {}, code = 200) {
       const section = extra.section || (workspaceSections.has(url.searchParams.get("section")) ? url.searchParams.get("section") : "overview");
       const role = roleFor(s);
@@ -379,8 +414,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const team = section==="team"?db.all("SELECT * FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[];
       let inviteTicket, fresh;
       if (section==="sharing" && !restricted) {
-        const expires = Date.now()+dayMs, nonce = token(12);
-        inviteTicket = [expires,nonce,inviteCreationProof(secret,s,session,expires,nonce)].join(".");
+        inviteTicket=inviteTicketFor(s);
         const ready = method==="GET" ? url.searchParams.get("ready") || "" : "";
         if (/^[A-Za-z\d_-]{16}$/.test(ready)) {
           const invite = db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",ready,s.id,now);
@@ -477,6 +511,28 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
       if (email && !enrolled(email)) email = "";
+      if (sharing) {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const [,id,create,inviteId,operation]=sharing;
+        const denied=()=>apiReply(404,{error:"现在无法管理这个空间的邀请。"});
+        const allowed=s=>roleFor(s)==="owner"&&!db.get("SELECT 1 FROM restrictions WHERE space=?",id);
+        if (!email) return apiReply(401,{error:"请先登录念归。"});
+        const initial=spaceById(id);
+        if (!allowed(initial)) return denied();
+        if (method==="GET") return apiReply(200,{name:initial.name,invites:activeInvites(id),ticket:inviteTicketFor(initial),public:!pilot&&initial.visibility==="public"});
+        const data=await getForm();
+        const result=db.transaction(()=>{
+          const s=spaceById(id);
+          if (!allowed(s)||!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return null;
+          if (create) return {invite:createInvitation(s,data),ticket:inviteTicketFor(s),invites:activeInvites(id)};
+          const invite=db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteId,id,Date.now());
+          if (operation==="show") return invite&&replayable(invite)?{invite:inviteResult(invite)}:null;
+          if (data.get("confirm")!=="yes") throw new InputError("请先确认撤销这条邀请。",400);
+          if (invite) db.run("DELETE FROM invites WHERE id=? AND space=?",inviteId,id);
+          return {revoked:true,invites:activeInvites(id)};
+        });
+        return result?apiReply(200,result):denied();
+      }
       if (editing) {
         res.setHeader("Referrer-Policy","no-referrer");
         const [,id]=editing;
@@ -1003,12 +1059,6 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew|scan)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
         const revealFamily = action.match(/^(handover|team)\/([A-Za-z\d_-]{16})\/show$/);
-        function newInvite(label,expires) {
-          const inviteId = token(12);
-          const raw = inviteToken(inviteId,id);
-          db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(raw),id,expires,label);
-          return {id:inviteId,address:origin+"/i/"+raw,label,expires};
-        }
         function selectedInvite() {
           const time = Date.now();
           return inviteAction[2]==="renew" ? db.get("SELECT id,label,expires FROM invites WHERE id=? AND space=? AND expires<=? AND expires>?",inviteAction[1],id,time,time-expiredInviteRetention) :
@@ -1273,33 +1323,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const inviteId = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变，请返回我的空间。",403);
             if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
-            const raw = data.get("invite_ticket") || "";
-            const parts = raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
-            const expires = Number(parts?.[1]);
-            const time = Date.now();
-            if (!parts || expires<=time || !equals(parts[3],inviteCreationProof(secret,s,session,expires,parts[2]))) {
-              throw new InputError("这份表单已失效，未生成新邀请。请先核对有效邀请，再决定是否生成。",409);
-            }
-            keptInviteTicket = raw;
-            const label = field(data,"label",{max:40,label:"邀请备注"});
-            const days = data.get("days") || "";
-            if (!inviteDays.has(days)) throw new InputError("请选择有效期。");
-            const key = digest(raw);
-            const proof = creationProof(secret,["invite-content-v1",key,label,days]);
-            const prior = db.get("SELECT r.content_proof,i.* FROM invite_creations r LEFT JOIN invites i ON i.id=r.invite WHERE r.digest=?",key);
-            if (prior) {
-              if (!prior.id || prior.expires<=time || !replayable(prior)) {
-                throw new InputError("这次邀请已处理，但链接已不可用。未生成新邀请。",409);
-              }
-              if (!equals(prior.content_proof,proof)) {
-                throw new InputError("原来的邀请已生成，这次改动未保存。请核对有效邀请。",409);
-              }
-              return prior.id;
-            }
-            if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,time).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
-            const invite = newInvite(label,time+Number(days)*dayMs);
-            db.run("INSERT INTO invite_creations VALUES(?,?,?,?)",key,proof,invite.id,expires);
-            return invite.id;
+            const result=createInvitation(s,data,ticket=>{keptInviteTicket=ticket;});
+            return result.id;
           });
           const destination = edit+"?section=sharing&ready="+inviteId;
           return inviteJson ? managementReply(200,{location:destination}) : go(destination);
@@ -1324,11 +1349,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
               const time = Date.now();
               if (db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,time).n>=20) throw new InputError("已有 20 条有效邀请。请先撤销不需要的链接，再续发。");
               db.run("DELETE FROM invites WHERE id=? AND space=?",invite.id,id);
-              return newInvite(invite.label,time+Number(days)*dayMs);
+              return newInvite(id,invite.label,time+Number(days)*dayMs);
             }
             db.run("DELETE FROM invites WHERE id=? AND space=?",invite.id,id);
             if (operation==="revoke") return "revoked";
-            return newInvite(invite.label,invite.expires);
+            return newInvite(id,invite.label,invite.expires);
           });
           if (!result) return notFound();
           return result==="revoked" ? after("revoked") : management(s,{section,status:"",fresh:result},operation==="show"?200:201);

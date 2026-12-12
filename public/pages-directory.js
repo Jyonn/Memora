@@ -52,7 +52,11 @@ if (directory) {
       if (!shared) {
         const story=link("/story/#"+record.id,"编辑故事","button quiet-button");
         story.setAttribute("aria-label","编辑故事："+record.name);
-        item.append(story);
+        const sharing=link("/sharing/#"+record.id,"邀请亲友","button quiet-button");
+        sharing.setAttribute("aria-label","邀请亲友："+record.name);
+        const actions=node("div",undefined,"page-actions");
+        actions.append(manage,story,sharing);
+        item.append(actions);
       }
       list.append(item);
       items.push({item,words:normalize(record.name)+" "+normalize(years)});

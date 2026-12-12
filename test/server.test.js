@@ -119,6 +119,42 @@ test("the Pages story editor is owner-only, compare-and-save, and never touches 
   } finally {db.close();}
 });
 
+test("Pages invitation management never lists secrets and can safely recover and revoke the original link",async t=>{
+  const webOrigin="https://www.example.org", {client,outbox,url}=await setup(t,{webOrigin});
+  const owner=client(), guest=client(), other=client();
+  await owner("/login/send",{email:addresses[0]});
+  const signed=await owner("/login/verify",{email:addresses[0],code:outbox.get(addresses[0])});
+  const cookie=signed.headers.getSetCookie()[0].split(";")[0];
+  await other("/login/send",{email:addresses[1]});
+  const outsider=(await other("/login/verify",{email:addresses[1],code:outbox.get(addresses[1])})).headers.getSetCookie()[0].split(";")[0];
+  const id=location(await owner("/spaces",{name:"测试邀请管理"})).split("/")[2];
+  const query=(path="",body,visitor=cookie,source=webOrigin)=>fetch(url+"/api/v1/spaces/"+id+"/invites"+path,{headers:{Origin:source,Cookie:visitor},
+    ...(body?{method:"POST",body:new URLSearchParams(body)}:{})});
+  responseCode(await query("",null,""),401);
+  responseCode(await query("",null,outsider),404);
+  responseCode(await query("",null,cookie,"https://unrelated.example.org"),403);
+  const first=await query();
+  assert.equal(first.headers.get("cache-control"),"no-store");
+  const {ticket}=await first.json(), fields={label:"仅家属可见",days:"7",invite_ticket:ticket};
+  const generated=await (await query("/create",fields)).json();
+  assert.equal((await (await query("/create",fields)).json()).invite.address,generated.invite.address);
+  responseCode(await query("/create",{...fields,days:"30"}),409);
+  const snapshot=await (await query()).json();
+  assert.deepEqual(snapshot.invites,[{id:generated.invite.id,label:fields.label,expires:generated.invite.expires,reusable:true}]);
+  assert.doesNotMatch(JSON.stringify(snapshot),/\/i\//);
+  const invitation=new URL(generated.invite.address).pathname, manage="/"+generated.invite.id;
+  assert.deepEqual((await (await query(manage+"/show",{})).json()).invite,generated.invite);
+  responseCode(await guest(invitation,{}),303);
+  responseCode(await guest("/m/"+id),200);
+  responseCode(await query(manage+"/revoke",{}),400);
+  responseCode(await guest("/m/"+id),200);
+  assert.deepEqual(await (await query(manage+"/revoke",{confirm:"yes"})).json(),{revoked:true,invites:[]});
+  responseCode(await guest("/m/"+id),404);
+  responseCode(await guest(invitation),404);
+  responseCode(await query(manage+"/show",{}),404);
+  responseCode(await query("/create",fields),409);
+});
+
 test("Pages invite preview does not disclose the memorial and acceptance binds the existing visitor cookie",async t=>{
   const webOrigin="https://www.example.org";
   const dir=await mkdtemp(join(tmpdir(),"memora-reading-"));

@@ -121,6 +121,19 @@ export function pagesStory(api) {
     '<div class="page-actions"><a class="button outline" hidden data-story-full>打开完整管理页</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>');
 }
 
+export function pagesSharing(api) {
+  return page("亲友邀请","邀请亲友","准备好了，就把这份邀请发给信任的亲友。受邀的人不用注册。",
+    '<div data-pages-sharing data-api="'+h(api)+'"><p class="quiet" role="status" data-invite-progress></p><p class="notice error" role="alert" tabindex="-1" hidden data-invite-problem></p>'+
+    '<section hidden data-share-space><h2 data-share-name></h2><p class="quiet" hidden data-public-hint>这个空间已公开。撤销邀请不会关闭公开地址；修改可见范围请打开完整权限管理。</p>'+
+    '<section class="invite-result share-ready" hidden data-share-result><h3 tabindex="-1">可发给亲友的邀请</h3><p class="quiet" data-share-expiry></p>'+
+    '<label class="field"><span>邀请链接</span><input readonly spellcheck="false" autocomplete="off" id="pages-share-address"></label><div class="page-actions" data-share-tools>'+
+    shareTools("pages-share-address",{copy:"复制邀请链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+'</div></section>'+
+    '<form method="post" class="stack" data-invite-compose>'+input("邀请备注 · 仅你可见","label","",'maxlength="40" placeholder="例如：家人群"')+inviteDuration(7)+
+    '<div class="page-actions">'+button("生成邀请链接","primary","plus")+'<button type="button" class="button quiet-button" data-refresh-invites>刷新列表</button></div></form>'+
+    '<section class="subsection"><h3>有效邀请</h3><div data-invite-list></div></section></section>'+
+    '<div class="page-actions"><a class="button outline" hidden data-share-settings>打开完整权限管理</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>',"narrow");
+}
+
 export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false, expired=false, syntheticCode, syntheticEmails}) {
   const tail = hidden("next",next)+hidden("continue_in_browser","yes");
   const dev = rehearsal ? '<small class="quiet">请使用验收邮箱，不会发送真实邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";

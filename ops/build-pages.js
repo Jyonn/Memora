@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { album, albumSheet, home, layout, memorial, pagesDirectory, pagesInvitation, pagesMemorial, pagesStart, pagesStory, problem } from "../src/views.js";
+import { album, albumSheet, home, layout, memorial, pagesDirectory, pagesInvitation, pagesMemorial, pagesSharing, pagesStart, pagesStory, problem } from "../src/views.js";
 import { example, examplePhotos, exampleMemories } from "../src/example.js";
 
 export const appHost = "https://api.memora.jyonn.space";
@@ -47,6 +47,7 @@ export async function buildPages(output,{api=appHost,enableStart=false}={}) {
       ["start","开始",pagesStart(api),"pages-start.js"],
       ["spaces","我的纪念空间",pagesDirectory(api),"pages-directory.js"],
       ["story","整理纪念故事",pagesStory(api),"pages-story.js"],
+      ["sharing","邀请亲友",pagesSharing(api),"pages-sharing.js"],
       ["invite","亲友邀请",pagesInvitation(api),"pages-invite.js",{invited:true}],
       ["remember","纪念空间",pagesMemorial(api),"pages-reading.js",{}],
     ]) {
@@ -67,7 +68,7 @@ export async function buildPages(output,{api=appHost,enableStart=false}={}) {
   }
   await document("404.html","找不到页面",problem("这个页面暂时无法打开","如果你收到的是亲友邀请，请回到原消息，打开收到的完整链接。"));
   await put(".nojekyll","");
-  await put("robots.txt","User-agent: *\nDisallow: /example/\nDisallow: /start/\nDisallow: /spaces/\nDisallow: /story/\nDisallow: /invite/\nDisallow: /remember/\nDisallow: /device-cleared/\n");
+  await put("robots.txt","User-agent: *\nDisallow: /example/\nDisallow: /start/\nDisallow: /spaces/\nDisallow: /story/\nDisallow: /sharing/\nDisallow: /invite/\nDisallow: /remember/\nDisallow: /device-cleared/\n");
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {

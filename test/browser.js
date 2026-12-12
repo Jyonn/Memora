@@ -1384,6 +1384,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const consentPath="/fixture/frienden";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
     "/story/":"story/index.html","/pages-story.js":"pages-story.js",
+    "/sharing/":"sharing/index.html","/pages-sharing.js":"pages-sharing.js",
     "/device-cleared/":"device-cleared/index.html","/pages-device.js":"pages-device.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
@@ -1462,12 +1463,21 @@ test("static Pages signs in across origins and creates a private memorial",{time
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
     }
   } finally {db.close();}
-  const sharing=origin+"/spaces/"+id+"/edit?section=sharing";
-  await page.goto(sharing);
+  const sharing=webOrigin+"/sharing/#"+id;
+  await page.goto(webOrigin+"/spaces/");
+  await page.getByRole("link",{name:"邀请亲友：Pages 合成纪念",exact:true}).click();
+  assert.equal(page.url(),sharing);
   await page.getByLabel("邀请备注 · 仅你可见").fill("合成双域邀请");
   await page.getByRole("button",{name:"生成邀请链接"}).click();
-  const invitation=await page.getByLabel("复制这条邀请链接").inputValue();
+  await page.getByLabel("邀请链接",{exact:true}).waitFor();
+  const invitation=await page.getByLabel("邀请链接",{exact:true}).inputValue();
   assert.equal(new URL(invitation).origin,origin);
+  await page.reload();
+  await page.getByRole("button",{name:"再次分享"}).click();
+  await page.getByRole("status").filter({hasText:"未延长有效期"}).waitFor();
+  assert.equal(await page.getByLabel("邀请链接",{exact:true}).inputValue(),invitation);
+  await checkLargeText(page,"Pages invitation management");
+  await checkAccessibility(page);
   const invite=new URL(invitation).pathname.split("/").at(-1);
   const observed=[];
   outsider.on("request",request=>observed.push(request.url()));
@@ -1549,7 +1559,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const receipts=openStore(dbPath);
   try {assert.equal(receipts.get("SELECT count(*) AS n FROM memories WHERE space=? AND body=? AND approved=0",id,"合成访客写下的回忆。🌿").n,1);}
   finally {receipts.close();}
-  await page.getByRole("link",{name:/回忆审核/}).click();
+  await page.goto(origin+"/spaces/"+id+"/edit?section=moderation");
   await page.getByRole("listitem").filter({hasText:"合成访客写下的回忆。🌿"}).getByRole("button",{name:"通过并展示"}).click();
   await outsider.reload();
   await outsider.getByText("合成访客写下的回忆。🌿",{exact:true}).waitFor();
@@ -1610,7 +1620,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await light.waitFor();
   await draft.fill("这段未提交的文字留给自己复制。");
   await page.goto(sharing);
-  await page.getByRole("link",{name:"撤销这条邀请"}).click();
+  await page.getByText("撤销这条邀请",{exact:true}).click();
   await page.getByRole("button",{name:"确认撤销"}).click();
   await page.getByText("没有有效邀请。",{exact:true}).waitFor();
   await submitMemory.click();
