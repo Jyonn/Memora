@@ -28,6 +28,7 @@
     "check:frienden": "node ops/check-frienden.js",
     "check:mail": "node --env-file-if-exists=.env ops/check-mail.js",
     "package:release": "node ops/package-release.js",
+    "stage:tencent": "node ops/stage-tencent.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {

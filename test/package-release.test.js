@@ -32,3 +32,20 @@ test("the release archive is pinned, reproducible, limited to regular runtime fi
 test("production-only startup rejects a missing production mode before touching the database",async()=>{
   await assert.rejects(exec(process.execPath,["src/server.js","--production-only"],{env:{},timeout:3000}),{stderr:/requires NODE_ENV=production/});
 });
+
+test("Tencent staging rejects malformed input, damaged archives, and mismatched commits",async t=>{
+  const script="ops/tencent/stage-release.sh";
+  await exec("bash",["-n",script]);
+  await assert.rejects(exec("bash",[script,"HEAD","bad"],{timeout:3000}),{code:2,stderr:/Expected a full commit/});
+  const check = exec("bash",[script,"a".repeat(40),"b".repeat(64)],{timeout:3000});
+  check.child.stdin.end("not a valid release package");
+  await assert.rejects(check,{code:1,stderr:/Release digest did not match/});
+  const dir = await mkdtemp(join(tmpdir(),"memora-stage-test-"));
+  t.after(()=>rm(dir,{force:true,recursive:true}));
+  const output = join(dir,"release.tar");
+  const {sha256,commit} = await packageRelease({output});
+  const wrong = commit[0]==="a" ? "b" : "a";
+  const otherCommit = exec("bash",[script,wrong+commit.slice(1),sha256],{timeout:8000});
+  otherCommit.child.stdin.end(await readFile(output));
+  await assert.rejects(otherCommit,{code:1,stderr:/not from the requested commit/});
+});
