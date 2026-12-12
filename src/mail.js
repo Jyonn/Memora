@@ -11,12 +11,13 @@ export class DeliveryError extends Error {
 }
 
 export function makeMailer({key,from,request = fetch}) {
-  return async function send(to,subject,text) {
+  return async function send(to,subject,text,{idempotencyKey = randomUUID()} = {}) {
+    if (typeof idempotencyKey!=="string" || !/^[\w./-]{1,200}$/.test(idempotencyKey)) throw new Error("Invalid mail idempotency key.");
     let response;
     try {
       response = await request(endpoint,{
         method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
-        headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":randomUUID()},
+        headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idempotencyKey},
         body:JSON.stringify({from,to:[to],subject,text}),
       });
     } catch { throw new DeliveryError("unconfirmed"); }

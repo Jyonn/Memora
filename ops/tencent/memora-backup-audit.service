@@ -1,5 +1,6 @@
 [Unit]
 Description=Check Memora backup age and independent recovery days
+OnFailure=memora-backup-alert@%n.service
 
 [Service]
 Type=oneshot

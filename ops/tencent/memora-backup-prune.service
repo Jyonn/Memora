@@ -1,5 +1,6 @@
 [Unit]
 Description=Expire encrypted Memora snapshots independently of backup creation
+OnFailure=memora-backup-alert@%n.service
 
 [Service]
 Type=oneshot

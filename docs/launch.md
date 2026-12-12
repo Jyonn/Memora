@@ -21,6 +21,8 @@
 
 使用 `npm run backup:audit` 或启用[归档审计服务](../ops/tencent/memora-backup-audit.service)与[定时器](../ops/tencent/memora-backup-audit.timer)。默认要求最近一份不超过 30 小时，且保留至少两个不同备份日期（UTC），可用 `BACKUP_MAX_AGE_HOURS` 与 `BACKUP_MIN_COPIES` 调整。缺最新归档、数量不足、清理未完成或发现异常文件时返回非零；输出不含具体文件名。开始允许上传前运行检查，接入独立告警并测试降级时能通知值守；审计验证格式与库存，不解密、不证明可恢复，也不代替检查异地副本。
 
+备份、到期清理和审计失败时会触发[值守通知模板](../ops/tencent/memora-backup-alert@.service)。在仅 root 可读的 `/etc/memora/backup-alert.env` 配置 `RELEASE_STAGE`、`BACKUP_ALERT_SITE`、`BACKUP_ALERT_FROM`、`BACKUP_ALERT_TO` 和独立的仅发件 `BACKUP_ALERT_KEY`。收到服务商回执前不把通知算成功；同任务每六小时窗口使用相同去重键。以值守配置执行 `node ops/backup-alert.js --test-alert` 只会发送一封演练邮件，必须确认进了真实收件箱。再在隔离环境触发一次失败，核对服务确实叫起通知模板。若服务器整机宕机或邮件通道也故障，这套机制无法触达值守，请另设站外监控。
+
 不要把历史文件直接替换成生产数据库。先停止写入，用备份命令对最新可信数据库取一份单独副本。将两份加密归档带到隔离恢复机，准备归属当前操作人、权限为 0700 且不写入未加密 swap 的 tmpfs，设为 `BACKUP_SCRATCH`。设置 `BACKUP_IDENTITY`（本机私钥文件，0600）和对应的 `RELEASE_STAGE` 后执行：
 
     npm run restore:sealed -- HISTORICAL.sqlite.age VERIFIED_CURRENT.sqlite.age /secure/NEW.sqlite --verified-latest-authority
