@@ -1,58 +1,27 @@
-# 念归 / Memora
+# 念归 · Memora
 
-`念归（Memora）` 是一个可分享的纪念社区，帮助亲属为逝者创建长期保存的纪念空间，并支持亲友访问、追忆、留言与线上祭扫。
+念归是一个安静的家庭纪念空间。家人可以留下一个名字、照片和故事；亲友拿到邀请就能回来看看、点灯或写一段回忆。
 
-当前仓库用于沉淀项目的产品与架构基线文档，作为后续三端落地前的一致约束。
+## 本地预览
 
-## 当前文档
+需要 Node.js 24+。在项目根目录运行：
 
-- [Memora 1.0 PRD](/Users/jyonn/Projects/Apps/Memora/docs/memora-1.0-prd.md)
-- [三端协同与领域模型设计](/Users/jyonn/Projects/Apps/Memora/docs/memora-repo-and-domain-design.md)
+    npm ci
+    npm start
 
-## 产品定位
+打开 <http://localhost:4173>。本地验证码显示在运行服务的终端，不发送邮件；本地预览默认只监听环回接口。数据库位于不纳入 Git 的 data 目录。示例人物和故事都是虚构的。
 
-- 可分享的纪念社区
-- 支持线上祭扫
-- 创建者通常是逝者亲属
-- 访客主要为亲友关系链
-- 三端核心能力一致，网页承载更完整的管理能力
+## 检查
 
-## 后续规划
+    npm test
+    npm run test:browser
 
-项目后续将包含以下三个目录，并分别维护各自代码：
+第一条检查服务端权限、邀请失效、图片处理、留言审核和导出。第二条使用已安装的 Chrome，执行两个独立浏览器身份的真实操作，覆盖桌面和 320/390 像素移动宽度、键盘导航以及 axe 可访问性检查。截图输出到 test-results；可用 SCREENSHOT_DIR 指定其他目录。
 
-- `memora-minigram`：微信小程序
-- `memora-frontend`：Web 前端
-- `memora-backend`：后端服务
+## 发布前
 
-三端目录将各自维护独立的 git 仓库；根目录仓库继续用于沉淀产品、架构与协作基线文档。
+参阅 [上线与运维](docs/launch.md) 和 [产品与设计基线](docs/design.md)。不能把本地预览直接开到公网；正式配置强制使用 HTTPS 和真实邮件设置。
 
-在正式开发前，应以 `docs/` 下文档作为产品、权限、接口和信息架构的统一基线。
+## 首页素材
 
-## Demo 启动
-
-当前已经具备一套可使用的本地 Demo：
-
-1. 启动后端
-   - 目录：`memora-backend`
-   - 命令：`npm install && npm run reset-data && npm start`
-   - 地址：`http://localhost:4000`
-
-2. 启动 Web Demo
-   - 目录：`memora-frontend`
-   - 命令：`npm install && npm start`
-   - 地址：`http://localhost:4173`
-
-3. 打开网页后可直接体验
-   - 浏览公开纪念空间
-   - 切换 Demo 用户
-   - 创建纪念空间
-   - 查看空间详情
-   - 留言与线上祭扫
-   - 生成分享链接
-   - 演示管理者与创建者转移相关流程
-
-4. 小程序 Demo 骨架
-   - 目录：`memora-minigram/miniprogram`
-   - 适合在微信开发者工具中导入查看
-   - 默认对接本地后端 `http://127.0.0.1:4000`
+窗边旧照片使用内置图像生成，提示主题为「晨光中的木窗、玻璃瓶与绿枝、叠放的旧照片与亚麻布；自然的编辑摄影，不出现人物、文字或仪式元素」。成品位于 public/assets/windowsill.webp 和 public/assets/windowsill-small.webp。

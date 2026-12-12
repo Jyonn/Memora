@@ -1,0 +1,449 @@
+import { createServer } from "node:http";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import sharp from "sharp";
+import { strToU8, zipSync } from "fflate";
+import { openStore } from "./store.js";
+import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
+import * as view from "./views.js";
+
+const dayMs = 24 * 60 * 60 * 1000;
+const publicDir = new URL("../public/", import.meta.url);
+const assets = {
+  "/styles.css": ["styles.css", "text/css; charset=utf-8"],
+  "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/assets/mark.svg": ["assets/mark.svg", "image/svg+xml"],
+  "/assets/windowsill.webp": ["assets/windowsill.webp", "image/webp"],
+  "/assets/windowsill-small.webp": ["assets/windowsill-small.webp", "image/webp"],
+};
+const feedback = {
+  saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
+  revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
+  access:"访问设置已更新。", deleted:"纪念空间已删除。", photo:"照片已添加。",
+  cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
+  moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
+  report:"反馈已提交。谢谢你告诉我们。",
+};
+const example = {
+  id:"example", name:"周静宜", years:"1948 – 2023", visibility:"private",
+  story:"外婆的窗边总有一个玻璃瓶。春天插新剪的枝条，到了秋天，就换成几支晒干的桂花。\n\n那时我们以为，那些下午和所有的下午一样。现在想起来，原来最难忘的，是她坐在光里问的那句：「饿不饿？锅里还有呢。」",
+};
+const choose = (form) => ({
+  name:field(form,"name",{max:40,min:1,label:"纪念的人"}),
+  years:field(form,"years",{max:30,label:"年份"}),
+  story:field(form,"story",{max:5000,label:"故事"}),
+});
+const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
+
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, development = false, support = "", trustProxy = false}) {
+  const db = openStore(dbPath);
+  const secure = origin.startsWith("https:");
+  const sessionName = secure ? "__Host-memora_session" : "memora_session";
+  const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
+  let nextCleanup = 0;
+  let conversions = 0;
+  function limit(kind, key, max, period, now) {
+    const bucket = digest(kind + ":" + key);
+    const row = db.get("SELECT hits,expires FROM limits WHERE bucket=?",bucket);
+    if (row && row.expires > now && row.hits >= max) throw new InputError("操作有点频繁，请稍后再试。",429);
+    db.run("INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END",bucket,now+period,now,now);
+  }
+
+  const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
+    const now = Date.now();
+    const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
+    const path = url.pathname;
+    const method = req.method;
+    const current = cookies(req.headers.cookie);
+    const session = cookieToken(current[sessionName]);
+    const visitor = cookieToken(current[visitorName]);
+    const browser = visitor ? digest(visitor) : "";
+    const peer = req.socket.remoteAddress || "";
+    const client = trustProxy ? String(req.headers["x-real-ip"] || peer) : peer;
+    let email = "";
+    let form = new URLSearchParams();
+    let renderError;
+
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader("Referrer-Policy","same-origin");
+    res.setHeader("X-Content-Type-Options","nosniff");
+    res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+    res.setHeader("X-Robots-Tag","noindex, nofollow");
+    if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
+
+    function html(title, content, status = 200, {index = false, home = false, reading = false} = {}) {
+      const allowed = index && !development;
+      res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
+      res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading}));
+    }
+    function go(location) { res.writeHead(303,{Location:location}); res.end(); }
+    function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
+    function identify() {
+      if (browser) return browser;
+      const raw = token();
+      issue(visitorName,raw,35*86400);
+      return digest(raw);
+    }
+    function notFound() { return html("找不到页面",view.problem("这个页面暂时无法打开","链接可能已失效。如果这是亲友的私密纪念空间，请向对方索取新的邀请。"),404); }
+    function spaceById(id) { return db.get("SELECT * FROM spaces WHERE id=?",id); }
+    function accessible(s) {
+      return s && (s.owner===email || s.visibility==="public" || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)));
+    }
+    function listPhotos(id) { return db.all("SELECT id,caption,cover FROM photos WHERE space=? ORDER BY created,id",id); }
+    function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
+    function management(s, extra = {}, code = 200) {
+      return html("管理「"+s.name+"」",view.manage(s,{
+        invites:db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires DESC",s.id,now),
+        photos:listPhotos(s.id),
+        pending:db.all("SELECT * FROM memories WHERE space=? AND approved=0 ORDER BY created",s.id),
+        approved:db.all("SELECT * FROM memories WHERE space=? AND approved=1 ORDER BY created DESC",s.id),
+        status:status(),...extra,
+      }),code);
+    }
+    function remembrance(s, extra = {}, code = 200) {
+      return html(s.name,view.memorial(s,{
+        owner:s.owner===email,photos:listPhotos(s.id),
+        memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC LIMIT 100",s.id),
+        lit:browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
+        status:status(),...extra,
+      }),code,{index:s.visibility==="public",reading:true});
+    }
+    async function getForm() {
+      const type = req.headers["content-type"] || "";
+      if (!type.startsWith("application/x-www-form-urlencoded")) throw new InputError("表单格式不正确。",415);
+      form = new URLSearchParams((await readBody(req,90000)).toString("utf8"));
+      return form;
+    }
+    try {
+      if (method !== "HEAD" && method !== "GET" && method !== "POST") {
+        res.setHeader("Allow","GET, HEAD, POST");
+        throw new InputError("不支持此操作。",405);
+      }
+      if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
+      if (now >= nextCleanup) {
+        nextCleanup = now + 60 * 60 * 1000;
+        for (const table of ["codes","sessions","invites","limits"]) db.run("DELETE FROM "+table+" WHERE expires<?",now);
+        db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
+      }
+      if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
+
+      if (method !== "POST" && Object.hasOwn(assets,path)) {
+        const [file,type] = assets[path];
+        const bytes = readFileSync(new URL(file,publicDir));
+        res.writeHead(200,{"Content-Type":type,"Content-Length":bytes.length,"Cache-Control":"public, max-age=3600"});
+        return res.end(bytes);
+      }
+      if (method !== "POST" && path === "/healthz") {
+        res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});
+        return res.end("ok\n");
+      }
+      if (method !== "POST" && path === "/robots.txt") {
+        res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});
+        return res.end(development ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /i/\nDisallow: /spaces\nDisallow: /login\nSitemap: "+origin+"/sitemap.xml\n");
+      }
+      if (method !== "POST" && path === "/sitemap.xml" && !development) {
+        const max = 10000;
+        const sets = db.get("SELECT count(*) n FROM spaces WHERE visibility='public'").n;
+        const pages = Math.ceil(sets/max);
+        const part = url.searchParams.get("page");
+        res.setHeader("Content-Type","application/xml; charset=utf-8");
+        const xml = '<?xml version="1.0" encoding="UTF-8"?>';
+        if (!part && pages>1) {
+          res.writeHead(200);
+          return res.end(xml+'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+Array.from({length:pages},(_,index)=>'<sitemap><loc>'+view.h(origin)+'/sitemap.xml?page='+(index+1)+'</loc></sitemap>').join("")+'</sitemapindex>');
+        }
+        const p = part===null ? 1 : Number(part);
+        if (!Number.isSafeInteger(p) || p<1 || p>Math.max(pages,1)) return notFound();
+        const rows = db.all("SELECT id FROM spaces WHERE visibility='public' ORDER BY id LIMIT ? OFFSET ?",max,(p-1)*max);
+        res.writeHead(200);
+        return res.end(xml+'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+(p===1?'<url><loc>'+view.h(origin)+'/</loc></url>':"")+rows.map(({id})=>'<url><loc>'+view.h(origin)+'/m/'+id+'</loc></url>').join("")+'</urlset>');
+      }
+      if (method !== "POST" && path === "/") return html("为想念留一处地方",view.home({email}),200,{index:true,home:true});
+      if (method !== "POST" && path === "/example") {
+        return html("虚构示例",view.memorial(example,{example:true,photos:[],memories:[{author:"小满",body:"我也记得窗边那个玻璃瓶。去年春天，我在自己的窗台上也放了一个。",created:1713600000000}]}));
+      }
+      if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support),200,{index:true});
+
+      if (path === "/login" && method !== "POST") {
+        const next = url.searchParams.get("next")==="create"?"create":"";
+        if (email) return go(next?"/spaces/new":"/spaces");
+        return html("登录",view.login({next,development}));
+      }
+      if (method === "POST" && ["/login/send","/login/verify"].includes(path)) {
+        await getForm();
+        const next = form.get("next")==="create"?"create":"";
+        const verify = path.endsWith("/verify");
+        const displayEmail = bounded(form,"email",254);
+        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,error:err.message}),err.status);
+        const address = emailField(form);
+        if (!verify) {
+          limit("send-ip",client,30,60*60*1000,now);
+          limit("send-email",address,5,60*60*1000,now);
+          if (db.get("SELECT 1 FROM codes WHERE email=? AND issued>?",address,now-60000)) {
+            return html("登录",view.login({email:address,phase:"verify",next,development,error:"刚刚已发出验证码。请等一分钟再重新发送。"}),429);
+          }
+          const value = code();
+          const hash = codeHash(secret,address,value);
+          db.run("INSERT INTO codes VALUES(?,?,?,?,0) ON CONFLICT(email) DO UPDATE SET digest=excluded.digest,issued=excluded.issued,expires=excluded.expires,attempts=0",address,hash,now,now+600000);
+          try { await sendCode(address,value); }
+          catch {
+            db.run("DELETE FROM codes WHERE email=? AND digest=?",address,hash);
+            throw new InputError("验证码暂时发不出去。请稍后再试。",503);
+          }
+          return html("查看邮箱",view.login({email:address,phase:"verify",next,development,sent:true}));
+        }
+        limit("verify-ip",client,90,15*60*1000,now);
+        const attempt = bounded(form,"code",20).trim();
+        const existing = db.get("SELECT * FROM codes WHERE email=?",address);
+        if (!existing || existing.expires<=now || existing.attempts>=6) throw new InputError("验证码已过期或尝试次数过多。请重新发送。");
+        if (!/^\d{6}$/.test(attempt) || !equals(existing.digest,codeHash(secret,address,attempt))) {
+          db.run("UPDATE codes SET attempts=attempts+1 WHERE email=?",address);
+          throw new InputError("验证码不正确。请检查邮件中的六位数字。");
+        }
+        const raw = token();
+        db.transaction(()=>{
+          db.run("DELETE FROM codes WHERE email=?",address);
+          if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
+          db.run("INSERT INTO sessions VALUES(?,?,?)",digest(raw),address,now+30*dayMs);
+        });
+        issue(sessionName,raw,30*86400);
+        return go(next ? "/spaces/new" : "/spaces");
+      }
+      if (method === "POST" && path === "/logout") {
+        if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
+        issue(sessionName,"",0);
+        return go("/");
+      }
+      if (path === "/spaces" || path === "/spaces/new") {
+        if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
+        if (method !== "POST" && path === "/spaces") {
+          const msg = status();
+          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg));
+        }
+        if (method !== "POST") return html("创建空间",view.create());
+        if (path !== "/spaces") return notFound();
+        await getForm();
+        renderError = (err) => html("创建空间",view.create({name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)},err.message),err.status);
+        if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
+        const value = choose(form);
+        const id = token(12);
+        db.run("INSERT INTO spaces VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
+        return go("/spaces/"+id+"/edit?done=made");
+      }
+      const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
+      if (manage) {
+        const [,id,action] = manage;
+        const s = spaceById(id);
+        if (!s || s.owner!==email) return notFound();
+        const edit = "/spaces/"+id+"/edit";
+        if (method !== "POST") {
+          if (action==="edit") return management(s);
+          if (action!=="export") return notFound();
+          const {owner,...details} = s;
+          const entries = {};
+          const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY created",id)
+            .map(({image,...photo})=>{
+              const file = "photos/"+photo.id+".webp";
+              entries[file] = image;
+              return {...photo,file};
+            });
+          const memories = db.all("SELECT author,body,approved,created FROM memories WHERE space=? ORDER BY created",id);
+          entries["memorial.json"] = strToU8(JSON.stringify({version:1,space:details,photos,memories},null,2));
+          entries["readme.txt"] = strToU8(exportText(details,photos,memories));
+          const zip = zipSync(entries,{level:0});
+          res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
+          return res.end(zip);
+        }
+        renderError = (err) => management(s,{error:err.message,draft:action==="edit"?{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)}:undefined},err.status);
+        if (action==="edit") {
+          const value = choose(await getForm());
+          db.run("UPDATE spaces SET name=?,years=?,story=? WHERE id=?",value.name,value.years,value.story,id);
+          return go(edit+"?done=saved#details");
+        }
+        if (action==="visibility") {
+          const value = (await getForm()).get("visibility");
+          if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
+          db.run("UPDATE spaces SET visibility=? WHERE id=?",value,id);
+          return go(edit+"?done=access#sharing");
+        }
+        if (action==="invites") {
+          const label = field(await getForm(),"label",{max:40,label:"邀请备注"});
+          if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
+          const raw = token();
+          db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",token(12),digest(raw),id,now+30*dayMs,label);
+          return management(s,{fresh:origin+"/i/"+raw},201);
+        }
+        const revoke = action.match(/^invites\/([A-Za-z\d_-]{16})\/revoke$/);
+        if (revoke) {
+          db.run("DELETE FROM invites WHERE id=? AND space=?",revoke[1],id);
+          return go(edit+"?done=revoked#sharing");
+        }
+        if (action==="photos") {
+          limit("upload",email,30,3600000,now);
+          const nPhotos = () => db.get("SELECT count(*) n FROM photos WHERE space=?",id).n;
+          if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
+          const type = req.headers["content-type"] || "";
+          if (!type.startsWith("multipart/form-data;")) throw new InputError("请选择一张照片。");
+          const bytes = await readBody(req,8*1024*1024+16384);
+          let data;
+          try { data = await new Response(bytes,{headers:{"Content-Type":type}}).formData(); }
+          catch { throw new InputError("读不到照片，请重新选择后上传。"); }
+          const file = data.get("photo");
+          if (!(file instanceof File) || !file.size || file.size>8*1024*1024) throw new InputError("请选择一张不超过 8 MB 的照片。");
+          const caption = field(data,"caption",{max:120,label:"照片说明"});
+          if (conversions>=2) throw new InputError("正在处理其他照片，请稍后再试。",503);
+          conversions++;
+          let clean;
+          try {
+            const image = sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:40000000,failOn:"error"});
+            if (!["jpeg","png","webp"].includes((await image.metadata()).format)) throw new Error("format");
+            clean = await image.rotate().resize(1600,1600,{fit:"inside",withoutEnlargement:true}).webp({quality:82}).timeout({seconds:8}).toBuffer();
+          } catch { throw new InputError("无法处理这张照片。请选择 JPG、PNG 或 WebP 格式的有效照片。"); }
+          finally { conversions--; }
+          if (!spaceById(id)) return notFound();
+          if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
+          db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,clean,now,nPhotos()===0?1:0);
+          return go(edit+"?done=photo#photos");
+        }
+        const photo = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|delete)$/);
+        if (photo) {
+          if (!db.get("SELECT 1 FROM photos WHERE id=? AND space=?",photo[1],id)) return notFound();
+          if (photo[2]==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photo[1],id);
+          else db.run("DELETE FROM photos WHERE id=? AND space=?",photo[1],id);
+          return go(edit+"?done="+(photo[2]==="cover"?"cover":"removed")+"#photos");
+        }
+        const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
+        if (mod) {
+          if (mod[2]==="approve") db.run("UPDATE memories SET approved=1 WHERE id=? AND space=?",mod[1],id);
+          else db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
+          return go(edit+"?done="+(mod[2]==="approve"?"accepted":"moderated")+"#moderation");
+        }
+        if (action==="delete") {
+          if ((await getForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
+          if (!db.run("DELETE FROM spaces WHERE id=? AND owner=? AND name=?",id,email,s.name).changes) {
+            throw new InputError("空间信息有更新，请重新打开管理页面再试。",409);
+          }
+          return go("/spaces?done=deleted");
+        }
+        return notFound();
+      }
+
+      const invitation = path.match(/^\/i\/([A-Za-z\d_-]{32})$/);
+      if (invitation) {
+        const raw = invitation[1];
+        const invite = db.get("SELECT id,space FROM invites WHERE digest=? AND expires>?",digest(raw),now);
+        if (!invite) return notFound();
+        if (method !== "POST") return html("收到邀请",view.invited(raw));
+        limit("grant",client,90,3600000,now);
+        db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
+        return go("/m/"+invite.space);
+      }
+      const memorial = path.match(/^\/m\/([A-Za-z\d_-]{16})(?:\/(.*))?$/);
+      if (memorial) {
+        const [,id,action] = memorial;
+        let s = spaceById(id);
+        if (!accessible(s)) return notFound();
+        const base = "/m/"+id;
+        if (method !== "POST") {
+          if (!action) return remembrance(s);
+          const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);
+          const photo = match && db.get("SELECT image FROM photos WHERE id=? AND space=?",match[1],id);
+          if (!photo) return notFound();
+          res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
+          return res.end(photo.image);
+        }
+        renderError = (err) => remembrance(s,{error:err.message,draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500)}},err.status);
+        if (action==="light") {
+          limit("light-ip",client,100,3600000,now);
+          db.run("INSERT OR IGNORE INTO lights VALUES(?,?,?)",id,identify(),chinaDay(now));
+          return go(base+"#remember");
+        }
+        if (action==="memory") {
+          await getForm();
+          s = spaceById(id);
+          if (!accessible(s)) return notFound();
+          limit("memory-ip",client,30,3600000,now);
+          limit("memory-viewer",identify()+id,8,3600000,now);
+          const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
+          const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
+          if (db.get("SELECT count(*) n FROM memories WHERE space=?",id).n>=500) throw new InputError("留言已满，暂时不能添加新的回忆。");
+          db.run("INSERT INTO memories VALUES(?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now);
+          return go(base+"?done="+(s.owner===email?"accepted":"memory")+"#remember");
+        }
+        if (action==="report") {
+          await getForm();
+          s = spaceById(id);
+          if (!accessible(s)) return notFound();
+          limit("report-ip",client,10,3600000,now);
+          const reason = field(form,"reason",{min:1,max:1000,label:"问题说明"});
+          const reportId = token(12);
+          db.run("INSERT INTO reports VALUES(?,?,?,?)",reportId,id,reason,now);
+          if (notifyReport) {
+            try { await notifyReport(reportId,id); }
+            catch { console.error("Report notification failed:",reportId); }
+          }
+          return go(base+"?done=report#remember");
+        }
+        return notFound();
+      }
+      return notFound();
+    } catch (error) {
+      if (res.headersSent) return res.destroy();
+      if (error instanceof InputError) {
+        if (renderError) return renderError(error);
+        return html("操作未完成",view.problem("操作未完成",error.message),error.status);
+      }
+      console.error("Request failed:",error.code || error.name);
+      return html("暂时无法打开",view.problem("暂时无法打开","服务遇到了一点问题。请稍后再试。"),500);
+    }
+  });
+  return {server,close:()=>db.close()};
+}
+
+function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }
+
+function exportText(space, photos, memories) {
+  return [
+    space.name,space.years,"","生平故事",space.story || "（未填写）","",
+    "照片",...photos.map(p=>p.file+"  "+(p.caption||"无说明")),"",
+    "留言",...memories.flatMap(m=>[m.author+" · "+chinaDay(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
+    "这是一份由念归导出的空间备份。请妥善保存，不要把私密内容转发给不相关的人。",
+  ].join("\r\n");
+}
+
+function start(env) {
+  const production = env.NODE_ENV==="production";
+  const port = Number(env.PORT || 4173);
+  const host = env.HOST || "127.0.0.1";
+  const origin = env.APP_ORIGIN || "http://localhost:"+port;
+  const canonical = new URL(origin);
+  if (canonical.origin!==origin) throw new Error("APP_ORIGIN must be an origin without a trailing slash.");
+  if (production && (canonical.protocol!=="https:" || (env.APP_SECRET||"").length<32 || !env.MAIL_API_KEY || !env.MAIL_FROM || !env.SUPPORT_EMAIL)) {
+    throw new Error("Production requires HTTPS APP_ORIGIN, APP_SECRET, MAIL_API_KEY, MAIL_FROM and SUPPORT_EMAIL.");
+  }
+  if (!production && !["127.0.0.1","::1","localhost"].includes(host)) throw new Error("Development server must only be available on loopback.");
+  const dbPath = resolve(env.DATABASE_PATH || "data/memora.sqlite");
+  process.umask(0o077);
+  mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
+  async function mail(to, subject, text) {
+    const result = await fetch("https://api.resend.com/emails",{
+      method:"POST",
+      headers:{"Authorization":"Bearer "+env.MAIL_API_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,text}),
+      signal:AbortSignal.timeout(8000),
+    });
+    if (!result.ok) throw new Error("Mail delivery refused");
+  }
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||token(32),development:!production,support:env.SUPPORT_EMAIL,
+    trustProxy:production && env.TRUST_PROXY==="1",
+    sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
+    notifyReport:production?(reportId,spaceId)=>mail(env.SUPPORT_EMAIL,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,
+  });
+  app.server.listen(port,host,()=>console.log("念归："+origin));
+  for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>app.server.close(()=>app.close()));
+}
+
+if (import.meta.url===pathToFileURL(process.argv[1]||".").href) start(process.env);

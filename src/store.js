@@ -1,0 +1,73 @@
+import { DatabaseSync } from "node:sqlite";
+
+export function openStore(path) {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS codes (
+      email TEXT PRIMARY KEY, digest TEXT NOT NULL, issued INTEGER NOT NULL,
+      expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      digest TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS spaces (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
+      years TEXT NOT NULL, story TEXT NOT NULL,
+      visibility TEXT NOT NULL CHECK (visibility IN ('private','public')),
+      created INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS invites (
+      id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
+      space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, expires INTEGER NOT NULL,
+      label TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS invite_space ON invites(space);
+    CREATE TABLE IF NOT EXISTS grants (
+      visitor TEXT NOT NULL, invite TEXT NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+      PRIMARY KEY (visitor, invite)
+    );
+    CREATE TABLE IF NOT EXISTS memories (
+      id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      author TEXT NOT NULL, body TEXT NOT NULL, approved INTEGER NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS memory_space ON memories(space, approved, created);
+    CREATE TABLE IF NOT EXISTS lights (
+      space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      visitor TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (space, visitor, day)
+    );
+    CREATE TABLE IF NOT EXISTS photos (
+      id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      caption TEXT NOT NULL, image BLOB NOT NULL, created INTEGER NOT NULL, cover INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS photo_space ON photos(space, created);
+    CREATE TABLE IF NOT EXISTS reports (
+      id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS report_reviews (
+      report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+      reviewed INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS limits (
+      bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires INTEGER NOT NULL
+    );
+  `);
+  if (!db.prepare("PRAGMA table_info(invites)").all().some((col)=>col.name==="label")) {
+    db.exec("ALTER TABLE invites ADD COLUMN label TEXT NOT NULL DEFAULT ''");
+  }
+  return {
+    get: (sql, ...params) => db.prepare(sql).get(...params),
+    all: (sql, ...params) => db.prepare(sql).all(...params),
+    run: (sql, ...params) => db.prepare(sql).run(...params),
+    transaction(work) {
+      db.exec("BEGIN IMMEDIATE");
+      try { const result = work(); db.exec("COMMIT"); return result; }
+      catch (err) { db.exec("ROLLBACK"); throw err; }
+    },
+    close: () => db.close(),
+  };
+}
