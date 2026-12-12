@@ -578,9 +578,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           return apiReply(200,{result:saved.result,next:memoryComposer(latest)});
         }
         if (photoId) {
-          const photo=url.searchParams.get("size")==="full"?
+          const size=url.searchParams.get("size");
+          const photo=size==="full"?
             db.get("SELECT image FROM photos WHERE id=? AND space=?",photoId,id):
-            db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
+            size==="preview"?
+              db.get("SELECT t.image FROM photos p JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id):
+              db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
           if (!photo) return apiReply(404,{error:"照片暂时无法打开。"});
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
@@ -596,7 +599,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const requested=url.searchParams.get("page")||"";
           const page=index>=0?Math.floor(index/pageSize)+1:/^[1-9]\d?$/.test(requested)?Math.min(pages,Number(requested)):1;
           return apiReply(200,{total:photos.length,page,pages,photos:photos.slice((page-1)*pageSize,page*pageSize).map(summary),
-            detail:index>=0?{photo:summary(photos[index]),number:index+1,previous:photos[index-1]?.id||null,next:photos[index+1]?.id||null}:null});
+            detail:index>=0?{photo:summary(photos[index]),hasPreview:Boolean(photos[index].preview),number:index+1,previous:photos[index-1]?.id||null,next:photos[index+1]?.id||null}:null});
         }
         const cover=photos.find(photo=>photo.cover);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,

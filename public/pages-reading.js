@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=[], composer, albumView, loaded, checking;
+  let pending, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -27,7 +27,7 @@ if (reading) {
     composer=undefined;
     body.replaceChildren();
     for (const url of imageUrls) URL.revokeObjectURL(url);
-    imageUrls=[];
+    imageUrls=new Set();
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
     title.textContent="纪念空间";
@@ -63,40 +63,115 @@ if (reading) {
     return fetch(api+"/api/v1/memorials/"+path,{...options,credentials:"include",cache:"no-store",redirect:"error",
       referrerPolicy:"no-referrer",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
   }
-  function picture(photo,id,controller,current,cover=false,{full=false,urls=imageUrls}={}) {
-    const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print"), image=node("img"), fallback=node("span","正在加载照片。","quiet");
-    image.alt=photo.description||photo.caption||"纪念照片";
-    image.hidden=true;
-    if (full) {
-      const frame=node("div",undefined,"contact-window");
-      frame.append(fallback,image);
-      figure.append(frame);
-    } else figure.append(fallback,image);
+  function picture(photo,id,controller,current,cover=false,{full=false,hasPreview=false,urls=imageUrls}={}) {
+    const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print");
+    const frame=full?node("div",undefined,"contact-window"):figure;
+    const placeholder=node("span","正在加载照片。","quiet");
+    const recovery=node("div",undefined,"contact-recovery"), message=node("p",undefined,"quiet");
+    const reload=node("button","重新加载大图","button outline");
+    const address=id+"/photos/"+photo.id;
+    let shown, busy=false;
+    const active=()=>current===revision&&!controller.signal.aborted;
+    const release=url=>{if (urls.delete(url)) URL.revokeObjectURL(url);};
+    frame.append(placeholder);
+    if (full) figure.append(frame);
     if (photo.caption) figure.append(node("figcaption",photo.caption));
-    (async()=>{
+    if (full) {
+      message.setAttribute("role","status");
+      message.tabIndex=-1;
+      reload.type="button";
+      recovery.hidden=true;
+      recovery.append(message,reload);
+      figure.append(recovery);
+      reload.addEventListener("click",()=>load(true));
+    }
+    async function show(size) {
+      let url;
       try {
-        const response=await request(id+"/photos/"+photo.id+(full?"?size=full":""),controller);
-        if (current!==revision||controller.signal.aborted) return;
+        const response=await request(address+size,controller);
+        if (!active()) return;
         if (response.status===404) {
-          const access=await request(id,controller);
-          if (current!==revision||controller.signal.aborted) return;
+          const access=await request(id+"/access",controller);
+          if (!active()) return;
           if (access.status===404) {
             closeRestricted("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
-            return;
+          } else if (access.status===204) {
+            return "missing";
           }
+          return "unavailable";
         }
-        if (!response.ok||response.headers.get("content-type")!=="image/webp") throw new Error("Photo unavailable");
+        if (!response.ok||response.headers.get("content-type")!=="image/webp") return "unavailable";
         const data=await response.blob();
-        if (current!==revision||controller.signal.aborted) return;
-        const target=URL.createObjectURL(data);
-        urls.push(target);
-        image.src=target;
-        image.hidden=false;
-        fallback.hidden=true;
+        if (!active()) return;
+        url=URL.createObjectURL(data);
+        urls.add(url);
+        const image=node("img");
+        image.alt=photo.description||photo.caption||"纪念照片";
+        image.src=url;
+        await image.decode();
+        if (!active()) return;
+        shown?.remove();
+        if (shown) release(shown.src);
+        placeholder.hidden=true;
+        frame.prepend(image);
+        shown=image;
+        return "shown";
       } catch {
-        if (current===revision&&!controller.signal.aborted) fallback.textContent="照片暂时无法显示。";
+        return "unavailable";
+      } finally {
+        if (url&&shown?.src!==url) release(url);
       }
-    })();
+    }
+    async function load(retrying=false) {
+      if (busy||!active()) return;
+      busy=true;
+      if (retrying) {
+        reload.setAttribute("aria-disabled","true");
+        message.textContent="正在重新加载大图。";
+      }
+      try {
+        const result=await show(full?"?size=full":"");
+        if (!active()) return;
+        if (result==="shown") {
+          if (retrying) {
+            message.textContent="大图已加载。";
+            if (document.activeElement===reload) message.focus({preventScroll:true});
+            reload.hidden=true;
+          }
+          return;
+        }
+        if (!full) {
+          placeholder.textContent="照片暂时无法显示。";
+          return;
+        }
+        recovery.hidden=false;
+        const preview=result!=="missing"&&hasPreview&&!shown;
+        if (preview) {
+          message.textContent="大图暂时无法加载，正在尝试显示预览。";
+          reload.hidden=true;
+        }
+        const fallback=preview?await show("?size=preview"):undefined;
+        if (!active()) return;
+        if (result==="missing"||fallback==="missing") {
+          shown?.remove();
+          if (shown) release(shown.src);
+          shown=undefined;
+          placeholder.textContent="这张照片已无法打开。";
+          placeholder.hidden=false;
+          message.textContent="你可以继续翻看其他照片。";
+          if (document.activeElement===reload) message.focus({preventScroll:true});
+          reload.hidden=true;
+        } else {
+          if (!shown) placeholder.textContent="照片暂时无法显示。";
+          message.textContent=shown?"当前显示的是预览。你可以重新加载大图。":"你可以重新加载大图，或继续翻看相册。";
+          reload.hidden=false;
+        }
+      } finally {
+        busy=false;
+        reload.removeAttribute("aria-disabled");
+      }
+    }
+    load();
     return figure;
   }
   function section(title) {
@@ -116,11 +191,11 @@ if (reading) {
     problem.hidden=panel.hidden=true;
     controls.append(back,link(base+"/album","在原相册打开","button quiet-button"));
     panel.append(heading,controls,status,problem,interior);
-    let controller, urls=[], source, page=1;
+    let controller, urls=new Set(), source, page=1;
     function reset() {
       controller?.abort();
       for (const url of urls) URL.revokeObjectURL(url);
-      urls=[];
+      urls=new Set();
       interior.replaceChildren();
       problem.hidden=true;
       status.textContent="";
@@ -168,7 +243,7 @@ if (reading) {
         if (!response.ok||!Array.isArray(data.photos)) throw new Error("Album unavailable");
         page=data.page;
         if (data.detail) {
-          const {photo,number,previous,next}=data.detail;
+          const {photo,hasPreview,number,previous,next}=data.detail;
           const nav=node("nav",undefined,"contact-turns");
           nav.setAttribute("aria-label","翻阅照片");
           const turn=(target,label,key)=>{
@@ -180,7 +255,7 @@ if (reading) {
           const numbering="第 "+number+" 张 / 共 "+data.total+" 张";
           nav.append(turn(previous,"上一张","previousPhoto"),node("p",numbering),turn(next,"下一张","nextPhoto"));
           status.textContent=numbering;
-          interior.append(nav,picture(photo,id,session,current,false,{full:true,urls}));
+          interior.append(nav,picture(photo,id,session,current,false,{full:true,hasPreview,urls}));
           const actions=node("div",undefined,"page-actions");
           actions.append(button("返回相册",()=>show(null,page)),link(base+"/album/"+photo.id+"/report?from=album","反馈这张照片","button quiet-button"));
           interior.append(actions);
