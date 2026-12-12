@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "rehearse": "node ops/rehearse.js",
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/browser.js",
     "test:proxy": "MEMORA_TEST_NGINX=1 node --test --test-name-pattern=Nginx test/tls.test.js",

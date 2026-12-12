@@ -23,13 +23,14 @@ const notice = (message, type = "info") => message ? '<p tabindex="-1" class="no
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
   const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : "念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。";
   const invitationPreview = invited ? '<meta property="og:title" content="念归 · 亲友邀请"><meta property="og:description" content="'+description+'">' : "";
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+invitationPreview+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+(pilot?'<div class="pilot-note"><p class="shell">封闭试用 · 空间仅向受邀亲友开放</p></div>':"")+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
+  const environment = rehearsal ? "私有验收 · 请勿使用真实资料 · 数据不会保留" : pilot ? "封闭试用 · 空间仅向受邀亲友开放" : "";
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+invitationPreview+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
@@ -64,12 +65,12 @@ function authFolio(title,intro,content) {
     '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候</span><span class="print-number">家庭底片 · No. 062</span></figcaption></figure></div>';
 }
 
-export function login({email, phase, next, error, sent, development, frienden}) {
+export function login({email, phase, next, error, sent, development, rehearsal, frienden}) {
   const tail = '<input type="hidden" name="next" value="'+h(next)+'">';
-  const dev = development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";
+  const dev = rehearsal ? '<small class="quiet">请使用验收邮箱。验证码显示在验收终端，不会发送邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";
   if (phase === "verify") {
-    return authFolio("查看你的邮箱","验证码发往 <strong>"+h(email)+'</strong>，10 分钟内有效。',
-      notice(error,"error")+(sent?notice("验证码已发出。如果没有收到，也可以看看垃圾邮件。"):"")+
+    return authFolio(rehearsal?"输入验收验证码":"查看你的邮箱",rehearsal?"请在验收终端查看六位验证码，10 分钟内有效。":"验证码发往 <strong>"+h(email)+'</strong>，10 分钟内有效。',
+      notice(error,"error")+(sent?notice(rehearsal?"验证码已生成，不会寄出邮件。":"验证码已发出。如果没有收到，也可以看看垃圾邮件。"):"")+
       form("/login/verify",tail+'<input type="hidden" name="email" value="'+h(email)+'">'+input("六位验证码","code","","required inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\"")+button("登入念归","primary","arrow"),'class="stack"')+
       '<div class="form-help">'+form("/login/send",tail+'<input type="hidden" name="email" value="'+h(email)+'">'+button("重新发送","quiet-button"))+'<a href="/login'+(next?"?next=create":"")+'">更换邮箱</a></div>'+dev);
   }

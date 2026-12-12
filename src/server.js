@@ -76,7 +76,7 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false, stage, pilotOrganizers}) {
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, support = "", trustProxy = false, stage, pilotOrganizers}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
   if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
@@ -144,7 +144,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const allowed = index && !development && !pilot;
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot}));
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
@@ -287,7 +287,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (path === "/login" && method !== "POST") {
         const next = url.searchParams.get("next")==="create"?"create":"";
         if (email) return go(next?"/spaces/new":"/spaces");
-        return html("登录",view.login({next,development,frienden:Boolean(frienden)}));
+        return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden)}));
       }
       if (frienden && method==="POST" && path==="/auth/frienden/start") {
         const data = await getForm();
@@ -345,14 +345,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const next = form.get("next")==="create"?"create":"";
         const verify = path.endsWith("/verify");
         const displayEmail = bounded(form,"email",254);
-        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,frienden:Boolean(frienden),error:err.message}),err.status);
+        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,rehearsal,frienden:Boolean(frienden),error:err.message}),err.status);
         const address = emailField(form);
         if (!enrolled(address)) throw new InputError("这个邮箱尚未加入试用。如受邀试用管理功能，请联系试用组织者。",403);
         if (!verify) {
           limit("send-ip",client,30,60*60*1000,now);
           limit("send-email",address,5,60*60*1000,now);
           if (db.get("SELECT 1 FROM codes WHERE email=? AND issued>?",address,now-60000)) {
-            return html("登录",view.login({email:address,phase:"verify",next,development,error:"刚刚已发出验证码。请等一分钟再重新发送。"}),429);
+            return html("登录",view.login({email:address,phase:"verify",next,development,rehearsal,error:"刚刚已发出验证码。请等一分钟再重新发送。"}),429);
           }
           const value = code();
           const hash = codeHash(secret,address,value);
@@ -362,7 +362,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             db.run("DELETE FROM codes WHERE email=? AND digest=?",address,hash);
             throw new InputError("验证码暂时发不出去。请稍后再试。",503);
           }
-          return html("查看邮箱",view.login({email:address,phase:"verify",next,development,sent:true}));
+          return html("查看邮箱",view.login({email:address,phase:"verify",next,development,rehearsal,sent:true}));
         }
         limit("verify-ip",client,90,15*60*1000,now);
         const attempt = bounded(form,"code",20).trim();
