@@ -1,8 +1,9 @@
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../src/server.js";
-import { createRehearsal, rehearsalEmails } from "../ops/rehearse.js";
+import { createRehearsal, privateLan, rehearsalEmails } from "../ops/rehearse.js";
 
 test("private rehearsal uses a fresh in-memory fixture and never sends real mail",async t=>{
   const outbox = new Map();
@@ -38,6 +39,65 @@ test("private rehearsal uses a fresh in-memory fixture and never sends real mail
   t.after(()=>{second.server.close(); second.server.closeAllConnections(); second.close();});
   const inaccessible = await fetch("http://127.0.0.1:"+second.server.address().port+base.replace("/spaces/","/m/"),{headers:{cookie}});
   assert.equal(inaccessible.status,404);
+});
+
+test("private network rehearsal gates each browser without consuming an invitation",async t=>{
+  for (const host of ["0.0.0.0","127.0.0.1","172.32.0.1","8.8.8.8","localhost","::1"]) assert.equal(privateLan(host),false);
+  for (const host of ["10.1.2.3","172.31.0.1","192.168.4.2"]) assert.equal(privateLan(host),true);
+  const outbox = new Map(), app = createRehearsal({port:4187,host:"192.168.4.2",browserCodes:true,sendCode:(email,code)=>outbox.set(email,code)});
+  app.server.listen(0,"127.0.0.1");
+  await once(app.server,"listening");
+  t.after(()=>{app.server.close();app.server.closeAllConnections();app.close();});
+  const address = "http://127.0.0.1:"+app.server.address().port;
+  function browser() {
+    const cookies = new Map();
+    return (path,fields,overrides={})=>new Promise((resolve,reject)=>{
+      const req=httpRequest(address+path,{method:fields?"POST":"GET",headers:{Host:"192.168.4.2:4187",Origin:app.origin,
+        Cookie:[...cookies].map(pair=>pair.join("=")).join("; "),"Content-Type":"application/x-www-form-urlencoded",...overrides}},async res=>{
+        for (const entry of res.headers["set-cookie"]||[]) { const pair=entry.split(";")[0].split("="); cookies.set(...pair); }
+        const chunks=[];
+        for await (const chunk of res) chunks.push(chunk);
+        resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks).toString()});
+      });
+      req.on("error",reject);
+      req.end(fields?new URLSearchParams(fields).toString():undefined);
+    });
+  }
+  const owner=browser(), guest=browser(), stranger=browser();
+  const enter="/rehearsal-entry";
+  assert.equal((await owner("/",undefined,{Host:"wrong.example"})).status,421);
+  assert.equal((await owner("/login")).status,401);
+  assert.equal((await owner(enter,{pass:app.pass},{Origin:"http://wrong.example"})).status,403);
+  assert.equal((await owner(enter,{pass:app.pass,next:"//wrong.example"})).headers.location,"/");
+  const email=rehearsalEmails[0];
+  const sent=await owner("/login/send",{email,continue_in_browser:"yes"});
+  assert.equal(sent.status,303);
+  assert.doesNotMatch((await owner(sent.headers.location)).body,/<code>/);
+  assert.equal((await owner("/login/verify",{email,code:outbox.get(email)})).status,303);
+  const plan=await owner("/spaces",{name:"私有验收相册"});
+  const base=plan.headers.location.split("/edit")[0];
+  const sharing=await owner(base+"/edit?section=sharing");
+  const invite_ticket=sharing.body.match(/name="invite_ticket" value="([^"]+)"/)[1];
+  const created=await owner(base+"/invites",{invite_ticket,days:"1"});
+  const share=await owner(created.headers.location);
+  const invite=share.body.match(/value="http:\/\/192\.168\.4\.2:4187(\/i\/[A-Za-z\d_-]{32})"/)[1];
+  const revoke=share.body.match(/href="([^"]+\/revoke)"/)[1];
+  const first=await guest(invite);
+  assert.equal(first.status,401);
+  assert.doesNotMatch(first.body,/私有验收相册/);
+  const mistaken=await guest(enter,{pass:"bad",next:invite});
+  assert.equal(mistaken.status,403);
+  assert.ok(mistaken.body.includes(invite));
+  assert.equal((await guest(enter,{pass:app.pass,next:invite})).headers.location,invite);
+  assert.equal((await guest(invite)).status,200);
+  const memorial=base.replace("/spaces/","/m/");
+  assert.equal((await guest(memorial)).status,404);
+  assert.equal((await guest(invite,{})).headers.location,memorial);
+  assert.match((await guest(memorial)).body,/私有验收相册/);
+  assert.equal((await stranger(memorial)).status,401);
+  assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
+  assert.equal((await guest(invite)).status,404);
+  assert.equal((await guest(memorial)).status,404);
 });
 
 test("browser codes are opt-in, tied to the requesting browser, and not enabled by production config",async t=>{
