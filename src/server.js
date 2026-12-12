@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { strToU8, zipSync } from "fflate";
 import { openStore } from "./store.js";
+import { authorizationUrl, friendenIdentity } from "./frienden.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
 import * as view from "./views.js";
 
@@ -16,6 +17,9 @@ const assets = {
   "/assets/mark.svg": ["assets/mark.svg", "image/svg+xml"],
   "/assets/windowsill.webp": ["assets/windowsill.webp", "image/webp"],
   "/assets/windowsill-small.webp": ["assets/windowsill-small.webp", "image/webp"],
+  "/assets/archive-canal.webp": ["assets/archive-canal.webp", "image/webp"],
+  "/assets/archive-canal-small.webp": ["assets/archive-canal-small.webp", "image/webp"],
+  "/assets/archive-table.webp": ["assets/archive-table.webp", "image/webp"],
 };
 const feedback = {
   saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
@@ -27,11 +31,17 @@ const feedback = {
   handover:"交接请求已发出。对方确认之前，仍由你管理。",
   cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
   taken:"空间已交接给你，原有邀请已失效。需要时可以创建新邀请。",
+  linked:"友间登录已绑定。下次可以直接使用友间登录。",
 };
 const example = {
   id:"example", name:"周静宜", years:"1948 – 2023", visibility:"private",
-  story:"外婆的窗边总有一个玻璃瓶。春天插新剪的枝条，到了秋天，就换成几支晒干的桂花。\n\n那时我们以为，那些下午和所有的下午一样。现在想起来，原来最难忘的，是她坐在光里问的那句：「饿不饿？锅里还有呢。」",
+  story:"外婆总提着一只藤篮绕河走。先和桥头卖菜的打招呼，再挑两把还带着水的青菜。回家路上碰到放学的我们，她便从篮底摸出一小包糖。\n\n那时我们以为，那些下午和所有的下午一样。现在想起来，最难忘的，是她在饭桌边问的那句：「饿不饿？锅里还有呢。」",
 };
+const examplePhotos = [
+  {id:"canal",caption:"河边买菜",asset:"archive-canal-small.webp"},
+  {id:"table",caption:"一桌饭",asset:"archive-table.webp"},
+  {id:"window",caption:"窗台",asset:"windowsill-small.webp"},
+];
 const choose = (form) => ({
   name:field(form,"name",{max:40,min:1,label:"纪念的人"}),
   years:field(form,"years",{max:30,label:"年份"}),
@@ -39,11 +49,13 @@ const choose = (form) => ({
 });
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, development = false, support = "", trustProxy = false}) {
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false}) {
   const db = openStore(dbPath);
   const secure = origin.startsWith("https:");
   const sessionName = secure ? "__Host-memora_session" : "memora_session";
   const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
+  const oauthName = secure ? "__Host-memora_frienden" : "memora_frienden";
+  const callbackUrl = origin+"/auth/frienden/callback";
   let nextCleanup = 0;
   let conversions = 0;
   function limit(kind, key, max, period, now) {
@@ -84,6 +96,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
+    function signIn(address) {
+      const raw = token();
+      db.run("INSERT OR IGNORE INTO accounts VALUES(?)",address);
+      if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
+      db.run("INSERT INTO sessions VALUES(?,?,?)",digest(raw),address,Date.now()+30*dayMs);
+      issue(sessionName,raw,30*86400);
+    }
     function identify() {
       if (browser) return browser;
       const raw = token();
@@ -130,7 +149,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
-        for (const table of ["codes","sessions","invites","limits","handovers"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -168,21 +187,76 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method !== "POST" && path === "/") return html("为想念留一处地方",view.home({email}),200,{index:true,home:true});
       if (method !== "POST" && path === "/example") {
-        return html("虚构示例",view.memorial(example,{example:true,photos:[],memories:[{author:"小满",body:"我也记得窗边那个玻璃瓶。去年春天，我在自己的窗台上也放了一个。",created:1713600000000}]}));
+        return html("虚构示例",view.memorial(example,{example:true,photos:examplePhotos,memories:[{author:"小满",body:"我也记得她提着篮子从河边回来。菜里总带着一点水，放在桌上就有了家的样子。",created:1713600000000}]}),200,{reading:true});
+      }
+      if (method !== "POST" && path.startsWith("/example/album/")) {
+        const index = examplePhotos.findIndex(p=>path==="/example/album/"+p.id);
+        if (index>=0) return html("相册 · 虚构示例",view.album(example,examplePhotos,index,{example:true}));
+        return notFound();
       }
       if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support),200,{index:true});
 
       if (path === "/login" && method !== "POST") {
         const next = url.searchParams.get("next")==="create"?"create":"";
         if (email) return go(next?"/spaces/new":"/spaces");
-        return html("登录",view.login({next,development}));
+        return html("登录",view.login({next,development,frienden:Boolean(frienden)}));
+      }
+      if (frienden && method==="POST" && path==="/auth/frienden/start") {
+        const data = await getForm();
+        const linking = data.get("mode")==="link";
+        if (linking!==Boolean(email)) return go(email?"/spaces":"/login");
+        const account = linking ? email : "";
+        const destination = data.get("next")==="create" ? "/spaces/new" : "/spaces";
+        limit("frienden-start",client,30,3600000,now);
+        const previous = cookieToken(current[oauthName]);
+        const attempt = token(), state = token(), verifier = token(48);
+        if (previous) db.run("DELETE FROM frienden_attempts WHERE digest=?",digest(previous));
+        db.run("INSERT INTO frienden_attempts VALUES(?,?,?,?,?,?)",digest(attempt),state,verifier,account,destination,now+600000);
+        issue(oauthName,attempt,600);
+        res.setHeader("Referrer-Policy","no-referrer");
+        return go(authorizationUrl(frienden,callbackUrl,state,verifier));
+      }
+      if (frienden && method==="GET" && path==="/auth/frienden/callback") {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const attempt = cookieToken(current[oauthName]);
+        const pending = attempt && db.get("SELECT * FROM frienden_attempts WHERE digest=? AND expires>?",digest(attempt),now);
+        const invalid = (title,message,status=400) => html(title,view.authProblem(title,message,email),status);
+        if (!pending || pending.state!==url.searchParams.get("state") || pending.account!==email) {
+          return invalid("这次登录未能继续","请回到念归，重新发起友间登录。");
+        }
+        db.run("DELETE FROM frienden_attempts WHERE digest=?",pending.digest);
+        issue(oauthName,"",0);
+        if (url.searchParams.has("error")) return invalid("未完成授权","没有修改你的念归账号。你可以重新发起，或使用邮箱验证码。");
+        const authorizationCode = url.searchParams.get("code");
+        if (!/^[A-Za-z0-9_-]{16,512}$/.test(authorizationCode||"")) return invalid("这次登录未能继续","授权凭据无效，请重新发起友间登录。");
+        let identity;
+        try { identity = await friendenIdentity(frienden,callbackUrl,authorizationCode,pending.verifier); }
+        catch { return invalid("暂时无法连接友间","请稍后再试，或使用邮箱验证码登录。",502); }
+        if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱，或使用念归的邮箱验证码。");
+        if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
+          return invalid("念归登录已过期","请重新登录念归，再发起绑定。");
+        }
+        if (pending.account && pending.account!==identity.email) return invalid("两个账号的邮箱不同","请使用和当前念归账号相同的已验证邮箱。念归不会合并两个账号。",409);
+        const existing = db.get("SELECT email FROM frienden_accounts WHERE subject=?",identity.subject);
+        const other = db.get("SELECT subject FROM frienden_accounts WHERE email=?",identity.email);
+        if ((existing && existing.email!==identity.email) || (other && other.subject!==identity.subject)) {
+          return invalid("友间账号已有不同的绑定","不会更改你已有的绑定或转移纪念空间。请使用原来的邮箱验证码登录。",409);
+        }
+        if (!existing && !pending.account && db.get("SELECT 1 FROM accounts WHERE email=?",identity.email)) {
+          return invalid("先登录原来的念归账号","请先用邮箱验证码登录念归，再从「我的空间」绑定友间。念归不会自动合并账号。",409);
+        }
+        db.transaction(()=>{
+          signIn(identity.email);
+          db.run("INSERT OR IGNORE INTO frienden_accounts VALUES(?,?)",identity.subject,identity.email);
+        });
+        return go(pending.account?"/spaces?done=linked":pending.destination);
       }
       if (method === "POST" && ["/login/send","/login/verify"].includes(path)) {
         await getForm();
         const next = form.get("next")==="create"?"create":"";
         const verify = path.endsWith("/verify");
         const displayEmail = bounded(form,"email",254);
-        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,error:err.message}),err.status);
+        renderError = (err) => html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,frienden:Boolean(frienden),error:err.message}),err.status);
         const address = emailField(form);
         if (!verify) {
           limit("send-ip",client,30,60*60*1000,now);
@@ -208,13 +282,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           db.run("UPDATE codes SET attempts=attempts+1 WHERE email=?",address);
           throw new InputError("验证码不正确。请检查邮件中的六位数字。");
         }
-        const raw = token();
         db.transaction(()=>{
           db.run("DELETE FROM codes WHERE email=?",address);
-          if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
-          db.run("INSERT INTO sessions VALUES(?,?,?)",digest(raw),address,now+30*dayMs);
+          signIn(address);
         });
-        issue(sessionName,raw,30*86400);
         return go(next ? "/spaces/new" : "/spaces");
       }
       if (method === "POST" && path === "/logout") {
@@ -261,7 +332,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
           const incoming = db.all("SELECT h.id,h.expires FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now);
-          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg,incoming));
+          const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
+          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg,incoming,frienden?{linked}:null));
         }
         if (method !== "POST") return html("创建空间",view.create());
         if (path !== "/spaces") return notFound();
@@ -510,6 +582,12 @@ function start(env) {
     throw new Error("Production requires HTTPS APP_ORIGIN, APP_SECRET, MAIL_API_KEY, MAIL_FROM and SUPPORT_EMAIL.");
   }
   if (!production && !["127.0.0.1","::1","localhost"].includes(host)) throw new Error("Development server must only be available on loopback.");
+  const frienden = env.FRIENDEN_CLIENT_ID ? {
+    clientId:env.FRIENDEN_CLIENT_ID,
+    authorize:"https://frienden.jyonn.space/oauth/authorize",
+    api:"https://api.sermo.jyonn.space",
+  } : undefined;
+  if (frienden && !/^[a-z0-9][a-z0-9_-]{1,63}$/.test(frienden.clientId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
   const dbPath = resolve(env.DATABASE_PATH || "data/memora.sqlite");
   process.umask(0o077);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
@@ -522,7 +600,7 @@ function start(env) {
     });
     if (!result.ok) throw new Error("Mail delivery refused");
   }
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||token(32),development:!production,support:env.SUPPORT_EMAIL,
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||token(32),development:!production,support:env.SUPPORT_EMAIL,frienden,
     trustProxy:production && env.TRUST_PROXY==="1",
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId)=>mail(env.SUPPORT_EMAIL,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,

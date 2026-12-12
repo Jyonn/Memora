@@ -20,8 +20,8 @@
 
 ## 发布前
 
-参阅 [上线与运维](docs/launch.md) 和 [产品与设计基线](docs/design.md)。不能把本地预览直接开到公网；正式配置强制使用 HTTPS 和真实邮件设置。
+参阅 [上线与运维](docs/launch.md)、[腾讯云和友间登录](docs/tencent-frienden.md) 和 [产品与设计基线](docs/design.md)。不能把本地预览直接开到公网；正式配置强制使用 HTTPS 和真实邮件设置。
 
 ## 首页素材
 
-窗边旧照片使用内置图像生成，提示主题为「晨光中的木窗、玻璃瓶与绿枝、叠放的旧照片与亚麻布；自然的编辑摄影，不出现人物、文字或仪式元素」。成品位于 public/assets/windowsill.webp 和 public/assets/windowsill-small.webp。
+见 [三套视觉提案与素材说明](docs/visual-directions.md)。窗边旧照片的提示主题为「晨光中的木窗、玻璃瓶与绿枝、叠放的旧照片与亚麻布；自然的编辑摄影，不出现人物、文字或仪式元素」。

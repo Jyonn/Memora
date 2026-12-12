@@ -20,6 +20,14 @@ export function openStore(path) {
       created INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS frienden_accounts (
+      subject TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE REFERENCES accounts(email)
+    );
+    CREATE TABLE IF NOT EXISTS frienden_attempts (
+      digest TEXT PRIMARY KEY, state TEXT NOT NULL, verifier TEXT NOT NULL,
+      account TEXT NOT NULL, destination TEXT NOT NULL, expires INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS handovers (
       id TEXT PRIMARY KEY, space TEXT NOT NULL UNIQUE REFERENCES spaces(id) ON DELETE CASCADE,
       sender TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, proof TEXT NOT NULL
@@ -67,6 +75,7 @@ export function openStore(path) {
   if (!db.prepare("PRAGMA table_info(invites)").all().some((col)=>col.name==="label")) {
     db.exec("ALTER TABLE invites ADD COLUMN label TEXT NOT NULL DEFAULT ''");
   }
+  db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");
   return {
     get: (sql, ...params) => db.prepare(sql).get(...params),
     all: (sql, ...params) => db.prepare(sql).all(...params),

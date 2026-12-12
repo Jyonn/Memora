@@ -20,22 +20,27 @@ const area = (label, name, value = "", attrs = "", hint = "") => '<label class="
 const form = (path, content, attrs = "") => '<form action="'+path+'" method="post" '+attrs+'>'+content+'</form>';
 const notice = (message, type = "info") => message ? '<p tabindex="-1" class="notice '+type+'" role="'+(type === "error" ? "alert" : "status")+'">'+h(message)+'</p>' : "";
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
-const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><span class="brand-mark">'+icon("sprig")+'</span><span><b>念归</b><small>MEMORA</small></span></a>';
+const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 
 export function layout(title, body, {email, index = false, home = false, support, reading} = {}) {
   const navigation = reading ? link("#remember","点灯与留言","small outline") :
-    (home?'<a class="nav-about" href="#about">关于念归</a>':'')+'<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow");
+    '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8f6ef"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
   const create = email ? "/spaces/new" : "/login?next=create";
-  const features = [
-    ["book","把日常留下","一张照片、一段故事，都是他来过的痕迹。只写一个名字，也可以开始。"],
-    ["lock","和亲友一起记得","空间默认只对你开放。准备好后，把邀请链接发给你想邀请的人。"],
-    ["flame","想念有处安放","亲友不必注册，就能来看看、点一盏灯，或者留下一段回忆。"],
+  const index = [
+    ["01","照片与故事","先写一个名字，照片和故事以后慢慢补。","/example#story"],
+    ["02","邀请亲友","空间默认私密，准备好再把邀请发给亲友。","/privacy"],
+    ["03","点灯与回忆","受邀的人不用注册，就能来看看、点灯或留言。","/example#remember"],
   ];
-  return '<div class="shell"><section class="hero" aria-labelledby="hero-title"><div class="hero-copy">'+dash("为想念留一处地方")+'<h1 id="hero-title">有些人，<br>一直<span>在心里。</span></h1><p>为你思念的人留一个安静的地方。收好照片和故事，想念的时候，就回来看看。</p><div class="hero-actions">'+link(create,"创建纪念空间","primary","arrow")+'<a class="text-link" href="/example">先看看示例 '+icon("arrow")+'</a></div><span class="privacy-line">'+icon("lock")+'默认私密 · 由你决定谁能看见</span></div><figure class="hero-photo"><img src="/assets/windowsill.webp" srcset="/assets/windowsill-small.webp 720w, /assets/windowsill.webp 1440w" sizes="(max-width: 768px) calc(100vw - 40px), 48vw" alt="阳光落在窗边，玻璃瓶里的枝叶旁放着几张旧照片" width="1440" height="960" fetchpriority="high"><figcaption><span>念归手记 <b>01</b></span><span>有些日常，值得一再翻看。</span></figcaption></figure></section><section id="about" class="feature-section" aria-labelledby="about-title"><div class="feature-heading">'+dash("我们为何做念归")+'<h2 id="about-title">思念不必盛大。</h2></div><div class="feature-grid">'+features.map(([art,title,desc],i)=>'<article class="feature"><div>'+icon(art)+'<span>0'+(i+1)+'</span></div><h3>'+title+'</h3><p>'+desc+'</p></article>').join("")+'</div></section></div>';
+  return '<div class="archive-band"><div class="shell"><section class="archive" aria-labelledby="hero-title"><div class="archive-copy">'+dash("念归 · 家庭纪念")+
+    '<h1 id="hero-title">给想念，<br>一个地方。</h1><p>为想念的家人留下照片和故事。准备好时，再邀请亲友一起记得。</p><div class="hero-actions">'+link(create,"创建纪念空间","primary","arrow")+link("/example","看看示例","outline")+'</div><span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span></div>'+
+    '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/archive-canal.webp" srcset="/assets/archive-canal-small.webp 720w, /assets/archive-canal.webp 1440w" sizes="(max-width: 690px) calc(100vw - 36px), 53vw" alt="一位挎着菜篮的长辈沿河而行" width="1440" height="1080" fetchpriority="high"></div><figcaption><span>河边买菜</span><span class="print-number">No. 017</span></figcaption></figure>'+
+    '<div class="contact-prints"><figure class="archive-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="三代家人围坐在旧木窗旁吃饭" width="540" height="360"></div><figcaption><span>一桌饭</span><span class="print-number">No. 062</span></figcaption></figure><figure class="archive-print"><div class="print-image"><img src="/assets/windowsill-small.webp" alt="木窗边的枝叶与叠放的相片" width="720" height="480"></div><figcaption><span>窗台</span><span class="print-number">No. 083</span></figcaption></figure></div>'+
+    '<p class="archive-credit">家庭底片 <span>·</span> 图片为虚构示例</p></div></section></div></div>'+
+    '<section class="shell archive-index" id="about" aria-labelledby="about-title"><div class="index-head"><h2 id="about-title">把故事留下</h2><p>可以从一件小事开始，也可以先只留一个名字。这里没有打卡，也不催你写完什么。</p></div><ol>'+index.map(([number,title,desc,path])=>'<li><a href="'+path+'"><span class="print-number">'+number+'</span><strong>'+title+'</strong><span>'+desc+'</span>'+icon("arrow")+'</a></li>').join("")+'</ol></section>';
 }
 
 function page(label, title, intro, content, kind = "") {
@@ -46,25 +51,38 @@ export function problem(title, message) {
   return page("念归 · MEMORA",h(title),h(message),link("/","回到念归","outline","back"),"narrow");
 }
 
-export function login({email, phase, next, error, sent, development}) {
+export function authProblem(title,message,email) {
+  return page("友间登录",h(title),h(message),link(email?"/spaces":"/login","返回念归","outline","back"),"narrow auth-page");
+}
+
+function authFolio(title,intro,content) {
+  return '<div class="shell auth-folio"><section class="auth-content">'+dash("我的念归")+'<h1>'+title+'</h1><p class="intro">'+intro+'</p>'+content+'</section>'+
+    '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候</span><span class="print-number">家庭底片 · No. 062</span></figcaption></figure></div>';
+}
+
+export function login({email, phase, next, error, sent, development, frienden}) {
   const tail = '<input type="hidden" name="next" value="'+h(next)+'">';
   const dev = development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";
   if (phase === "verify") {
-    return page("我的念归","查看你的邮箱","验证码发往 <strong>"+h(email)+'</strong>，10 分钟内有效。',
+    return authFolio("查看你的邮箱","验证码发往 <strong>"+h(email)+'</strong>，10 分钟内有效。',
       notice(error,"error")+(sent?notice("验证码已发出。如果没有收到，也可以看看垃圾邮件。"):"")+
       form("/login/verify",tail+'<input type="hidden" name="email" value="'+h(email)+'">'+input("六位验证码","code","","required inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\"")+button("登入念归","primary","arrow"),'class="stack"')+
-      '<div class="form-help">'+form("/login/send",tail+'<input type="hidden" name="email" value="'+h(email)+'">'+button("重新发送","quiet-button"))+'<a href="/login'+(next?"?next=create":"")+'">更换邮箱</a></div>'+dev,"narrow");
+      '<div class="form-help">'+form("/login/send",tail+'<input type="hidden" name="email" value="'+h(email)+'">'+button("重新发送","quiet-button"))+'<a href="/login'+(next?"?next=create":"")+'">更换邮箱</a></div>'+dev);
   }
-  return page("我的念归",next?"为想念留个地方":"欢迎回到念归","用邮箱登录即可创建、管理纪念空间，不用设置密码。",
-    notice(error,"error")+form("/login/send",tail+input("邮箱地址","email",email,'type="email" required maxlength="254" autocomplete="email" placeholder="name@example.com"')+button("发送登录验证码","primary","arrow"),'class="stack"')+'<p class="form-help">受邀访客不用登录，请直接打开亲友发给你的邀请链接。</p>'+dev,"narrow");
+  return authFolio(next?"为想念留个地方":"欢迎回到念归","用邮箱登录即可创建、管理纪念空间，不用设置密码。",
+    notice(error,"error")+form("/login/send",tail+input("邮箱地址","email",email,'type="email" required maxlength="254" autocomplete="email" placeholder="name@example.com"')+button("发送登录验证码","primary","arrow"),'class="stack"')+
+    (frienden?'<div class="auth-choice">'+form("/auth/frienden/start",tail+button("使用友间登录","outline","arrow"))+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>':"")+
+    '<p class="form-help">受邀访客不用登录，请直接打开亲友发给你的邀请链接。</p>'+dev);
 }
 
-export function dashboard(items, email, message, incoming = []) {
+export function dashboard(items, email, message, incoming = [], frienden) {
   return page("我的念归","我的纪念空间","这里是你管理的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span></div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : '<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>')+
-    '<p class="quiet account-note">当前账号：'+h(email)+'</p>',"dashboard");
+    '<p class="quiet account-note">当前账号：'+h(email)+'</p>'+
+    (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
+      '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
 }
 
 export function handoverProof(request,error) {
@@ -93,15 +111,15 @@ export function create(s = {}, error) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+base+'/photo/'+p.id+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
+  return '<ul class="photo-grid">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+(p.cover?'<span class="badge">封面</span>':form(manage+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")))+form(manage+'/photos/'+p.id+'/delete',button("移除照片","quiet-button"))+'</div>' : "")+'</li>').join("")+'</ul>';
 }
 
-export function album(s, photos, index) {
-  const base = "/m/"+s.id, photo = photos[index];
+export function album(s, photos, index, {example=false} = {}) {
+  const base = example ? "/example" : "/m/"+s.id, photo = photos[index];
   return page("纪念相册",h(s.name),"照片 "+(index+1)+" / "+photos.length,
     '<div class="page-actions">'+link(base+'#album',"返回相册","outline","back")+'</div>'+
-    '<figure class="album-photo"><img src="'+base+'/photo/'+photo.id+'" alt="'+h(photo.caption||"纪念照片")+'">'+
+    '<figure class="album-photo"><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"纪念照片")+'">'+
     (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
     '<nav class="page-actions" aria-label="翻阅照片">'+(index>0?link(base+'/album/'+photos[index-1].id,"上一张","outline","back"):"")+
     (index+1<photos.length?link(base+'/album/'+photos[index+1].id,"下一张","outline","arrow"):"")+'</nav>',"album");
@@ -145,15 +163,15 @@ export function invited(key) {
 }
 
 export function memorial(s, {owner, example = false, photos, memories, lit, status, error, draft}) {
-  const base = "/m/"+s.id;
+  const base = example ? "/example" : "/m/"+s.id;
   const cover = photos.find(p=>p.cover);
-  const art = example ? '<img src="/assets/windowsill-small.webp" alt="木窗边的枝叶和旧照片" width="720" height="480">' : cover ? '<img src="'+base+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面照片")+'">' : '<div class="memorial-ornament" aria-hidden="true">'+icon("sprig")+'</div>';
+  const art = example ? '<img src="/assets/archive-canal-small.webp" alt="一位挎着菜篮的长辈沿河而行" width="720" height="540">' : cover ? '<img src="'+base+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面照片")+'">' : '<div class="memorial-ornament" aria-hidden="true">'+icon("sprig")+'</div>';
   const badge = example ? '虚构示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   return '<article class="shell remembrance"><header class="remembrance-header"><div>'+dash(badge)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+'<p class="remembrance-note">'+(example?"人物与故事皆为示例，不会保存操作。":"一个可以回来看看、也可以只是安静坐一会儿的地方。")+'</p><div class="page-actions">'+
     (owner?link("/spaces/"+s.id+"/edit","管理空间","outline","arrow"):example?link("/login?next=create","为家人创建空间","outline","arrow"):"")+'</div></div>'+art+'</header>'+
     '<nav class="section-nav" aria-label="纪念空间章节"><a href="#story">生平故事</a><a href="#album">照片</a><a href="#remember">纪念与留言</a></nav>'+
     '<section class="memorial-section" id="story">'+dash("01 · 生平故事")+'<h2>记得的那些日子</h2><p class="story">'+h(s.story||"关于这个人的故事，还在慢慢整理。")+'</p></section>'+
-    '<section class="memorial-section" id="album">'+dash("02 · 相册")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">'+(example?"封面是一张用来呈现页面氛围的示例图。":"这里还没有照片。")+'</p>')+'</section>'+
+    '<section class="memorial-section" id="album">'+dash("02 · 相册")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
     '<section class="memorial-section" id="remember">'+dash("03 · 纪念与留言")+'<h2>想念的时候</h2>'+notice(status)+notice(error,"error")+
     '<div class="light-panel '+(lit?"lit":"")+'"><span class="light-icon">'+icon("flame")+'</span><div><h3>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p></div>'+
     (lit ? '<span class="badge">已点亮</span>' : !example ? form(base+'/light',button("点亮这盏灯","outline")) : "")+'</div>'+

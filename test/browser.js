@@ -68,8 +68,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await checkLayout(friend);
   await checkLayout(narrow);
   await checkAccessibility(friend);
-  assert.ok(await family.locator(".hero-photo img").evaluate(img=>img.complete && img.naturalWidth>0));
-  if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".hero-photo img").evaluate(img=>img.currentSrc),/windowsill-small/);
+  assert.ok(await family.locator(".main-print img").evaluate(img=>img.complete && img.naturalWidth>0));
+  if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
   await friend.screenshot({path:resolve(screenshots,"home-mobile.png"),fullPage:true});
   await family.keyboard.press("Tab");
@@ -77,6 +77,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await family.keyboard.press("Enter");
   assert.equal(await family.locator(":focus").getAttribute("id"),"main");
   await family.getByRole("link",{ name:"创建纪念空间", exact:true }).click();
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"login-desktop.png"),fullPage:true});
   const email = "family@example.org";
   await family.getByLabel("邮箱地址").fill(email);
   await family.getByRole("button",{name:"发送登录验证码"}).click();

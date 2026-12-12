@@ -1,0 +1,102 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createHash } from "node:crypto";
+import { createApp } from "../src/server.js";
+
+test("Frienden uses only verified email and binds explicitly without changing account ownership", async(t)=>{
+  const origin = "https://memora.example.org";
+  const clientId = "memora-test";
+  const authorizationCode = "test_authorization_code";
+  const accessToken = "test-only-bearer-token";
+  let expectedChallenge, identity, exchanged = 0, revoked = 0, code;
+  const frienden = {
+    clientId, authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
+    async fetch(url,options) {
+      assert.equal(url.origin,frienden.api);
+      assert.equal(options.redirect,"error");
+      if (url.pathname.endsWith("/token")) {
+        const form = options.body;
+        assert.equal(form.get("client_id"),clientId);
+        assert.equal(form.get("code"),authorizationCode);
+        assert.equal(form.get("redirect_uri"),origin+"/auth/frienden/callback");
+        assert.equal(createHash("sha256").update(form.get("code_verifier")).digest("base64url"),expectedChallenge);
+        exchanged++;
+        return Response.json({access_token:accessToken,token_type:"Bearer",scope:"email"});
+      }
+      assert.equal(options.headers.Authorization,"Bearer "+accessToken);
+      if (url.pathname.endsWith("/revoke")) {
+        revoked++;
+        return new Response(null,{status:204});
+      }
+      assert.equal(url.pathname,"/users/oauth/userinfo");
+      return Response.json({...identity,nickname:"don't retain this",phone:"don't read this"});
+    },
+  };
+  const app = createApp({origin,frienden,secret:"test-only",sendCode:(_email,value)=>{code=value;}});
+  app.server.listen(0,"127.0.0.1");
+  await once(app.server,"listening");
+  const address = "http://127.0.0.1:"+app.server.address().port;
+  t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();});
+  function browser() {
+    const jar = new Map();
+    return async (path,body)=>{
+      const headers = {Cookie:[...jar].map(entry=>entry.join("=")).join("; ")};
+      if (body) headers.Origin = origin;
+      const response = await fetch(address+path,{method:body?"POST":"GET",headers,body:body?new URLSearchParams(body):undefined,redirect:"manual"});
+      for (const item of response.headers.getSetCookie()) {
+        const [name,value] = item.split(";")[0].split("=");
+        if (value) jar.set(name,value); else jar.delete(name);
+      }
+      return response;
+    };
+  }
+  const login = async (browser,email)=>{
+    assert.equal((await browser("/login/send",{email})).status,200);
+    assert.equal((await browser("/login/verify",{email,code})).status,303);
+  };
+  const start = async (browser,body={})=>{
+    const begin = await browser("/auth/frienden/start",body);
+    assert.equal(begin.status,303);
+    const to = new URL(begin.headers.get("location"));
+    assert.equal(to.origin,"https://frienden.example.org");
+    assert.equal(to.searchParams.get("scope"),"email");
+    assert.equal(to.searchParams.get("code_challenge_method"),"S256");
+    expectedChallenge = to.searchParams.get("code_challenge");
+    return "/auth/frienden/callback?code="+authorizationCode+"&state="+to.searchParams.get("state");
+  };
+  const existing = browser(), guest = browser(), unrelated = browser();
+  await login(existing,"old@example.org");
+  const created = await existing("/spaces",{name:"旧账号的纪念"});
+  const edit = created.headers.get("location").split("?")[0];
+  assert.match(await (await guest("/login")).text(),/使用友间登录/);
+  let path = await start(guest);
+  identity = {email:"old@example.org",email_verified:true,sub:"sermo:1:20"};
+  assert.equal((await unrelated(path)).status,400);
+  assert.equal((await guest(path+"x")).status,400);
+  assert.equal(exchanged,0);
+  assert.equal((await guest(path)).status,409);
+  assert.equal((await guest(path)).status,400);
+  assert.equal((await guest(edit)).status,404);
+  path = await start(existing,{mode:"link"});
+  identity.email = "wrong@example.org";
+  assert.equal((await existing(path)).status,409);
+  identity.email = "old@example.org";
+  path = await start(existing,{mode:"link"});
+  assert.equal((await existing(path)).headers.get("location"),"/spaces?done=linked");
+  path = await start(guest);
+  assert.equal((await guest(path)).headers.get("location"),"/spaces");
+  assert.equal((await guest(edit)).status,200);
+  path = await start(unrelated);
+  identity = {email:"new@example.org",email_verified:false,sub:"sermo:1:32"};
+  assert.equal((await unrelated(path)).status,400);
+  path = await start(unrelated);
+  assert.equal((await unrelated(path+"&error=access_denied")).status,400);
+  path = await start(unrelated,{next:"create"});
+  identity.email_verified = true;
+  const result = await unrelated(path);
+  assert.equal(result.headers.get("location"),"/spaces/new");
+  assert.ok(result.headers.getSetCookie().every(item=>!item.includes(accessToken)));
+  assert.equal(revoked,exchanged);
+  assert.equal((await unrelated(edit)).status,404);
+});

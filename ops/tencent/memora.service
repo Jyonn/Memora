@@ -1,0 +1,23 @@
+[Unit]
+Description=Memora web
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=memora
+Group=memora
+WorkingDirectory=/srv/memora/current
+EnvironmentFile=/etc/memora/web.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=memora
+StateDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
