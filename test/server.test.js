@@ -651,6 +651,12 @@ test("a photo batch can be confirmed again without duplicates, even when the alb
   const action = edit.replace(/\/edit$/,"/photos/upload");
   const space = edit.split("/")[2];
   const getTicket = async () => (await (await owner(edit+"?section=photos")).text()).match(/name="upload_ticket" value="([^"]+)"/)[1];
+  for (const [url,allowed] of [[edit+"?section=photos",true],[edit,false],["/example",false]]) {
+    const csp = (await owner(url)).headers.get("content-security-policy");
+    assert.equal(csp.includes("img-src 'self' blob:;"),allowed);
+    assert.match(csp,/connect-src 'self';/);
+  }
+  assert.doesNotMatch((await guest(edit+"?section=photos")).headers.get("content-security-policy"),/blob:/);
   const ticket = await getTicket();
   const png = await sharp({create:{width:30,height:24,channels:3,background:"#bdc"}}).png().toBuffer();
   const batch = (key = ticket, caption = "雨后的庭院", bytes = png) => {

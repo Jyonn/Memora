@@ -48,6 +48,7 @@ if (draft) {
 const photoForm = document.querySelector("[data-photo-upload]");
 if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "function") {
   const picker = photoForm.elements.photo;
+  const formatHelp = photoForm.querySelector("#photo-formats");
   const submit = photoForm.querySelector("[type=submit]");
   const selection = photoForm.querySelector("[data-selection]");
   const details = photoForm.querySelector("[data-selection-list]");
@@ -64,6 +65,68 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   let confirmationPending = false;
   let currentFiles = [];
   photoForm.classList.add("photo-upload-enhanced");
+  const canConvertHeic = typeof URL.createObjectURL === "function" && typeof HTMLCanvasElement.prototype.toBlob === "function";
+  if (canConvertHeic) {
+    picker.accept += ",image/heic,image/heif,.heic,.heif";
+    formatHelp.textContent = "HEIC 照片会尝试在本机转换为 JPG，原片不会上传。如果浏览器打不开，可先另存为 JPG 或 PNG。";
+  }
+  const isHeic = file => /^image\/(?:heic|heif)(?:-sequence)?$/i.test(file.type) || /\.(?:heic|heif|heics|heifs)$/i.test(file.name);
+  async function cleanCameraTags(jpeg) {
+    const bytes = new Uint8Array(await jpeg.arrayBuffer());
+    const parts = [];
+    let keep = 0, offset = 2;
+    // Canvas encoders may add new EXIF; omit metadata headers, but keep the color profile.
+    while (bytes[0]===0xff && bytes[1]===0xd8 && offset+3<bytes.length && bytes[offset]===0xff) {
+      const start = offset++;
+      while (bytes[offset]===0xff) offset++;
+      const marker = bytes[offset++];
+      if (marker===0xda) return new Blob([...parts,bytes.subarray(keep)],{type:"image/jpeg"});
+      const size = bytes[offset]*256+bytes[offset+1];
+      if (!(size>=2 && offset+size<=bytes.length)) break;
+      offset += size;
+      if (marker===0xe1 || marker===0xed || marker===0xfe) {
+        parts.push(bytes.subarray(keep,start));
+        keep = offset;
+      }
+    }
+    throw new Error("Invalid canvas JPEG");
+  }
+  async function localJpeg(file) {
+    const source = URL.createObjectURL(file.slice(0,file.size,"image/heic"));
+    const image = new Image();
+    let timer, canvas;
+    try {
+      await new Promise((resolve,reject)=>{
+        image.onload = resolve;
+        image.onerror = reject;
+        timer = setTimeout(reject,12000);
+        image.src = source;
+      });
+      const {naturalWidth:width,naturalHeight:height} = image;
+      if (!width || !height || width*height>40000000) throw new Error("Unsupported dimensions");
+      const scale = Math.min(1,1600/Math.max(width,height));
+      canvas = document.createElement("canvas");
+      canvas.width = Math.max(1,Math.round(width*scale));
+      canvas.height = Math.max(1,Math.round(height*scale));
+      const context = canvas.getContext("2d",{alpha:false});
+      context.fillStyle = "#fff";
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      const result = await new Promise((resolve,reject)=>{
+        clearTimeout(timer);
+        timer = setTimeout(reject,12000);
+        canvas.toBlob(resolve,"image/jpeg",.92);
+      });
+      if (!result || result.type!=="image/jpeg") throw new Error("Missing JPEG");
+      return await cleanCameraTags(result);
+    } finally {
+      clearTimeout(timer);
+      image.onload = image.onerror = null;
+      image.removeAttribute("src");
+      URL.revokeObjectURL(source);
+      if (canvas) canvas.width = canvas.height = 1;
+    }
+  }
   const fileKey = file => [file.name,file.size,file.lastModified].join(":");
   const renderSelection = focus => {
     const files = currentFiles.map(entry=>entry.file);
@@ -142,7 +205,7 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     confirmationPending = pending;
     unlock();
     picker.closest("label").hidden = pending;
-    photoForm.querySelector("#photo-formats").hidden = pending;
+    formatHelp.hidden = pending;
     if (emptyAlbumHint) emptyAlbumHint.hidden = pending;
     if (albumCountLabel) albumCountLabel.textContent = pending ? "上次打开时已保存" : "相册已保存";
     fileStatus.textContent = (pending ? "等待确认 · " : "已选 ") + currentFiles.length + " 张照片";
@@ -151,22 +214,36 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     uploadError.hidden = false;
     uploadError.focus();
   };
-  photoForm.addEventListener("submit", event => {
+  photoForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (active || !currentFiles.length) return;
     const payload = new FormData(photoForm);
     payload.delete("photo");
     payload.delete("caption");
-    for (const [index,{file,caption}] of currentFiles.entries()) {
-      payload.append("photo",file);
-      payload.append("caption."+index,caption);
-    }
-    const request = new XMLHttpRequest();
-    active = request;
+    active = true;
     picker.disabled = true;
     submit.disabled = true;
     lockSelection(true);
     uploadError.hidden = true;
+    for (const [index,entry] of currentFiles.entries()) {
+      const {file,caption} = entry;
+      if (canConvertHeic && isHeic(file)) {
+        try {
+          if (!entry.converted) {
+            uploadStatus.textContent = "正在本机转换第 " + (index+1) + " 张照片。";
+            entry.converted = await localJpeg(file);
+          }
+        } catch {
+          failed("第 " + (index+1) + " 张 HEIC 照片无法在当前浏览器转换。请先另存为 JPG 或 PNG，或移除这张后再试。本批尚未上传。",false);
+          return;
+        }
+        payload.append("photo",entry.converted,file.name.replace(/\.[^.]+$/,"")+".jpg");
+      } else {
+        payload.append("photo",file);
+      }
+      payload.append("caption."+index,caption);
+    }
+    const request = new XMLHttpRequest();
     progress.hidden = false;
     uploadStatus.textContent = "正在上传照片。";
     request.open("POST",photoForm.action);

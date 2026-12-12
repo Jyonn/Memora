@@ -15,6 +15,7 @@ import * as view from "./views.js";
 
 const dayMs = 24 * 60 * 60 * 1000;
 const purgeInterval = 60 * 1000;
+const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const publicDir = new URL("../public/", import.meta.url);
 const assets = {
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
@@ -138,7 +139,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     let renderError;
 
     res.setHeader("Cache-Control","no-store");
-    res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader("Content-Security-Policy",contentPolicy);
     const invitationPath = path === "/i" || path.startsWith("/i/");
     res.setHeader("Referrer-Policy",invitationPath ? "no-referrer" : "same-origin");
     res.setHeader("X-Content-Type-Options","nosniff");
@@ -146,8 +147,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     res.setHeader("X-Robots-Tag","noindex, nofollow");
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
-    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false} = {}) {
+    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false} = {}) {
       const allowed = index && !development && !pilot;
+      if (localPhoto) res.setHeader("Content-Security-Policy",contentPolicy.replace("img-src 'self';","img-src 'self' blob:;"));
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
       res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal}));
@@ -206,7 +208,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         handover:section==="handover"?db.get("SELECT recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
         team:section==="team"?db.all("SELECT id,recipient,expires,accepted FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[],
         status:result,...extra,
-      }),code);
+      }),code,{localPhoto:section==="photos"});
     }
     function remembrance(s, extra = {}, code = 200) {
       const perPage = 12;

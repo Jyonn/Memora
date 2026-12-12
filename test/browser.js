@@ -6,6 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import axe from "axe-core";
+import sharp from "sharp";
 import { createApp } from "../src/server.js";
 
 async function open(t) {
@@ -49,7 +50,19 @@ async function open(t) {
       app.server.prependListener("request",intercept);
     });
   }
-  return {browser,origin,outbox,dropNextPostReply};
+  function readNextPost(path) {
+    return new Promise(resolve=>{
+      function intercept(req) {
+        if (req.method!=="POST" || req.url!==path) return;
+        app.server.off("request",intercept);
+        const chunks = [];
+        req.on("data",chunk=>chunks.push(chunk));
+        req.once("end",()=>resolve(new Response(Buffer.concat(chunks),{headers:{"Content-Type":req.headers["content-type"]}}).formData()));
+      }
+      app.server.prependListener("request",intercept);
+    });
+  }
+  return {browser,origin,outbox,dropNextPostReply,readNextPost};
 }
 
 async function checkLayout(page) {
@@ -94,9 +107,10 @@ async function checkLargeText(page, label) {
 }
 
 const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
+const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
-  const {browser,origin,outbox,dropNextPostReply} = await open(t);
+  const {browser,origin,outbox,dropNextPostReply,readNextPost} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   const family = await familyContext.newPage();
   const friend = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
@@ -205,15 +219,24 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await sections.getByRole("link",{name:"相册",exact:true}).click();
   await family.setViewportSize({width:390,height:844});
+  const table = testHeic
+    ? {name:"table.HEIC",mimeType:"image/heic",buffer:await readFile("test/fixtures/synthetic-family-table.heic")}
+    : {name:"table.webp",mimeType:"image/webp",buffer:await readFile("public/assets/archive-table.webp")};
   await family.getByLabel("选择照片").setInputFiles([
     {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")},
     {name:"camera.HEIC",mimeType:"image/heic",buffer:Buffer.from("unsupported fixture")},
-    {name:"table.webp",mimeType:"image/webp",buffer:await readFile("public/assets/archive-table.webp")},
+    table,
   ]);
   await family.getByLabel("第 1 张说明 · 选填").fill("窗边的枝叶");
   await family.getByLabel("第 3 张说明 · 选填").fill("家里的饭桌");
+  const uploadEndpoint = memorial.replace("/m/","/spaces/")+"/photos/upload";
+  const unexpected = [];
+  const countUpload = request=>{ if (request.method()==="POST" && request.url()===origin+uploadEndpoint) unexpected.push(request); };
+  family.on("request",countUpload);
   await family.getByRole("button",{name:"上传照片"}).click();
-  await family.getByRole("alert").filter({hasText:"如果这是 HEIC 照片"}).waitFor();
+  await family.getByRole("alert").filter({hasText:"本批尚未上传"}).waitFor();
+  assert.equal(unexpected.length,0);
+  family.off("request",countUpload);
   assert.equal(await family.locator(".managed-photos > li").count(),0);
   await checkLayout(family);
   await checkAccessibility(family);
@@ -222,11 +245,26 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"窗边的枝叶");
   assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");
   assert.equal(await family.getByLabel("第 3 张说明 · 选填").count(),0);
-  const dropped = dropNextPostReply(memorial.replace("/m/","/spaces/")+"/photos/upload");
+  const dropped = dropNextPostReply(uploadEndpoint);
+  const firstBody = testHeic ? readNextPost(uploadEndpoint) : null;
   await family.getByRole("button",{name:"上传照片"}).click();
   const uncertainty = family.getByRole("alert").filter({hasText:"暂时无法确认这批照片是否已保存"});
   await uncertainty.waitFor();
   assert.equal(await dropped,201);
+  let jpeg;
+  if (firstBody) {
+    const form = await firstBody;
+    const files = form.getAll("photo");
+    assert.deepEqual(files.map(file=>[file.name,file.type]),[["window.webp","image/webp"],["table.jpg","image/jpeg"]]);
+    jpeg = Buffer.from(await files[1].arrayBuffer());
+    const info = await sharp(jpeg).metadata();
+    assert.equal(info.format,"jpeg");
+    assert.equal(Math.max(info.width,info.height),96);
+    assert.equal(info.exif,undefined);
+    assert.equal(info.xmp,undefined);
+    assert.equal(form.get("caption.1"),"家里的饭桌");
+    t.diagnostic("HEIC was decoded in the browser; the upload contained only a JPEG, without EXIF or XMP.");
+  }
   assert.equal(await uncertainty.evaluate(message=>message===document.activeElement),true);
   assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");
   assert.equal(await family.getByLabel("第 2 张说明 · 选填").isEditable(),false);
@@ -239,8 +277,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(family);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"album-receipt-retry-mobile.png"),fullPage:true});
+  const retryBody = testHeic ? readNextPost(uploadEndpoint) : null;
   await family.getByRole("button",{name:"重试同一批照片"}).click();
   await family.getByRole("status").filter({hasText:"不会重复添加"}).waitFor();
+  if (retryBody) assert.deepEqual(Buffer.from(await (await retryBody).getAll("photo")[1].arrayBuffer()),jpeg);
   assert.equal(await family.locator(".managed-photos > li").count(),2);
   const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
   await secondPhoto.getByRole("button",{name:"上移：家里的饭桌"}).click();
