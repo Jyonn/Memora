@@ -20,6 +20,7 @@
     "preflight": "node ops/preflight.js",
     "check:config": "node --env-file-if-exists=.env ops/check-config.js",
     "check:frienden": "node ops/check-frienden.js",
+    "check:mail": "node --env-file-if-exists=.env ops/check-mail.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {

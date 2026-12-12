@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { openStore, purgeDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
+import { DeliveryError, makeMailer } from "./mail.js";
 import { photoLimits, preparePhotos } from "./photos.js";
 import { privateDatabaseFile, runtimeConfig } from "./runtime.js";
 import { currentDraft, saveDraft, discardDraft } from "./story-drafts.js";
@@ -364,9 +365,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const hash = codeHash(secret,address,value);
           db.run("INSERT INTO codes VALUES(?,?,?,?,0) ON CONFLICT(email) DO UPDATE SET digest=excluded.digest,issued=excluded.issued,expires=excluded.expires,attempts=0",address,hash,now,now+600000);
           try { await sendCode(address,value); }
-          catch {
+          catch (error) {
             db.run("DELETE FROM codes WHERE email=? AND digest=?",address,hash);
-            throw new InputError("验证码暂时发不出去。请稍后再试。",503);
+            throw new InputError(error instanceof DeliveryError && error.category==="unconfirmed" ?
+              "暂时无法确认邮件是否发出。若稍后收到这封邮件，请忽略其中的验证码，再从这里重新发送。" :
+              "验证码暂时发不出去。请稍后再试。",503);
           }
           return html("查看邮箱",view.login({email:address,phase:"verify",next,development,rehearsal,sent:true}));
         }
@@ -914,15 +917,7 @@ function start(env) {
   process.umask(0o077);
   if (production) privateDatabaseFile(dbPath);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
-  async function mail(to, subject, text) {
-    const result = await fetch("https://api.resend.com/emails",{
-      method:"POST",
-      headers:{"Authorization":"Bearer "+env.MAIL_API_KEY,"Content-Type":"application/json"},
-      body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,text}),
-      signal:AbortSignal.timeout(8000),
-    });
-    if (!result.ok) throw new Error("Mail delivery refused");
-  }
+  const mail = production ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
   const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,frienden,...release,
     trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),

@@ -10,6 +10,7 @@ import { createApp } from "../src/server.js";
 import { openStore, purgeDeletedSpaces } from "../src/store.js";
 import { digest, token } from "../src/security.js";
 import { releaseConfig } from "../src/release.js";
+import { DeliveryError } from "../src/mail.js";
 import sharp from "sharp";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -66,6 +67,22 @@ test("login codes are single-use, incorrect codes fail, and cross-origin writes 
   responseCode(await request("/login/verify",{email,code:value}),400);
   responseCode(await request("/logout",{}),303);
   responseCode(await request("/spaces"),303);
+});
+
+test("an unconfirmed email can never authenticate and a new code can be requested",async t=>{
+  let attempted, fail = true;
+  const {client} = await setup(t,{sendCode(_address,value){
+    attempted = value;
+    if (fail) throw new DeliveryError("unconfirmed");
+  }});
+  const owner = client(), email = addresses[0];
+  const result = await owner("/login/send",{email});
+  assert.equal(result.status,503);
+  assert.match(await result.text(),/暂时无法确认邮件是否发出/);
+  assert.equal((await owner("/login/verify",{email,code:attempted})).status,400);
+  fail = false;
+  assert.equal((await owner("/login/send",{email})).status,200);
+  assert.equal((await owner("/login/verify",{email,code:attempted})).status,303);
 });
 
 test("page bundles identify their exact bytes without leaving unversioned files stale", async(t)=>{
