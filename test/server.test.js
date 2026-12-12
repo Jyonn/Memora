@@ -776,6 +776,62 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   responseCode(await old(path),200);
 });
 
+test("closing visitor access ends public entry and every invite without deleting family content",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-visitor-close-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close(); return rm(temp,{force:true,recursive:true});});
+  const owner=client(), helper=client(), first=client(), second=client(), outsider=client();
+  for (const [request,email] of [[owner,addresses[0]],[helper,addresses[1]]]) {
+    responseCode(await request("/login/send",{email}),200);
+    responseCode(await request("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const edit = location(await owner("/spaces",{name:"保留给家里的回忆",story:"故事不会删除。"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,""), read = base.replace("/spaces/","/m/"), id = base.split("/").at(-1);
+  const close = base+"/visitors/close";
+  const now = Date.now();
+  db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),id,addresses[0],addresses[1],now,now+86400000,"test-proof",now);
+  const makeInvite = async()=> (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const a = await makeInvite(), b = await makeInvite();
+  responseCode(await first(a,{}),303);
+  responseCode(await second(b,{}),303);
+  responseCode(await first(read+"/memory",{memory:"这段回忆保留。"}),303);
+  const photo = token(12);
+  db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photo,id,"照片保留",Buffer.from("fixture"),now);
+  const publish = await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await publish.text())),303);
+  responseCode(await outsider(read),200);
+  responseCode(await helper(close),404);
+  const review = await owner(close);
+  const confirmation = await review.text();
+  assert.match(confirmation,/2 条有效邀请/);
+  assert.match(confirmation,/照片、故事、回忆和已加入的协管不变/);
+  const fields = disclosureForm(confirmation);
+  delete fields.visibility;
+  responseCode(await first(close,fields),404);
+  responseCode(await helper(close,fields),404);
+  responseCode(await owner(close,{}),409);
+  responseCode(await outsider(read),200);
+  const done = await owner(close,fields);
+  responseCode(done,303);
+  assert.match(location(done),/done=visitorsClosed/);
+  for (const client of [first,second,outsider]) {
+    responseCode(await client(read),404);
+    responseCode(await client(read+"/photo/"+photo),404);
+  }
+  responseCode(await first(a),404);
+  responseCode(await second(b),404);
+  assert.doesNotMatch(await (await outsider("/sitemap.xml")).text(),new RegExp(read));
+  responseCode(await helper(read+"/photo/"+photo),200);
+  assert.match(await (await helper(edit+"?section=moderation")).text(),/这段回忆保留/);
+  assert.match(await (await owner(read)).text(),/故事不会删除/);
+  const replacement = await makeInvite();
+  responseCode(await owner(close,fields),409);
+  responseCode(await first(replacement,{}),303);
+  responseCode(await first(read),200);
+});
+
 test("production startup requires a named release stage and pilot organizer list", ()=>{
   const origin = new URL("https://memora.example.org");
   assert.throws(()=>releaseConfig({NODE_ENV:"production"},origin),/RELEASE_STAGE/);

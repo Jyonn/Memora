@@ -263,7 +263,8 @@ function workspaceSharing(s, {invites,fresh,restricted,inviteLabel,pilot}, base)
     (invites.length?'<h3 class="invite-list-title">有效邀请</h3><ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(i.expires)+'</small></span><div class="page-actions">'+
       (i.reusable?form(base+'/invites/'+i.id+'/show',button("再次分享","outline")):link(base+'/invites/'+i.id+'/replace',"更换旧链接","outline"))+
       link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
-    '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>';
+    '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>'+
+    (invites.length || s.visibility==="public"?'<div class="subsection"><h3>停止访客访问</h3><p>如果链接被误转，可一次撤销所有邀请；如果空间是公开的，也会同时改为私密。</p>'+link(base+'/visitors/close',"核对并停止访客访问","outline")+'</div>':"");
 }
 
 function preciseDate(value) {
@@ -279,6 +280,15 @@ export function confirmInviteChange(s,invite,operation) {
     form(base+'/invites/'+invite.id+'/'+operation,hidden("confirm","yes")+'<div class="page-actions">'+
       button(replacing?"确认更换":"确认撤销",replacing?"primary":"danger-button")+
       link(base+'/edit?section=sharing',"先保留原邀请","outline")+'</div>','class="stack"'),"narrow");
+}
+
+export function confirmVisitorClosure(s,count,expires,proof,error) {
+  const base = "/spaces/"+s.id;
+  return page("访问与邀请","停止访客访问？","「"+h(s.name)+"」将保持或改为私密。确认时，所有仍有效的邀请都会失效。",
+    notice(error,"error")+'<p>目前有 <strong>'+count+' 条有效邀请</strong>。通过旧邀请进入的亲友也会失去访问权限。</p>'+
+    '<p class="quiet">照片、故事、回忆和已加入的协管不变。此前已被打开或另存的内容无法收回。之后仍可创建新邀请。</p>'+
+    form(base+'/visitors/close',hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+
+      button("确认停止访客访问","danger-button")+link(base+'/edit?section=sharing',"先不停止","outline")+'</div>','class="stack"'),"narrow");
 }
 
 function workspaceModeration({pending,approved}, base, visibility) {

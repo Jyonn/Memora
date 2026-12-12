@@ -32,6 +32,7 @@ const assets = {
 const feedback = {
   saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
   revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
+  visitorsClosed:"已停止访客访问。空间现在是私密的，原有邀请均已失效。",
   access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",
   photoReceived:"本批上传已确认，不会重复添加。下方是相册的当前内容。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
@@ -72,11 +73,12 @@ const choose = (form) => ({
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
+const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
 function sectionFor(action) {
   if (action==="edit" || action.startsWith("draft")) return "details";
-  if (action==="visibility" || action.startsWith("invites")) return "sharing";
+  if (action==="visibility" || action==="visitors/close" || action.startsWith("invites")) return "sharing";
   if (action.startsWith("memories/")) return "moderation";
   if (action.startsWith("photos")) return "photos";
   if (action.startsWith("handover")) return "handover";
@@ -561,8 +563,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!stillAuthorized()) throw new InputError("管理权限已改变，请返回我的空间。",403);
           return data;
         }
+        function confirmVisitorClosure(message,code = 200) {
+          const expires = String(Date.now()+600000);
+          const activeInvites = db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,Date.now()).n;
+          return html("停止访客访问",view.confirmVisitorClosure(s,activeInvites,expires,visitorClosureProof(secret,s,session,expires),message),code);
+        }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (action==="visitors/close") return confirmVisitorClosure();
           if (removeTeam || (action==="team/leave" && role==="collaborator")) {
             const member = removeTeam ? db.get("SELECT id,recipient,accepted FROM collaborations WHERE id=? AND space=? AND sender=?",removeTeam[1],id,email) : null;
             if (removeTeam && !member) return notFound();
@@ -633,6 +641,21 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               error:"这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。"},409);
           }
           return after("saved");
+        }
+        if (action==="visitors/close") {
+          const data = await managementForm();
+          const expires = data.get("confirmation_until") || "";
+          const proof = data.get("confirmation_proof") || "";
+          const result = db.transaction(()=>{
+            if (!stillAuthorized() || s.owner!==email) return "gone";
+            if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(proof) ||
+                !equals(proof,visitorClosureProof(secret,s,session,expires))) return "stale";
+            db.run("DELETE FROM invites WHERE space=?",id);
+            db.run("UPDATE spaces SET visibility='private',scope_revision=scope_revision+1 WHERE id=?",id);
+            return "closed";
+          });
+          if (result==="stale") return confirmVisitorClosure("上次确认已失效，访问设置没有改变。请核对后再确认。",409);
+          return result==="closed" ? after("visitorsClosed") : notFound();
         }
         if (action==="visibility") {
           const data = await managementForm();
