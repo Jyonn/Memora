@@ -15,7 +15,8 @@ test("encrypted backup requires a private working directory and will not fall ba
   const dir = await mkdtemp(join(tmpdir(),"memora-seal-refuse-"));
   t.after(()=>rm(dir,{force:true,recursive:true}));
   const loose = join(dir,"loose");
-  await mkdir(loose, {mode:0o755});
+  await mkdir(loose, {mode:0o700});
+  await chmod(loose,0o755);
   const config = {source:join(dir,"missing.sqlite"),destination:dir,stage:"pilot",keepDays:7,recipient:"age1"+"q".repeat(58)};
   await assert.rejects(seal({...config,scratch:loose}),/operator/);
   if (![0x01021994,0x858458f6].includes((await statfs(dir)).type >>> 0)) {
