@@ -282,11 +282,13 @@ const workspaceTabs = [
 ];
 
 function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
+  const moderation = ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"];
   const rows = [
-    ["sharing","邀请亲友",restricted?"分享已暂停":totals.invites?totals.invites+" 条邀请有效":"准备好后，再把邀请发给亲友。"],
-    ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"],
+    ...(totals.pending?[moderation]:[]),
     ["photos","整理相册",totals.photos?totals.photos+" 张照片":"选一张你想留下的照片。"],
     ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
+    ["sharing","邀请亲友",restricted?"分享已暂停":totals.invites?totals.invites+" 条邀请有效":"准备好后，再把邀请发给亲友。"],
+    ...(!totals.pending?[moderation]:[]),
   ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
   return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
     (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
@@ -510,14 +512,21 @@ export function manage(s, options) {
   };
   const active = workspaceTabs.find(([id])=>id===section);
   const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":s.visibility==="public"?"公开空间":"私密空间";
+  const tabs = (items) => '<ul>'+items.map(([id,label])=>{
+    const index=workspaceTabs.findIndex(([key])=>key===id)+1;
+    return '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+index+'</span><span>'+label+'</span>'+
+      (id==="moderation"&&totals.pending?'<span class="workspace-count" aria-label="'+totals.pending+' 条待审核">'+totals.pending+'</span>':"")+'</a></li>';
+  }).join("")+'</ul>';
+  const primary=workspaceTabs.slice(0,5).filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key));
+  const advanced=workspaceTabs.slice(5);
   return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
     '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(s.visibility==="public"?"globe":"lock")+' '+scope+'</p></div>'+
     '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
     (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),s.visibility==="public"&&!options.pilot?"分享空间":"邀请亲友","primary","plus"):"")+'</div></header>'+
-    '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p><ul>'+workspaceTabs.filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key)).map(([id,label],i)=>
-      '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+(i+1)+'</span><span>'+label+'</span>'+
-      (id==="moderation"&&totals.pending?'<span class="workspace-count" aria-label="'+totals.pending+' 条待审核">'+totals.pending+'</span>':"")+'</a></li>').join("")+'</ul></nav>'+
-    '<section class="workspace-main" id="workspace-panel">'+notice(error,"error")+notice(status)+
+    (status?'<div class="workspace-status">'+notice(status)+'</div>':'')+
+    '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p>'+tabs(primary)+
+    (role==="owner"?'<details class="workspace-more"'+(advanced.some(([id])=>id===section)?' open':'')+'><summary>更多管理</summary>'+tabs(advanced)+'</details>':'')+'</nav>'+
+    '<section class="workspace-main" id="workspace-panel">'+notice(error,"error")+
     (section!=="overview"?'<h2>'+active[1]+'</h2>':"")+contents[section]()+'</section></div></div>';
 }
 

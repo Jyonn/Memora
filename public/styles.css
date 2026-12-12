@@ -119,12 +119,16 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .workspace-head h1 { font-size: clamp(2.7rem,5.6vw,4.65rem); line-height: 1.15; margin-block: .42rem .48rem; overflow-wrap: anywhere; }
 .workspace-scope { display: flex; align-items: center; gap: .38rem; color: var(--muted); font-size: .9rem; }
 .workspace-grid { margin-top: clamp(1.3rem,3.1vw,2.5rem); display: grid; grid-template-columns: minmax(11rem,.32fr) minmax(0,1fr); gap: clamp(1.5rem,4.6vw,4.5rem); }
+.workspace-status { margin-top: .7rem; }
+.workspace-status + .workspace-grid { margin-top: 1rem; }
 .workspace-nav { align-self: start; border-right: 1px solid var(--line); padding-right: 1.3rem; }
 .workspace-nav p { font: 700 1.26rem var(--display); margin-bottom: .7rem; }
 .workspace-nav ul, .workspace-index { list-style: none; padding: 0; margin: 0; }
 .workspace-nav a { display: flex; align-items: center; gap: .65rem; min-height: 2.75rem; padding: .32rem .55rem; text-decoration: none; font-size: .92rem; }
 .workspace-nav a[aria-current] { font-weight: 700; color: var(--forest-deep); background: var(--fern); box-shadow: inset 2px 0 var(--forest); }
 .workspace-nav a:hover { color: var(--forest-deep); text-decoration: underline; }
+.workspace-more { margin-top: .6rem; border-top: 1px solid var(--line); }
+.workspace-more summary { min-height: 2.75rem; padding: .55rem .55rem .4rem; cursor: pointer; color: var(--forest-deep); }
 .workspace-count { font: .88rem var(--editorial); color: var(--forest-deep); border: 1px solid var(--control); padding: .18rem .33rem; margin-left: auto; }
 .workspace-main { min-width: 0; }
 .workspace-main h2, .prose h2 { font-size: clamp(1.8rem,3.55vw,2.6rem); margin-bottom: .55rem; line-height: 1.32; }
@@ -451,6 +455,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .workspace-nav p { display: none; }
   .workspace-nav ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: .12rem .45rem; }
   .workspace-nav a { padding-inline: .4rem; gap: .35rem; }
+  .workspace-more { margin-top: .2rem; }
+  .workspace-more summary { padding-inline: .4rem; }
   .workspace-overview { grid-template-columns: 1fr; gap: .8rem; }
   .workspace-print { grid-column: 1; grid-row: 2; max-width: 22rem; }
   .workspace-print + .workspace-index { grid-row: 3; }

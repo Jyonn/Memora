@@ -240,6 +240,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(family);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"management-mobile.png"),fullPage:true});
+  const mobileMenu = family.getByRole("navigation",{name:"空间管理"});
+  assert.equal(await mobileMenu.getByRole("link",{name:"导出与删除",exact:true}).count(),0);
+  assert.equal(await mobileMenu.getByRole("link",{name:"相册",exact:true}).isVisible(),true);
+  const createdY=await family.getByRole("status").filter({hasText:"私密空间已创建"}).evaluate(el=>el.getBoundingClientRect().top+scrollY);
+  const indexY=await mobileMenu.evaluate(el=>el.getBoundingClientRect().top+scrollY);
+  assert.ok(createdY<indexY);
   assert.equal(await family.locator(".top nav").evaluate(nav=>nav.getBoundingClientRect().height<54),true);
   await family.setViewportSize({width:1440,height:1000});
   const sections = family.getByRole("navigation",{name:"空间管理",exact:true});
@@ -1043,7 +1049,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("button",{name:"确认停止访客访问"}).click();
   await family.getByRole("status").filter({hasText:"已停止访客访问"}).waitFor();
   await family.setViewportSize({width:1440,height:1000});
+  await sections.getByText("更多管理",{exact:true}).click();
   await sections.getByRole("link",{name:"家人协管",exact:true}).click();
+  assert.equal(await sections.getByRole("link",{name:"家人协管",exact:true}).getAttribute("aria-current"),"page");
   const caretaker = "caretaker@example.org";
   await family.getByLabel("家人的邮箱").fill(caretaker);
   await family.getByRole("button",{name:"创建协管邀请"}).click();
