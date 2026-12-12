@@ -166,6 +166,12 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invite-result [data-copy-status] { margin-left: .5rem; }
 .invite-result > p:first-of-type { margin-bottom: .7rem; }
 .share-ready { margin-block: 0 1.4rem; }
+.invitation-print { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items: center; gap: 1rem 1.45rem; margin-block: .8rem 1.15rem; padding: clamp(.6rem, 4vw, 1.4rem); border-block: 1px solid var(--line); background: var(--soft); }
+.invitation-matrix { inline-size: min(100%,14rem); background: #fff; }
+.invitation-matrix svg { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 1; }
+.invitation-print figcaption { display: grid; grid-template-columns: minmax(0,1fr); gap: .4rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.invitation-print .print-number { white-space: normal; }
+.invitation-print strong { font-family: var(--display); color: var(--ink); }
 .public-share { border-block: 1px solid var(--line); padding-block: .65rem 1rem; margin-bottom: 1.35rem; }
 .public-share .field { max-width: 36rem; margin-block: .75rem; }
 .invite-form .notice { margin: 0; }

@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { chromium, webkit } from "playwright-core";
 import axe from "axe-core";
 import sharp from "sharp";
+import decodeQR from "jsqr";
 import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
 import { openStore } from "../src/store.js";
@@ -576,6 +577,21 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByLabel("复制这条邀请链接").inputValue(),invitation);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"sharing-desktop.png"),fullPage:true});
+  await family.getByRole("link",{name:"当面扫码"}).click();
+  const scanAddress = family.url();
+  assert.equal((await narrow.goto(scanAddress)).status(),404);
+  const matrix = family.getByRole("img",{name:"亲友邀请二维码"});
+  await matrix.waitFor();
+  assert.equal(await family.getByText("周静宜",{exact:true}).count(),0);
+  await family.setViewportSize({width:320,height:760});
+  await checkLargeText(family,"In-person invitation");
+  await checkAccessibility(family);
+  const pixels = await sharp(await matrix.screenshot()).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  const scanned = decodeQR(new Uint8ClampedArray(pixels.data),pixels.info.width,pixels.info.height)?.data;
+  assert.equal(scanned,invitation);
+  await family.getByRole("link",{name:"返回并复制链接"}).click();
+  assert.equal(await family.getByLabel("复制这条邀请链接").inputValue(),invitation);
+  await family.setViewportSize({width:1440,height:1000});
   const slowStart = Date.now();
   let network;
   if (slowMobile) {
@@ -589,7 +605,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
     friend.setDefaultTimeout(22000);
     friend.setDefaultNavigationTimeout(25000);
   }
-  const entry = await friend.goto(invitation);
+  const entry = await friend.goto(scanned);
   assert.equal(await entry.headerValue("referrer-policy"),"strict-origin");
   assert.equal(await friend.getByText("周静宜",{exact:true}).count(),0);
   await checkLayout(friend);
@@ -821,6 +837,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await historyTab.goto(origin+"/privacy");
   await family.getByRole("button",{name:"确认撤销"}).click();
   await family.getByRole("status").filter({hasText:"邀请已撤销"}).waitFor();
+  const oldScanTab = await family.context().newPage();
+  assert.equal((await oldScanTab.goto(scanAddress)).status(),404);
+  await oldScanTab.close();
   await historyTab.goBack();
   await historyTab.getByRole("heading",{name:"现在无法打开纪念空间。"}).waitFor();
   await historyTab.close();

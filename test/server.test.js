@@ -1353,12 +1353,30 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   const invite = grab(opened);
   const show = opened.match(/action="([^"]+\/show)"/)[1];
   const revoke = opened.match(/href="([^"]+\/revoke)"/)[1];
+  const scan = opened.match(/href="([^"]+\/scan)"/)[1];
   const saved = db.get("SELECT digest,expires FROM invites WHERE label='小群'");
   assert.ok(saved.expires>=start+86400000 && saved.expires<Date.now()+86401000);
   assert.notEqual(saved.digest,invite.split("/").at(-1));
   assert.ok(!(await (await owner(edit+"?section=sharing")).text()).includes(invite));
   responseCode(await stranger(show,{}),404);
   responseCode(await owner(show),404);
+  responseCode(await stranger(scan),404);
+  responseCode(await owner(scan,{}),404);
+  const printed = await owner(scan);
+  responseCode(printed,200);
+  assert.equal(printed.headers.get("cache-control"),"no-store");
+  assert.match(printed.headers.get("x-robots-tag"),/^noindex/);
+  assert.equal(printed.headers.get("referrer-policy"),"no-referrer");
+  assert.deepEqual(printed.headers.getSetCookie(),[]);
+  const paper = await printed.text();
+  assert.match(paper,/亲友邀请二维码/);
+  assert.doesNotMatch(paper,/保密姓名|小群/);
+  assert.ok(!paper.includes(invite));
+  assert.equal(db.get("SELECT count(*) n FROM grants").n,0);
+  assert.equal(db.get("SELECT expires FROM invites WHERE label='小群'").expires,saved.expires);
+  db.run("UPDATE invites SET expires=? WHERE label='小群'",Date.now()-1);
+  responseCode(await owner(scan),404);
+  db.run("UPDATE invites SET expires=? WHERE label='小群'",saved.expires);
   const reopen = await owner(show,{});
   responseCode(reopen,200);
   assert.equal(grab(await reopen.text()),invite);
@@ -1376,6 +1394,7 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   assert.deepEqual(revoked.headers.getSetCookie(),[]);
   responseCode(await first(path),404);
   responseCode(await owner(show,{}),404);
+  responseCode(await owner(scan),404);
   responseCode(await second(path),200);
 
   const legacyId = token(12), legacyToken=token(), legacyExpiry=Date.now()+60000;
@@ -1384,6 +1403,7 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   responseCode(await old("/i/"+legacyToken,{}),303);
   const oldPath = base+"/invites/"+legacyId;
   responseCode(await owner(oldPath+"/show",{}),409);
+  responseCode(await owner(oldPath+"/scan"),404);
   const swapped = await owner(oldPath+"/replace",{confirm:"yes"});
   responseCode(swapped,201);
   const fresh = grab(await swapped.text());

@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pipeline } from "node:stream/promises";
+import generateQR from "qrcode-generator";
 import { ArchiveChanged, archiveStream } from "./archive.js";
 import { reportDelivery } from "./report-delivery.js";
 import { openStore, cleanDeletedSpaces } from "./store.js";
@@ -715,7 +716,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const after = (done) => go(edit+"?section="+section+"&done="+done);
         const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete|move)$/);
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
-        const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew)$/);
+        const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew|scan)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
         const revealFamily = action.match(/^(handover|team)\/([A-Za-z\d_-]{16})\/show$/);
         function newInvite(label,expires) {
@@ -811,6 +812,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) return notFound();
             const current = selectedInvite();
             if (!current) return notFound();
+            if (inviteAction[2]==="scan") {
+              if (!replayable(current)) return notFound();
+              const invitation = inviteResult(current);
+              const qr = generateQR(0,"M");
+              qr.addData(invitation.address);
+              qr.make();
+              res.setHeader("Referrer-Policy","no-referrer");
+              return html("当面扫码",view.scanInvitation(s,invitation,qr.createSvgTag({scalable:true})));
+            }
             return html("管理邀请",view.confirmInviteChange(s,current,inviteAction[2]));
           }
           if (photoAction && photoAction[2]==="delete") {
@@ -984,8 +994,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return inviteJson ? managementReply(200,{location:destination}) : go(destination);
         }
         if (inviteAction) {
-          const data = await managementForm();
           const operation = inviteAction[2];
+          if (operation==="scan") return notFound();
+          const data = await managementForm();
           const result = db.transaction(()=>{
             if (!stillAuthorized()) return null;
             if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) return null;
