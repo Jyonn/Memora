@@ -70,6 +70,28 @@ function selectShareAddress(source) {
     return source.selectionStart===0 && source.selectionEnd===source.value.length;
   } catch { return false; }
 }
+
+const albumFinder=document.querySelector("[data-album-finder]");
+if (albumFinder) {
+  const input=albumFinder.querySelector("input"), status=albumFinder.querySelector("[data-album-matches]");
+  const normalize=value=>value.normalize("NFKC").trim().toLowerCase();
+  const prints=[...document.querySelectorAll(".managed-photos > li")].map(item=>{
+    const caption=item.querySelector("[data-photo-caption]")?.textContent||"";
+    const description=item.querySelector('[id^="picture-"]')?.textContent||"";
+    return {item,position:item.querySelector("[data-photo-position]")?.dataset.photoPosition,words:normalize(caption+" "+description)};
+  });
+  input.value="";
+  albumFinder.hidden=false;
+  input.addEventListener("input",()=>{
+    const query=normalize(input.value), position=query.match(/^(?:第\s*)?(\d{1,2})(?:\s*张)?$/)?.[1];
+    let count=0;
+    for (const print of prints) {
+      print.item.hidden=query!==""&&!(position?Number(position)===Number(print.position):print.words.includes(query));
+      if (!print.item.hidden) count++;
+    }
+    status.textContent=query?(count?"找到 "+count+" 张照片。":"没有找到照片。可以换个词，或清除搜索查看全部。"):"";
+  });
+}
 const spaceSearch = document.querySelector("[data-space-search]");
 if (spaceSearch) {
   const field = spaceSearch.querySelector("input");

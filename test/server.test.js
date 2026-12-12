@@ -1516,6 +1516,16 @@ test("large albums keep a short memorial preview and literal return paths within
   const missing=await guest(sheet+"/"+seventh+"?from=album");
   responseCode(missing,404);
   assert.ok((await missing.text()).includes('href="'+sheet+'">返回相册'));
+  const ordered=await (await owner(base+"/edit?section=photos")).text();
+  const order_proof=ordered.match(/name="order_proof" value="([a-f\d]{64})"/)[1];
+  const last=ids.at(-1);
+  db.run("UPDATE photos SET cover=1 WHERE id=?",first);
+  const move=await owner(base+"/photos/"+last+"/move",{order_proof,position:"1"});
+  responseCode(move,303);
+  assert.match(location(move),/done=photoMoved/);
+  const visible=await (await guest(sheet)).text();
+  assert.deepEqual([...visible.matchAll(/id="print-([A-Za-z\d_-]+)"/g)].map(match=>match[1]),[last,...ids.slice(0,-1).filter(photo=>photo!==seventh)]);
+  assert.equal(db.get("SELECT id FROM photos WHERE space=? AND cover=1",id).id,first);
 });
 
 test("handover requires the chosen account and independently shared proof; existing access is revoked", async(t)=>{
@@ -2095,13 +2105,26 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   const exported = JSON.parse(strFromU8(downloaded["memorial.json"]));
   assert.deepEqual(exported.photos.map(photo=>photo.id),[lastId,firstId]);
   assert.equal(exported.photos[1].cover,1);
+  const orderField=async()=>({order_proof:(await (await owner(base+"/edit?section=photos")).text()).match(/name="order_proof" value="([a-f\d]{64})"/)[1]});
+  const order=await orderField();
+  const firstMove=base+"/photos/"+firstId+"/move";
+  const sameEmail=client();
+  await sameEmail("/login/send",{email});
+  responseCode(await sameEmail("/login/verify",{email,code:outbox.get(email)}),303);
+  assert.match(location(await sameEmail(firstMove,{...order,position:"1"})),/done=photoOrderChanged/);
+  responseCode(await outsider(firstMove,{...order,position:"1"}),404);
+  assert.match(location(await owner(firstMove,{...order,position:"1"})),/done=photoMoved/);
+  assert.match(location(await owner(firstMove,{...order,position:"2"})),/done=photoOrderChanged/);
+  const freshOrder=await orderField();
+  responseCode(await owner(firstMove,{...freshOrder,position:"25"}),400);
+  assert.match(location(await owner(firstMove,{...freshOrder,position:"2"})),/done=photoMoved/);
   const caption = base+"/photos/"+firstId+"/caption";
   const remove = base+"/photos/"+firstId+"/delete";
   responseCode(await outsider(caption,{caption:"未授权编辑"}),404);
   responseCode(await outsider(remove),404);
   const texts = async (photoId=firstId) => {
     const album = await (await owner(base+"/edit?section=photos")).text();
-    return album.split('<li id="photo-'+photoId+'">')[1].match(/name="text_proof" value="([a-f0-9]{64})"/)[1];
+    return album.split('<li id="photo-'+photoId+'"')[1].match(/name="text_proof" value="([a-f0-9]{64})"/)[1];
   };
   const text_proof = await texts();
   const outdatedRemoval = await removalForm(owner,remove,{remove:"yes"});

@@ -448,6 +448,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           items:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=? ORDER BY "+order+" LIMIT 12 OFFSET ?",s.id,state,(current-1)*12)};
       }
       const restricted = Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id));
+      const photos=section==="photos"?listPhotos(s.id):[];
       const handover = section==="handover"?db.get("SELECT * FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null;
       const team = section==="team"?db.all("SELECT * FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[];
       let inviteTicket, fresh;
@@ -467,7 +468,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         expiredInvites:section==="sharing"?recentlyExpiredInvites(s.id,now):[],
-        photos:section==="photos"?listPhotos(s.id).map(photo=>({...photo,textProof:photoTextProof(secret,s.id,session,photo)})):[],
+        photos:photos.map(photo=>({...photo,textProof:photoTextProof(secret,s.id,session,photo)})),
+        orderProof:photos.length>1?photoOrderProof(s.id,photos):"",
         uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now,restricted?"restricted":s.visibility):null,
         cover:section==="overview"?db.get(`SELECT p.id,p.caption,p.description,c.photo IS NOT NULL AS coverImage
           FROM photos p LEFT JOIN photo_covers c ON c.photo=p.id WHERE p.space=? AND p.cover=1`,s.id):null,
@@ -479,6 +481,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           recoverable:!restricted && !member.accepted && enrolled(member.recipient) && Boolean(recoverFamilyCode("team",member))})),
         status:result,...extra,
       }),code,{localPhoto:section==="photos",resume:method==="POST"?"/spaces/"+s.id+"/edit?section="+section:undefined});
+    }
+    function photoOrderProof(id,photos) {
+      return creationProof(secret,["photo-order-v1",id,session,photos.map(photo=>photo.id)]);
     }
     function reportProof(id,expires,nonce,photo,binding) {
       if (binding) return creationProof(secret,["reading-report-v1",id,photo||"",binding,expires,nonce]);
@@ -1591,15 +1596,19 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           }
           if (operation==="move") {
             const data = await managementForm();
-            const dir = data.get("direction"), neighbor = data.get("neighbor");
-            if (!["up","down"].includes(dir) || !/^[A-Za-z\d_-]{16}$/.test(neighbor||"")) throw new InputError("无法确认移动位置，请重新打开相册。");
+            const dir = data.get("direction"), neighbor = data.get("neighbor"), position=data.get("position");
+            if (position===null?!["up","down"].includes(dir)||!/^[A-Za-z\d_-]{16}$/.test(neighbor||""):!/^([1-9]|1\d|2[0-4])$/.test(position)) {
+              throw new InputError("无法确认移动位置，请重新打开相册。");
+            }
             const moved = db.transaction(()=>{
               if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
               const photos = listPhotos(id);
               const index = photos.findIndex(photo=>photo.id===photoId);
-              const next = index+(dir==="up"?-1:1);
-              if (index<0 || photos[next]?.id!==neighbor) return false;
-              [photos[index],photos[next]] = [photos[next],photos[index]];
+              const next = position===null?index+(dir==="up"?-1:1):Number(position)-1;
+              if (index<0 || (position===null?photos[next]?.id!==neighbor:
+                next>=photos.length||!equals(data.get("order_proof")||"",photoOrderProof(id,photos)))) return false;
+              if (index===next) return true;
+              photos.splice(next,0,photos.splice(index,1)[0]);
               photos.forEach((photo,position)=>db.run("UPDATE photos SET position=? WHERE id=? AND space=?",position+1,photo.id,id));
               db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
               return true;

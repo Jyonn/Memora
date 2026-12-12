@@ -287,9 +287,14 @@ function photoList(photos, base, manage, preview, {fromSheet=false}={}) {
     const draft = manage?.photoDraft?.id===p.id ? manage.photoDraft : null;
     const name = p.caption || "查看第 "+(i+1)+" 张纪念照片";
     const description = p.description && p.description!==p.caption ? p.description : "";
-    return '<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+(fromSheet?'?from=album':'')+'"'+
+    const position=i+1;
+    const reorder=manage?.orderProof?'<details class="photo-position"><summary aria-label="移动到指定位置：第 '+position+' 张">移动到指定位置</summary>'+
+      form(manage.base+'/photos/'+p.id+'/move',hidden("order_proof",manage.orderProof)+
+        '<label class="field"><span>目标位置 · 第 1 到 '+photos.length+' 张</span><input type="number" inputmode="numeric" name="position" min="1" max="'+photos.length+'" required value="'+position+'"></label>'+
+        button("保存位置","outline"),'class="stack"')+'</details>':"";
+    return '<li id="photo-'+p.id+'"'+(manage?' tabindex="-1"':"")+'><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+(fromSheet?'?from=album':'')+'"'+
     (description?' aria-label="'+h(name)+'" aria-describedby="picture-'+p.id+'"':"")+'><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(description || name)+'" loading="lazy" decoding="async"></a>'+
-    (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
+    (p.caption||manage?'<figcaption>'+(manage?'<span><span class="print-number managed-print-number" data-photo-position="'+position+'">第 '+position+' 张</span><span data-photo-caption>'+h(p.caption||"没有说明")+'</span></span>':h(p.caption))+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (description?'<span id="picture-'+p.id+'" hidden>'+h(description)+'</span>':"")+
     (manage ? '<div class="photo-tools">'+
       '<details class="photo-note"'+(draft?' open':"")+'><summary>编辑说明与描述</summary>'+
@@ -299,7 +304,7 @@ function photoList(photos, base, manage, preview, {fromSheet=false}={}) {
         area("画面描述 · 可选","description",draft?.description??p.description,'maxlength="220" rows="2"',"例如：三位家人坐在窗边，桌上摆着一壶茶。用于朗读，也可在大图页展开。")+
         button(draft?.conflict?"以我的版本保存":"保存照片文字","outline"),'class="stack"')+'</details>'+
       move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?link(manage.base+'/photos/'+p.id+'/cover',"预览设为封面","quiet-button"):"")+
-      link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>';
+      link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+reorder+'</div>' : "")+'</li>';
   }).join("")+'</ul>';
 }
 
@@ -655,7 +660,7 @@ export function photoAudience(visibility, restricted = false) {
 }
 
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket,reviewPhotoScope} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket,reviewPhotoScope,orderProof} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
@@ -671,7 +676,11 @@ export function manage(s, options) {
       '<div class="page-actions">'+button(reviewPhotoScope?"确认范围并上传":"上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?'<p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+      (photos.length?'<section class="managed-album" aria-labelledby="managed-album-title"><h3 id="managed-album-title">已入册的照片</h3><p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+
+      (photos.length>1?'<p class="quiet">可逐张移动，也可直接选择目标位置。顺序改变不会更换封面。</p>'+
+        '<div class="album-finder" data-album-finder hidden><label class="field"><span>查找已入册的照片</span><input type="search" autocomplete="off" placeholder="例如：饭桌、12" aria-describedby="album-finder-help"></label>'+
+        '<p class="quiet" id="album-finder-help">输入说明、画面描述或照片序号，只筛选本页，不影响相册顺序。</p><p class="quiet" data-album-matches role="status"></p></div>':"")+
+      photoList(photos,memorial,{base,photoDraft,orderProof})+'</section>':'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆，包括待审核和暂停展示的回忆。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。如果网络中断，或下载时相册、正文、已展示内容或权限发生变化，请重新下载。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+

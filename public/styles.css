@@ -243,12 +243,21 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .photo-upload progress { display: block; width: min(18rem,100%); accent-color: var(--forest); }
 .photo-upload .notice { margin: 0; }
 .managed-photos { margin-block: 1.9rem; gap: 1.4rem; }
-.managed-photos > li { min-width: 0; border-bottom: 1px solid var(--line); }
+.managed-album { margin-top: clamp(1.5rem,4vw,2.7rem); }
+.managed-album > h3 { border-block-start: 1px solid var(--line); padding-top: 1rem; }
+.album-finder { max-width: 32rem; margin-block: 1rem; }
+.album-finder p { margin-top: .35rem; }
+.album-finder [role="status"]:empty { display: none; }
+.managed-photos > li { min-width: 0; border-bottom: 1px solid var(--line); scroll-margin-block-start: 1rem; }
+.managed-photos > li:target > figure > a { outline: 2px solid var(--forest); outline-offset: 2px; }
 .managed-photos figure > a { padding: .28rem; background: var(--ivory); border: 1px solid var(--line); }
 .managed-photos figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; }
 .managed-photos .badge { flex: 0 0 auto; }
-.photo-note { width: 100%; }
-.photo-note summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding-block: .5rem; text-decoration: underline; }
+.managed-print-number { display: block; margin-bottom: .1rem; color: var(--muted); font-size: .74rem; }
+:is(.photo-note,.photo-position) { width: 100%; }
+:is(.photo-note,.photo-position) summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding-block: .5rem; text-decoration: underline; }
+.photo-position form { padding-block: .3rem .8rem; }
+.photo-position input { max-width: 8rem; }
 .photo-description { border-bottom: 1px solid var(--line); padding: .28rem 0 .4rem; color: var(--muted); }
 .photo-description summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding: .6rem .2rem; }
 .photo-description p { margin: 0 .2rem .3rem; max-width: 45em; overflow-wrap: anywhere; }

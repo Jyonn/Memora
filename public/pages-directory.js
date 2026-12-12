@@ -48,15 +48,17 @@ if (directory) {
       if (number(record.pending)) information.append(link(path+"?section=moderation",record.pending+" 条待审核回忆","dashboard-queue"));
       const manage=link(path,shared?"打开协管空间":"管理","button outline");
       manage.setAttribute("aria-label",(shared?"打开协管空间":"管理")+"："+record.name);
-      item.append(information,manage);
+      const photos=link(path+"?section=photos","整理相册","button quiet-button");
+      photos.setAttribute("aria-label","整理相册："+record.name);
+      const actions=node("div",undefined,"page-actions");
+      actions.append(manage,photos);
+      item.append(information,actions);
       if (!shared) {
         const story=link("/story/#"+record.id,"编辑故事","button quiet-button");
         story.setAttribute("aria-label","编辑故事："+record.name);
         const sharing=link("/sharing/#"+record.id,"邀请亲友","button quiet-button");
         sharing.setAttribute("aria-label","邀请亲友："+record.name);
-        const actions=node("div",undefined,"page-actions");
-        actions.append(manage,story,sharing);
-        item.append(actions);
+        actions.append(story,sharing);
       }
       list.append(item);
       items.push({item,words:normalize(record.name)+" "+normalize(years)});
