@@ -46,7 +46,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   db.run("DELETE FROM invites");
   db.run("UPDATE spaces SET owner='new@example.org',name='现在的名字',story='现在的故事',visibility='private',revision=4,scope_revision=7 WHERE id='survives'");
   db.run("UPDATE photos SET caption='更正后的说明',description='现在的画面描述',position=7 WHERE id='kept'");
-  db.run("UPDATE memories SET approved=0,body='不再公开展示的回忆' WHERE id='kept'");
+  db.run("UPDATE memories SET approved=-1,moderation_revision=3,body='不再公开展示的回忆' WHERE id='kept'");
   db.run("INSERT INTO restrictions VALUES('survives',?)",now);
   db.run("INSERT INTO accounts VALUES('new@example.org')");
   db.run("DELETE FROM frienden_accounts");
@@ -65,7 +65,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
     assert.deepEqual({...row},{owner:"new@example.org",name:"现在的名字",story:"现在的故事",visibility:"private",revision:5,scope_revision:8});
     assert.deepEqual({...checked.prepare("SELECT caption,description,cover,position FROM photos").get()},
       {caption:"更正后的说明",description:"现在的画面描述",cover:1,position:7});
-    assert.deepEqual({...checked.prepare("SELECT body,approved FROM memories").get()},{body:"不再公开展示的回忆",approved:0});
+    assert.deepEqual({...checked.prepare("SELECT body,approved,moderation_revision FROM memories").get()},{body:"不再公开展示的回忆",approved:-1,moderation_revision:4});
     assert.equal(checked.prepare("SELECT email FROM frienden_accounts").get().email,"new@example.org");
     for (const table of ["invites","invite_creations","grants","sessions","handovers","codes","frienden_attempts","collaborations","story_drafts"]) {
       assert.equal(checked.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);

@@ -48,6 +48,8 @@ export async function recover({snapshot, current, output}) {
     const photoColumns = new Set(candidate.prepare("PRAGMA policy.table_info(photos)").all().map(column=>column.name));
     const photoPosition = photoColumns.has("position") ? "current.position" : "NULL";
     const photoDescription = photoColumns.has("description") ? "current.description" : "''";
+    const moderationRevision = candidate.prepare("PRAGMA policy.table_info(memories)").all().some(column=>column.name==="moderation_revision") ?
+      "current.moderation_revision" : "0";
     const reportDelivery = candidate.prepare("SELECT 1 FROM policy.sqlite_schema WHERE type='table' AND name='report_delivery'").get() ?
       "INSERT INTO report_delivery SELECT current.* FROM policy.report_delivery current JOIN reports report ON report.id=current.report;" : "";
     const reportPhotos = candidate.prepare("SELECT 1 FROM policy.sqlite_schema WHERE type='table' AND name='report_photos'").get() ?
@@ -86,7 +88,8 @@ export async function recover({snapshot, current, output}) {
       UPDATE photos AS photo SET cover=1 WHERE id=(SELECT first.id FROM photos first WHERE first.space=photo.space ORDER BY coalesce(first.position,first.created),first.created,first.id LIMIT 1)
         AND NOT EXISTS(SELECT 1 FROM photos chosen WHERE chosen.space=photo.space AND chosen.cover=1);
       DELETE FROM memories WHERE NOT EXISTS(SELECT 1 FROM policy.memories current WHERE current.id=memories.id AND current.space=memories.space);
-      UPDATE memories AS memory SET author=current.author,body=current.body,approved=current.approved,receipt=current.receipt
+      UPDATE memories AS memory SET author=current.author,body=current.body,approved=current.approved,receipt=current.receipt,
+        moderation_revision=max(memory.moderation_revision,${moderationRevision})+1
         FROM policy.memories current WHERE current.id=memory.id AND current.space=memory.space;
       DELETE FROM restrictions;
       INSERT INTO restrictions SELECT current.* FROM policy.restrictions current JOIN spaces space ON space.id=current.space;

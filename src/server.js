@@ -43,6 +43,7 @@ const feedback = {
   caption:"照片说明和画面描述已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   photoMoved:"照片顺序已保存。", photoOrderChanged:"相册顺序已变化。请核对目前顺序后再移动。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
+  memoryHidden:"这段回忆已暂停展示。亲友在纪念页上不再看到正文，原作者仍可以撤回。",
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
   memoryReceived:"这次提交已处理，不会重复保存。你可以在「我的回忆」查看仍保留的内容。",
   withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
@@ -82,12 +83,13 @@ const handoverApproval = (secret,request,session,expires) => createHmac("sha256"
 const collaborationApproval = (secret,request,session,expires) =>
   creationProof(secret,["collaboration-approval-v1",request.id,request.space,request.proof,request.revision,session,expires]);
 const deletionApproval = (secret,s,session,expires,counts) => createHmac("sha256",secret).update(JSON.stringify(["delete-space-v1",s.id,s.name,s.revision,s.scope_revision,session,expires,counts])).digest("hex");
+const moderationMode = state => state===1?"published":state===-1?"hidden":"pending";
 function moderationHref(base,mode,page) {
-  return base+"/edit?section=moderation"+(mode==="published"?"&queue=published":"")+(page>1?"&page="+page:"");
+  return base+"/edit?section=moderation"+(mode!=="pending"?"&queue="+mode:"")+(page>1?"&page="+page:"");
 }
 function moderationPosition(params) {
-  const page = params.get("page") || "";
-  return {mode:params.get("queue")==="published"?"published":"pending",page:/^[1-9]\d{0,2}$/.test(page)?Number(page):1};
+  const page = params.get("page") || "", queue = params.get("queue");
+  return {mode:queue==="published"||queue==="hidden"?queue:"pending",page:/^[1-9]\d{0,2}$/.test(page)?Number(page):1};
 }
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const photoTextProof = (secret,space,session,photo) =>
@@ -256,12 +258,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (section==="moderation") {
         const {mode,page} = moderationPosition(url.searchParams);
         const approved = db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=1",s.id).n;
-        const published = mode==="published";
-        const pages = Math.max(1,Math.ceil((published?approved:totals.pending)/12));
+        const hidden = db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=-1",s.id).n;
+        const state = mode==="published"?1:mode==="hidden"?-1:0;
+        const pages = Math.max(1,Math.ceil((state===1?approved:state===-1?hidden:totals.pending)/12));
         const current = Math.min(page,pages);
-        const order = published?"created DESC,id DESC":"created,id";
-        moderation = {mode,current,pages,approved,pending:totals.pending,
-          items:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=? ORDER BY "+order+" LIMIT 12 OFFSET ?",s.id,published?1:0,(current-1)*12)};
+        const order = state===0?"created,id":"created DESC,id DESC";
+        moderation = {mode,current,pages,approved,hidden,pending:totals.pending,
+          items:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=? ORDER BY "+order+" LIMIT 12 OFFSET ?",s.id,state,(current-1)*12)};
       }
       const restricted = Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id));
       const handover = section==="handover"?db.get("SELECT * FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null;
@@ -750,7 +753,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const section = sectionFor(action);
         const after = (done) => go(edit+"?section="+section+"&done="+done);
         const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete|move)$/);
-        const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
+        const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete|hide|restore)$/);
         const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew|scan)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
         const revealFamily = action.match(/^(handover|team)\/([A-Za-z\d_-]{16})\/show$/);
@@ -787,7 +790,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         function disclosureCounts() {
           return db.get(`SELECT (SELECT count(*) FROM photos WHERE space=?) AS photos,
             (SELECT count(*) FROM memories WHERE space=? AND approved=1) AS published,
-            (SELECT count(*) FROM memories WHERE space=? AND approved=0) AS pending`,id,id,id);
+            (SELECT count(*) FROM memories WHERE space=? AND approved=0) AS pending,
+            (SELECT count(*) FROM memories WHERE space=? AND approved=-1) AS hidden`,id,id,id,id);
         }
         function confirmDeletion(error,code = 200) {
           const expires = String(Date.now()+600000);
@@ -809,16 +813,27 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return {...item,next:next || null};
         }
         function memoryForRemoval() {
-          const item = db.get("SELECT id,body,author,approved FROM memories WHERE id=? AND space=?",mod[1],id);
-          return item ? {...item,visibility:item.approved?s.visibility:null} : null;
+          const item = db.get("SELECT id,body,author,approved,moderation_revision FROM memories WHERE id=? AND space=?",mod[1],id);
+          return item ? {...item,visibility:item.approved!==0?s.visibility:null} : null;
+        }
+        function visibilityReview(item) {
+          return {...item,scope:memoryAudience(s).scope,revision:s.scope_revision};
         }
         function confirmRemoval(kind,item,message,code = 200) {
           const expires = String(Date.now()+600000);
           const check = {expires,proof:removalProof(secret,s,session,kind,expires,item),message};
           const resume = method==="POST"?edit+"?section="+section:undefined;
           if (kind==="photo") return html("移除照片",view.confirmPhotoRemoval(s,item,check),code,{resume});
-          const position = moderationPosition(url.searchParams), mode = item.approved?"published":"pending";
+          const position = moderationPosition(url.searchParams), mode = moderationMode(item.approved);
           return html("移除回忆",view.confirmMemoryRemoval(s,item,{...check,mode,page:position.mode===mode?position.page:1}),code,{resume});
+        }
+        function reviewMemoryVisibility(item,operation,message,code=200) {
+          const position = moderationPosition(url.searchParams), mode = moderationMode(item.approved);
+          const expires = String(Date.now()+600000);
+          const check = visibilityReview(item);
+          const proof = removalProof(secret,s,session,"memory-"+operation,expires,check);
+          const title = operation==="hide"?"暂停展示":"恢复展示";
+          return html(title,view.confirmMemoryVisibility(s,item,{operation,mode,page:position.mode===mode?position.page:1,expires,proof,message,scope:check.scope}),code);
         }
         function confirmedRemoval(kind,item,data) {
           const expires = data.get("confirmation_until") || "", proof = data.get("confirmation_proof") || "";
@@ -868,6 +883,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (mod?.[2]==="delete") {
             const record = memoryForRemoval();
             return record ? confirmRemoval("memory",record) : notFound();
+          }
+          if (mod?.[2]==="hide" || mod?.[2]==="restore") {
+            const record = memoryForRemoval(), operation = mod[2];
+            return record?.approved===(operation==="hide"?1:-1) ? reviewMemoryVisibility(record,operation) : notFound();
           }
           if (action!=="export") return notFound();
           const headers = {"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',
@@ -1192,21 +1211,29 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (mod) {
           const data = await managementForm();
           const {mode,page} = moderationPosition(url.searchParams);
-          if (mod[2]==="delete" && data.get("confirm")!=="yes") throw new InputError("尚未确认移除，这段回忆没有改变。",400);
+          const operation = mod[2], changesVisibility = operation==="hide" || operation==="restore";
+          if (operation!=="approve" && data.get("confirm")!=="yes") throw new InputError("尚未确认，这段回忆没有改变。",400);
           const changed = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
-            if (mod[2]==="approve" && data.get("review_scope")!==s.visibility) throw new InputError("空间展示范围已变化。请核对当前范围后，再决定是否展示这段回忆。",409);
-            if (mod[2]==="delete") {
+            if (operation==="approve" && data.get("review_scope")!==s.visibility) throw new InputError("空间展示范围已变化。请核对当前范围后，再决定是否展示这段回忆。",409);
+            if (operation!=="approve") {
               const item = memoryForRemoval();
               if (!item) return {changes:0};
-              if (!confirmedRemoval("memory",item,data)) return {item};
+              if (changesVisibility && item.approved!==(operation==="hide"?1:-1)) return {changes:0};
+              if (!confirmedRemoval(changesVisibility?"memory-"+operation:"memory",changesVisibility?visibilityReview(item):item,data)) return {item};
             }
-            const changed = mod[2]==="approve" ? db.run("UPDATE memories SET approved=1 WHERE id=? AND space=? AND approved=0",mod[1],id) : db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
+            const changed = operation==="delete" ? db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id) :
+              db.run("UPDATE memories SET approved=?,moderation_revision=moderation_revision+1 WHERE id=? AND space=? AND approved=?",
+                operation==="hide"?-1:1,mod[1],id,operation==="approve"?0:operation==="hide"?1:-1);
             if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return changed;
           });
-          if (changed.item) return confirmRemoval("memory",changed.item,"确认已失效，或这段回忆的展示状态已有变化。没有移除回忆，请重新核对。",409);
-          return go(moderationHref("/spaces/"+id,mode,page)+"&done="+(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated"));
+          if (changed.item) {
+            if (changesVisibility) return reviewMemoryVisibility(changed.item,operation,"确认已失效或可见范围已变化。展示状态没有改变，请重新核对。",409);
+            return confirmRemoval("memory",changed.item,"确认已失效，或这段回忆的展示状态已有变化。没有移除回忆，请重新核对。",409);
+          }
+          const result = operation==="hide"?"memoryHidden":operation==="delete"?"moderated":"accepted";
+          return go(moderationHref("/spaces/"+id,mode,page)+"&done="+(changed.changes?result:"memoryChanged"));
         }
         if (action==="delete") {
           const data = await managementForm();

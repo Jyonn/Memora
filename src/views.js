@@ -450,14 +450,14 @@ export function archiveBusy(s) {
 export function confirmSpaceDeletion(s,counts,policy,expires,proof,error) {
   const base = "/spaces/"+s.id;
   return page("导出与删除","删除「"+h(s.name)+"」？","删除后，纪念页、照片链接和所有邀请立即失效。没有恢复期。",
-    notice(error,"error")+'<div class="prose"><p>这会删除空间正文、<strong>'+counts.photos+' 张照片</strong>、<strong>'+counts.published+' 段已展示回忆</strong>和 <strong>'+counts.pending+' 段待审核回忆</strong>。</p>'+
+    notice(error,"error")+'<div class="prose"><p>这会删除空间正文、<strong>'+counts.photos+' 张照片</strong>、<strong>'+counts.published+' 段已展示回忆</strong>、<strong>'+counts.pending+' 段待审核回忆</strong>'+(counts.hidden?'和 <strong>'+counts.hidden+' 段暂停展示的回忆</strong>':'')+'。</p>'+
     '<p class="quiet">念归会在后台清理资料。'+archiveRetention(policy)+'念归不会从中恢复已删除的空间。你或亲友事先保存的副本不会随之删除。</p></div>'+
     '<div class="page-actions">'+link(base+'/export',"先下载空间备份","outline","arrow")+'</div>'+
     form(base+'/delete',hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+input("输入纪念空间名称以确认","confirm","",'required maxlength="40" autocomplete="off"')+
       '<div class="page-actions">'+link(base+'/edit?section=data',"先不删除","outline","back")+button("删除空间（不可撤回）","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
-const moderationQuery = (mode,page) => [mode==="published"?"queue=published":"",page>1?"page="+page:""].filter(Boolean).join("&amp;");
+const moderationQuery = (mode,page) => [mode!=="pending"?"queue="+mode:"",page>1?"page="+page:""].filter(Boolean).join("&amp;");
 const moderationLink = (base,mode,page=1) => {
   const query = moderationQuery(mode,page);
   return base+'/edit?section=moderation'+(query?"&amp;"+query:"");
@@ -467,25 +467,39 @@ const moderationAction = (path,mode,page) => {
   return path+(query?"?"+query:"");
 };
 
-function workspaceModeration({mode,current,pages,approved,pending,items}, base, visibility) {
-  const isPending = mode==="pending";
+function workspaceModeration({mode,current,pages,approved,pending,hidden:paused,items}, base, visibility) {
+  const isPending = mode==="pending", isHidden = mode==="hidden";
   const list = items.length?'<ul class="entry-list">'+items.map(m=>record(m,
-    '<div class="page-actions">'+(isPending?form(moderationAction(base+'/memories/'+m.id+'/approve',mode,current),hidden("review_scope",visibility)+button("通过并展示","outline")):"")+
+    '<div class="page-actions">'+(isPending?form(moderationAction(base+'/memories/'+m.id+'/approve',mode,current),hidden("review_scope",visibility)+button("通过并展示","outline")):
+      link(moderationAction(base+'/memories/'+m.id+(isHidden?'/restore':'/hide'),mode,current),isHidden?"核对并恢复展示":"暂停展示","outline"))+
     link(moderationAction(base+'/memories/'+m.id+'/delete',mode,current),"移除留言","quiet-button")+'</div>')).join("")+'</ul>':
-    '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
+    '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":isHidden?"目前没有暂停展示的回忆。":"还没有已展示的回忆。")+'</p>';
   const audience = visibility==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友能看到。";
-  const tabs = [["pending","待审核",pending],["published","已展示的回忆",approved]].map(([key,label,total])=>
+  const tabs = [["pending","待审核",pending],["published","已展示的回忆",approved],["hidden","暂停展示",paused]].map(([key,label,total])=>
     '<a class="button outline" href="'+moderationLink(base,key)+'"'+(mode===key?' aria-current="page"':"")+'>'+label+' · '+total+'</a>').join("");
   const pagesNav = pages>1?'<nav class="page-actions receipt-pagination" aria-label="审核列表翻页">'+
     (current>1?link(moderationLink(base,mode,current-1),"上一页","outline","back"):"")+'<span class="quiet">第 '+current+' / '+pages+' 页</span>'+
     (current<pages?link(moderationLink(base,mode,current+1),"下一页","outline","arrow"):"")+'</nav>':"";
-  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+audience+'</p><nav class="page-actions moderation-queues" aria-label="回忆审核列表">'+tabs+'</nav>'+
-    '<h3>'+(isPending?"等待审核的回忆":"已经展示的回忆")+'</h3>'+list+pagesNav;
+  const hint = isHidden?"这些回忆不在纪念页上展示。原作者可以查看自己的回忆，家属可以核对后恢复展示。":audience;
+  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+hint+'</p><nav class="page-actions moderation-queues" aria-label="回忆审核列表">'+tabs+'</nav>'+
+    '<h3>'+(isPending?"等待审核的回忆":isHidden?"暂停展示的回忆":"已经展示的回忆")+'</h3>'+list+pagesNav;
+}
+
+export function confirmMemoryVisibility(s,item,{operation,mode,page:current,expires,proof,message,scope}) {
+  const base = "/spaces/"+s.id;
+  const pausing = operation==="hide";
+  const audience = scope==="public"?"恢复后，任何人都能看到这段回忆，搜索引擎也可能收录。":
+    scope==="restricted"?"目前只有负责人能进入空间。恢复后，这段回忆会出现在纪念页上；将来重新邀请亲友时，他们也能看到。":"恢复后，有权访问这个空间的亲友和管理者都能看到这段回忆。";
+  return page("审核回忆",pausing?"暂停展示这段回忆？":"恢复展示这段回忆？",
+    pausing?"暂停后，正文会立即从纪念页隐藏。内容仍保留，原作者可在当前浏览器查看并撤回。线上暂停不能收回已经保存或转发的副本。":audience,
+    notice(message,"error")+'<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote>'+
+    form(moderationAction(base+'/memories/'+item.id+'/'+operation,mode,current),hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+
+      '<div class="page-actions">'+link(moderationLink(base,mode,current),"返回审核列表","outline","back")+button(pausing?"确认暂停展示":"确认恢复展示",pausing?"outline":"primary")+'</div>','class="stack"'),"narrow");
 }
 
 export function confirmMemoryRemoval(s,item,{mode,page:current,expires,proof,message}) {
   const base = "/spaces/"+s.id;
-  const impact = !item.approved ? "这段回忆仍在等待审核，还未向亲友展示。" : item.visibility==="public" ? "这段回忆已公开展示。移除后，念归不再展示，但无法收回外部副本。" : "这段回忆已向获准访问的亲友展示。移除后，他们将不能再从纪念空间读到它。";
+  const impact = item.approved===-1 ? "这段回忆已暂停展示。移除后，原作者也不能再从「我的回忆」查看。" : item.approved===0 ? "这段回忆仍在等待审核，还未向亲友展示。" : item.visibility==="public" ? "这段回忆已公开展示。移除后，念归不再展示，但无法收回外部副本。" : "这段回忆已向获准访问的亲友展示。移除后，他们将不能再从纪念空间读到它。";
   return page("审核回忆","移除这段回忆？",impact,
     notice(message,"error")+'<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">移除后不可恢复。</p>'+
     form(moderationAction(base+'/memories/'+item.id+'/delete',mode,current),hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+link(moderationLink(base,mode,current),"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
@@ -538,7 +552,7 @@ export function manage(s, options) {
       (photos.length?'<p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
-    data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。如果网络中断，或下载时相册、正文、已展示内容或权限发生变化，请重新下载。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
+    data:()=>'<p>备份包含故事、照片和回忆，包括待审核和暂停展示的回忆。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。如果网络中断，或下载时相册、正文、已展示内容或权限发生变化，请重新下载。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
       '<div class="subsection"><h3>删除空间</h3><p class="quiet">删除没有恢复期。你可以先下载备份，再核对将要删除的内容。</p>'+link(base+'/delete',"删除这个空间","danger-button")+'</div>',
   };
   const active = workspaceTabs.find(([id])=>id===section);
@@ -588,7 +602,7 @@ function record(item, extra = "") {
 
 export function withdrawMemory(s, item) {
   const base = "/m/"+s.id;
-  return page("我的回忆","撤回这条回忆？",item.approved?"撤回后，亲友将无法再在纪念空间里看到这条回忆。":"撤回后，这条回忆将从家人的待审核列表中移除。",
+  return page("我的回忆","撤回这条回忆？",item.approved===1?"撤回后，亲友将无法再在纪念空间里看到这条回忆。":item.approved===-1?"这条回忆目前没有展示。撤回后，家人不能再恢复展示，你也不能再从「我的回忆」查看。":"撤回后，这条回忆将从家人的待审核列表中移除。",
     '<blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">撤回不可恢复。如果愿意，以后可以重新写一段。</p>'+
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
@@ -612,7 +626,7 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
     '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
-    '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
+    '<div class="receipt-tools"><span class="badge">'+(m.approved===1?"已展示":m.approved===-1?"已暂停展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
   const reported = status==="反馈已提交给念归，不会展示在纪念空间。";
   const memoryHref = page => (preview||base)+(page>1?"?memories="+page:"")+"#memories";

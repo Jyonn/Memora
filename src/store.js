@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export const databaseVersion = 4;
+export const databaseVersion = 5;
 
 export function verifyDatabaseVersion(db) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
@@ -159,6 +159,9 @@ function initialize(db) {
   }
   if (!db.prepare("PRAGMA table_info(memories)").all().some((col)=>col.name==="receipt")) {
     db.exec("ALTER TABLE memories ADD COLUMN receipt TEXT");
+  }
+  if (!db.prepare("PRAGMA table_info(memories)").all().some(col=>col.name==="moderation_revision")) {
+    db.exec("ALTER TABLE memories ADD COLUMN moderation_revision INTEGER NOT NULL DEFAULT 0");
   }
   if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="revision")) {
     db.exec("ALTER TABLE spaces ADD COLUMN revision INTEGER NOT NULL DEFAULT 1");

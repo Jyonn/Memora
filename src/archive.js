@@ -65,7 +65,7 @@ function archiveText(space,photos,memories) {
     "念归离线纪念册：解压全部文件后，双击 index.html 可一起查看故事、照片和回忆。","",
     space.name,space.years,"","生平故事",space.story || "（未填写）","",
     "照片",...photos.flatMap(p=>[p.file+"  "+(p.caption||"无说明"),...(p.description?["画面："+p.description]:[])]),"",
-    "留言",...memories.flatMap(m=>[m.author+" · "+date(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
+    "留言",...memories.flatMap(m=>[m.author+" · "+date(m.created)+(m.approved===1?"":m.approved===-1?" · 暂停展示":" · 待审核"),m.body,""]),
     "这是一份由念归导出的空间备份。请妥善保存，不要把私密内容转发给不相关的人。",
   ].join("\r\n");
 }
@@ -75,7 +75,7 @@ function memoryList(memories) {
 }
 
 export function archivePage(space, photos, memories, now) {
-  const published = memories.filter(m=>m.approved), pending = memories.filter(m=>!m.approved);
+  const published = memories.filter(m=>m.approved===1), pending = memories.filter(m=>m.approved===0), paused = memories.filter(m=>m.approved===-1);
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'sha256-'+styleHash+'\'; img-src file:; base-uri \'none\'; form-action \'none\'">'+
     '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">'+
@@ -94,6 +94,7 @@ export function archivePage(space, photos, memories, now) {
     }).join("")+'</ol>':'<p class="quiet">这份备份还没有照片。</p>')+'</section>'+
     '<section id="memories"><span class="folio" aria-hidden="true">03 / MEMORIES</span><h2>亲友留下的回忆</h2>'+
     (published.length?memoryList(published):'<p class="quiet">这份备份还没有已展示的回忆。</p>')+
-    (pending.length?'<div class="pending"><h3>待审核回忆</h3><p class="quiet">以下内容在导出时尚未向访客展示。</p>'+memoryList(pending)+'</div>':"")+'</section></main>'+
+    (pending.length?'<div class="pending"><h3>待审核回忆</h3><p class="quiet">以下内容在导出时尚未向访客展示。</p>'+memoryList(pending)+'</div>':"")+
+    (paused.length?'<div class="pending"><h3>暂停展示的回忆</h3><p class="quiet">这些回忆在导出时已从纪念页隐藏，请勿转发。</p>'+memoryList(paused)+'</div>':"")+'</section></main>'+
     '<footer>念归 · 把想念，也把日常，好好留下。<br>离线纪念册无需联网或登录。</footer></body></html>';
 }
