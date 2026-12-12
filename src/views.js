@@ -89,9 +89,14 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
     (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span>'+
       (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
     (shared.length?'<section class="shared-spaces"><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link("/spaces/"+s.id+"/edit","打开协管空间","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
-    '<p class="quiet account-note">当前账号：'+h(email)+'</p>'+
+    '<p class="quiet account-note">当前账号：'+h(email)+' · <a href="/account/security">账号安全</a></p>'+
     (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
+}
+
+export function accountSecurity(email,others,message,error) {
+  return page("我的念归","账号安全","管理念归的登录状态，不改变纪念空间的访问范围。",
+    notice(message)+notice(error,"error")+'<p class="quiet">当前账号：'+h(email)+'</p><div class="prose"><h2>其他浏览器的登录</h2><p>'+ (others?"还有 "+others+" 个其他登录会话。":"目前没有其他登录会话。")+'同一个设备上的多个浏览器也可能分别登录。</p>'+ (others?'<details class="danger"'+(error?' open':'')+'><summary>让其他浏览器退出</summary><p>其他浏览器要重新验证后才能管理空间。当前浏览器会保留登录，访客邀请和已保存的内容不受影响。</p>'+form("/account/security/end-others",hidden("confirm","yes")+button("确认退出其他浏览器","danger-button"),"class=\"stack\"")+'</details>':"")+'</div><div class="page-actions">'+link("/spaces","回到我的空间","outline","back")+'</div>',"narrow");
 }
 
 export function handoverProof(request,error) {

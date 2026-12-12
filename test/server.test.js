@@ -69,6 +69,35 @@ test("login codes are single-use, incorrect codes fail, and cross-origin writes 
   responseCode(await request("/spaces"),303);
 });
 
+test("ending other browser sessions does not revoke family visitor invitations",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner=client(), other=client(), guest=client(), email=addresses[0];
+  for (const browser of [owner,other]) {
+    responseCode(await browser("/login/send",{email}),200);
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const edit=location(await owner("/spaces",{name:"家里的旧相册"})).split("?")[0];
+  const base=edit.replace(/\/edit$/,""), memorial=base.replace("/spaces/","/m/");
+  const invite=(await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const status = await owner("/account/security");
+  responseCode(status,200);
+  assert.match(status.headers.get("cache-control"),/no-store/);
+  assert.match(await status.text(),/还有 1 个其他登录会话/);
+  const end = "/account/security/end-others";
+  responseCode(await owner(end,{confirm:"yes"},{source:"https://elsewhere.example"}),403);
+  responseCode(await owner(end,{}),400);
+  responseCode(await other(edit),200);
+  responseCode(await owner("/login/send",{email}),200);
+  const oldCode=outbox.get(email);
+  responseCode(await owner(end,{confirm:"yes"}),303);
+  responseCode(await owner(edit),200);
+  responseCode(await other(edit),404);
+  responseCode(await other("/login/verify",{email,code:oldCode}),400);
+  responseCode(await guest(memorial),200);
+  responseCode(await guest(invite),200);
+});
+
 test("an unconfirmed email can never authenticate and a new code can be requested",async t=>{
   let attempted, fail = true;
   const {client} = await setup(t,{sendCode(_address,value){

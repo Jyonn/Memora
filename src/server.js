@@ -43,6 +43,7 @@ const feedback = {
   cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
   taken:"空间已交接给你，原有邀请已失效。需要时可以创建新邀请。",
   linked:"友间登录已绑定。下次可以直接使用友间登录。",
+  sessionsEnded:"其他浏览器已退出，当前浏览器仍保持登录。",
   collaboratorAdded:"协管已加入，可以整理相册和审核回忆。",
   collaboratorDeclined:"已婉拒协管邀请。",
   collaboratorRemoved:"协管邀请或权限已撤销。",
@@ -394,6 +395,23 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
         issue(sessionName,"",0);
         return go("/");
+      }
+      if (path === "/account/security" || path === "/account/security/end-others") {
+        if (!email) return go("/login");
+        const live = ()=>db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now());
+        const count = ()=>db.get("SELECT count(*) AS n FROM sessions WHERE email=? AND digest<>? AND expires>?",email,digest(session),Date.now()).n;
+        const securityPage = (error="",statusCode=200)=>html("账号安全",view.accountSecurity(email,count(),status(),error),statusCode);
+        if (method!=="POST" && path==="/account/security") return securityPage();
+        if (method!=="POST" || path!=="/account/security/end-others") return notFound();
+        const data = await getForm();
+        if (!live()) return go("/login");
+        if (data.get("confirm")!=="yes") return securityPage("尚未确认，其他浏览器没有退出。",400);
+        db.transaction(()=>{
+          db.run("DELETE FROM sessions WHERE email=? AND digest<>?",email,digest(session));
+          db.run("DELETE FROM codes WHERE email=?",email);
+          db.run("DELETE FROM frienden_attempts WHERE account=?",email);
+        });
+        return go("/account/security?done=sessionsEnded");
       }
       const handover = path.match(/^\/handover\/([A-Za-z\d_-]{16})(?:\/(verify|accept|decline))?$/);
       if (handover) {

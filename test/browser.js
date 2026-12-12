@@ -359,6 +359,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await friend.screenshot({path:resolve(screenshots,"handover-mobile.png"),fullPage:true});
   await friend.getByRole("button",{name:"确认接手"}).click();
   await friend.getByRole("status").filter({hasText:"空间已交接给你"}).waitFor();
+  await friend.goto(origin+"/spaces");
+  await friend.getByRole("link",{name:"账号安全",exact:true}).click();
+  await friend.getByRole("heading",{name:"账号安全",exact:true}).waitFor();
+  await checkLayout(friend);
+  await checkAccessibility(friend);
+  await friend.getByRole("link",{name:"回到我的空间"}).click();
   assert.equal((await family.goto(management)).status(),404);
   assert.equal((await friend.goto(origin+memorial)).status(),200);
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();

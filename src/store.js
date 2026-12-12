@@ -18,6 +18,7 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS sessions (
       digest TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS session_account ON sessions(email,expires);
     CREATE TABLE IF NOT EXISTS spaces (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
       years TEXT NOT NULL, story TEXT NOT NULL,
