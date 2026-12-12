@@ -130,6 +130,39 @@ test("page bundles identify their exact bytes without leaving unversioned files 
   }
 });
 
+test("a repeated creation opens the same space without overwriting it or recreating it after deletion",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), second = client();
+  for (const request of [owner,second]) {
+    await request("/login/send",{email:addresses[0]});
+    responseCode(await request("/login/verify",{email:addresses[0],code:outbox.get(addresses[0])}),303);
+  }
+  const issued = await (await owner("/spaces/new")).text();
+  const ticket = issued.match(/name="creation_ticket" value="([^"]+)"/)[1];
+  const data = {name:"只创建一次",story:"原来的故事。",creation_ticket:ticket};
+  const json = {accept:"application/json"};
+  responseCode(await second("/spaces/create",data,json),409);
+  const both = await Promise.all([owner("/spaces/create",data,json),owner("/spaces/create",data,json)]);
+  both.forEach(result=>responseCode(result,200));
+  const [original,retry] = await Promise.all(both.map(result=>result.json()));
+  assert.equal(original.location,retry.location);
+  const nonJs = await owner("/spaces/create",data);
+  responseCode(nonJs,303);
+  assert.equal(location(nonJs),original.location);
+  const change = await owner("/spaces/create",{...data,story:"不应保存的内容。"});
+  responseCode(change,409);
+  const rerender = await change.text();
+  assert.match(rerender,/这次改动没有保存/);
+  assert.equal(rerender.match(/name="creation_ticket" value="([^"]+)"/)[1],ticket);
+  const base = original.location.split("/edit")[0];
+  const dashboard = await (await owner("/spaces")).text();
+  assert.equal((dashboard.match(/只创建一次/g)||[]).length,1);
+  assert.match(await (await owner(base.replace("/spaces/","/m/"))).text(),/原来的故事/);
+  responseCode(await owner(base+"/delete",{confirm:data.name}),303);
+  responseCode(await owner("/spaces/create",data,json),409);
+  assert.doesNotMatch(await (await owner("/spaces")).text(),/只创建一次/);
+});
+
 test("private content and photos are protected; guests can remember and lose access after revocation", async(t)=>{
   const {client,outbox} = await setup(t);
   const owner = client(), guest = client(), outsider = client();

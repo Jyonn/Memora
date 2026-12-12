@@ -40,9 +40,58 @@ if (draft) {
   };
   const finish = () => window.removeEventListener("beforeunload",warn);
   draft.addEventListener("input",update);
-  draft.addEventListener("submit",finish);
+  draft.addEventListener("submit",event=>{ if (!event.defaultPrevented) finish(); });
+  draft.addEventListener("draftconfirmed",finish);
   draft.querySelector("[data-discard-draft]")?.addEventListener("click",finish);
   update();
+}
+
+const createForm = document.querySelector("[data-create-form]");
+if (createForm && typeof XMLHttpRequest==="function") {
+  const actions = [...createForm.querySelectorAll("button[type=submit]")];
+  const fields = [...createForm.querySelectorAll("input:not([type=hidden]),textarea")];
+  const error = createForm.querySelector("[data-create-error]");
+  const status = createForm.querySelector("[data-create-status]");
+  const review = createForm.querySelector("[data-create-review]");
+  let active = false;
+  const lock = value => {
+    active = value;
+    for (const action of actions) action.disabled = value;
+    for (const field of fields) field.readOnly = value;
+  };
+  createForm.addEventListener("submit",event=>{
+    if (event.submitter?.hasAttribute("formaction")) return;
+    event.preventDefault();
+    if (active) return;
+    const payload = new URLSearchParams(new FormData(createForm));
+    lock(true);
+    error.hidden = true;
+    status.textContent = "正在保存私密空间。";
+    const request = new XMLHttpRequest();
+    const failed = () => {
+      lock(false);
+      status.textContent = "";
+      error.textContent = request.response?.error || "暂时无法确认是否保存成功。输入仍在，可以原样重试，不会重复创建。";
+      review.hidden = ![0,409].includes(request.status) && Boolean(request.response?.error);
+      error.hidden = false;
+      error.focus();
+    };
+    request.open("POST",createForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      const target = request.response?.location;
+      if (request.status===200 && typeof target==="string" && /^\/spaces\/[A-Za-z\d_-]{16}\/edit\?done=made$/.test(target)) {
+        createForm.dispatchEvent(new Event("draftconfirmed"));
+        location.assign(target);
+      } else failed();
+    });
+    request.addEventListener("error",failed);
+    request.addEventListener("timeout",failed);
+    request.send(payload);
+  },{capture:true});
+  window.addEventListener("pageshow",event=>{ if (event.persisted) {lock(false); status.textContent = "";} });
 }
 
 const photoForm = document.querySelector("[data-photo-upload]");

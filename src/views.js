@@ -159,14 +159,16 @@ function keepDraft(path, replacing) {
   return '<button class="button outline" type="submit" formnovalidate formaction="'+path+'">'+(replacing?"确认替换私人草稿":"保存私人草稿")+'</button>';
 }
 
-export function create({stored,loaded,status,error,entered,current} = {}) {
+export function create({stored,loaded,status,error,entered,current,ticket} = {}) {
   const values = entered || loaded || {};
   const draftPath="/spaces/new/draft";
   return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
     notice(error,"error")+notice(status)+draftNotice(stored,loaded,"/spaces/new?draft=open",draftPath+"/discard")+
     (current?draftComparison(current):"")+
-    form("/spaces",hidden("draft_version",current?.version??values.version??"")+fields(values)+'<div class="page-actions">'+
-      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current))+link("/spaces","返回","quiet-button")+'</div>','class="stack" data-guard-draft'+(entered?' data-unsaved':"")),"narrow");
+    form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",current?.version??values.version??"")+fields(values)+
+      '<p class="notice error" role="alert" tabindex="-1" hidden data-create-error></p><div class="page-actions">'+
+      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current))+link("/spaces","返回","quiet-button")+
+      '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>','class="stack" data-guard-draft data-create-form'+(entered?' data-unsaved':"")),"narrow");
 }
 
 function photoList(photos, base, manage, preview) {

@@ -34,6 +34,11 @@ function initialize(db) {
       scope_revision INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS space_creations (
+      digest TEXT PRIMARY KEY, content_proof TEXT NOT NULL,
+      space TEXT REFERENCES spaces(id) ON DELETE SET NULL, expires INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS space_creation_expiry ON space_creations(expires);
     CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS story_drafts (
       account TEXT NOT NULL REFERENCES accounts(email), scope TEXT NOT NULL, version TEXT NOT NULL,

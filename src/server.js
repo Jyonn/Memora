@@ -75,6 +75,7 @@ const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
+const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
 function sectionFor(action) {
@@ -250,7 +251,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
-        for (const table of ["memory_submissions","photo_uploads"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["memory_submissions","photo_uploads","space_creations"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -508,7 +509,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         });
         return joined ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
-      if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
+      if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
@@ -521,13 +522,22 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         function creation(extra={},code=200) {
           const stored = currentDraft(db,email,"new");
           const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
-          return html("创建空间",view.create({stored,loaded,status:status(),...extra}),code);
+          const expires = Date.now()+dayMs, nonce = token(12);
+          const ticket = [expires,nonce,creationProof(secret,["create-ticket-v1",session,expires,nonce])].join(".");
+          return html("创建空间",view.create({stored,loaded,ticket,status:status(),...extra}),code);
+        }
+        const createJson = path==="/spaces/create" && req.headers.accept==="application/json";
+        function creationReply(code,payload) {
+          res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
+          return res.end(JSON.stringify(payload));
         }
         if (method !== "POST") return path==="/spaces/new" ? creation() : notFound();
         if (path === "/spaces/new") return notFound();
         await getForm();
         if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return notFound();
-        renderError = (err) => creation({error:err.message,status:"",entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
+        renderError = (err) => createJson ? creationReply(err.status,{error:err.message}) : creation({error:err.message,status:"",
+          ticket:path==="/spaces/create"?bounded(form,"creation_ticket",100):undefined,
+          entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
         if (path==="/spaces/new/draft/discard") {
           return go("/spaces/new?done="+(discardDraft(db,email,"new",form.get("draft_version"))?"draftDiscarded":"draftChanged"));
         }
@@ -536,14 +546,35 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!result.saved) return creation({...result,status:""},result.status);
           return go("/spaces/new?draft=open&done=draftSaved");
         }
-        if (db.get("SELECT count(*) n FROM active_spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
         const value = choose(form);
-        const id = token(12);
-        db.transaction(()=>{
+        let key, contentProof, expiry;
+        if (path==="/spaces/create") {
+          const raw = form.get("creation_ticket") || "";
+          const parts = raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
+          expiry = Number(parts?.[1]);
+          if (!parts || !equals(parts[3],creationProof(secret,["create-ticket-v1",session,expiry,parts[2]]))) throw new InputError("这份创建表单不再有效。请先到「我的纪念空间」确认是否已保存。",409);
+          key = digest(raw);
+          contentProof = creationProof(secret,["create-content-v1",key,value,form.get("draft_version")||""]);
+        }
+        const id = db.transaction(()=>{
+          if (key) {
+            if (expiry<=Date.now()) throw new InputError("本次创建的确认期限已过。请先到「我的纪念空间」核对。",409);
+            const prior = db.get("SELECT c.content_proof,s.id FROM space_creations c LEFT JOIN active_spaces s ON s.id=c.space AND s.owner=? WHERE c.digest=?",email,key);
+            if (prior) {
+              if (!prior.id) throw new InputError("这次创建已处理，但原空间现在不可管理。这次不会另建空间。",409);
+              if (!equals(prior.content_proof,contentProof)) throw new InputError("先前版本已保存，这次改动没有保存。请到「我的纪念空间」核对原空间。",409);
+              return prior.id;
+            }
+          }
+          if (db.get("SELECT count(*) n FROM active_spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
+          const id = token(12);
           db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
+          if (key) db.run("INSERT INTO space_creations VALUES(?,?,?,?)",key,contentProof,id,expiry);
           discardDraft(db,email,"new",form.get("draft_version"));
+          return id;
         });
-        return go("/spaces/"+id+"/edit?done=made");
+        const destination = "/spaces/"+id+"/edit?done=made";
+        return createJson ? creationReply(200,{location:destination}) : go(destination);
       }
       const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
       if (manage) {
