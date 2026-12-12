@@ -52,7 +52,7 @@
 
 念归实现的是友间现有的公开客户端授权码流程，使用 S256 PKCE 和一次性的浏览器会话。不复制其他产品的 Client ID 或凭据。提交一个新的念归客户端，授权范围只选 email，明确批准念归的精确回调：正式 APP_ORIGIN 加 /auth/frienden/callback。若联调需要本机回调，使用独立的测试客户端和明确批准的环回地址，不把生产回调替换成 localhost。
 
-在 [友间应用管理](https://frienden.jyonn.space/app/menu?panel=more-apps/oauth-applications) 提交未占用的客户端 ID（建议 `memora`）、显示名 `念归 Memora`、正式回调 `https://memora.jyonn.space/auth/frienden/callback`、只选 `email`。用途填写「使用已验证邮箱登录与绑定念归，不申请手机号、头像、聊天或通讯录」。通过友间审核后运行 `npm run check:frienden -- https://memora.jyonn.space memora`（替换为获批 ID）。它只读检查这一请求能否通过友间的公开元数据接口，不发起用户授权，也不能证明真实用户已完成登录。
+在 [友间应用管理](https://frienden.jyonn.space/app/menu?panel=more-apps/oauth-applications) 提交未占用的客户端 ID（建议 `memora`）、显示名 `念归 Memora`、官网 `https://memora.jyonn.space`、唯一正式回调 `https://api.memora.jyonn.space/auth/frienden/callback`、只选 `email`。官网域名用于展示，不是 OAuth 回调。用途填写「使用已验证邮箱登录与绑定念归，不申请手机号、头像、聊天或通讯录」。通过友间审核后运行 `npm run check:frienden -- https://api.memora.jyonn.space memora`（替换为获批 ID）。它只读检查这一请求能否通过友间的公开元数据接口，不发起用户授权，也不能证明真实用户已完成登录。
 
 批准后，在念归自己的运行环境配置 FRIENDEN_CLIENT_ID，重启服务才会出现「使用友间登录」。念归只接受已验证邮箱与稳定的友间账号标识，不申请头像、昵称、电话、聊天或通讯录。友间令牌仅用于服务端读取身份，随后尝试撤销；不保存令牌。已有邮箱账号必须先用邮箱验证码登录，再从「我的空间」主动绑定，系统不自动合并。
 
