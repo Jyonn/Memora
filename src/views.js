@@ -67,17 +67,18 @@ function authFolio(title,intro,content) {
     '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候</span><span class="print-number">家庭底片 · No. 062</span></figcaption></figure></div>';
 }
 
-export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false}) {
+export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false, syntheticCode, syntheticEmails}) {
   const tail = hidden("next",next)+hidden("continue_in_browser","yes");
-  const dev = rehearsal ? '<small class="quiet">请使用验收邮箱。验证码显示在验收终端，不会发送邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";
+  const dev = rehearsal ? '<small class="quiet">请使用验收邮箱，不会发送真实邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";
   if (phase === "verify") {
-    return authFolio(rehearsal?"输入验收验证码":"查看你的邮箱",rehearsal?"请在验收终端查看六位验证码，10 分钟内有效。":"用发往 <strong>"+h(email)+'</strong> 的最新六位验证码，发送后 10 分钟内有效。',
+    return authFolio(rehearsal?"输入验收验证码":"查看你的邮箱",rehearsal?(syntheticCode?"输入下方的合成验证码。不发送邮件。":"请在验收终端查看六位验证码，10 分钟内有效。") :"用发往 <strong>"+h(email)+'</strong> 的最新六位验证码，发送后 10 分钟内有效。',
       notice(error,"error")+(sent?notice(rehearsal?"验证码已生成，不会寄出邮件。":"验证码已发出。如果没有收到，也可以看看垃圾邮件。"):"")+
+      (syntheticCode&&!exhausted?'<p class="synthetic-code">合成验证码：<code>'+h(syntheticCode)+'</code></p>':"")+
       (exhausted?'<p class="quiet">请重新发送验证码后再继续。</p>':form("/login/verify",tail+hidden("email",email)+input("六位验证码","code","","required inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\"")+button("登入念归","primary","arrow"),'class="stack"'))+
       '<div class="form-help">'+form("/login/send",tail+hidden("email",email)+button("重新发送","quiet-button"),'data-resend-wait="'+wait+'"')+'<a href="/login?change=1'+(next?"&amp;next=create":"")+'">更换邮箱</a></div>'+dev);
   }
   return authFolio(next?"为想念留个地方":"欢迎回到念归","用邮箱登录即可创建、管理纪念空间，不用设置密码。",
-    notice(error,"error")+(canContinue?'<p>'+link("/login/code","继续输入验证码","outline","arrow")+'</p>':"")+form("/login/send",tail+input("邮箱地址","email",email,'type="email" required maxlength="254" autocomplete="email" placeholder="name@example.com"')+button("发送登录验证码","primary","arrow"),'class="stack"')+
+    notice(error,"error")+(syntheticEmails?'<p class="quiet">验收账号：<code>'+syntheticEmails.map(h).join('</code>、<code>')+'</code>。不要使用真实邮箱。</p>':"")+(canContinue?'<p>'+link("/login/code","继续输入验证码","outline","arrow")+'</p>':"")+form("/login/send",tail+input("邮箱地址","email",email,'type="email" required maxlength="254" autocomplete="email" placeholder="name@example.com"')+button("发送登录验证码","primary","arrow"),'class="stack"')+
     (frienden?'<div class="auth-choice">'+form("/auth/frienden/start",tail+button("使用友间登录","outline","arrow"))+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>':"")+
     '<p class="form-help">受邀访客不用登录，请直接打开亲友发给你的邀请链接。</p>'+dev);
 }

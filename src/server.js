@@ -98,9 +98,12 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
+export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
+  if (rehearsalCode && (!development || !rehearsal || !pilot || dbPath!==":memory:" || !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin) || frienden || trustProxy)) {
+    throw new Error("Browser rehearsal codes require an isolated in-memory loopback rehearsal.");
+  }
   if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
   const db = openStore(dbPath);
   const deliveries = notifyReport ? reportDelivery(db,notifyReport) : null;
@@ -339,10 +342,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const resume = flow && db.get("SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f JOIN codes c ON c.email=f.email WHERE f.digest=? AND f.expires>? AND c.expires>?",digest(flow),now,now);
         if (path==="/login/code") {
           if (!resume || !enrolled(resume.email)) return go("/login"+(next?"?next=create":""));
+          const candidate = rehearsalCode?.(resume.email);
+          const confirmed = candidate && db.get("SELECT 1 FROM codes WHERE email=? AND digest=? AND expires>?",resume.email,codeHash(secret,resume.email,candidate),now);
           return html("查看邮箱",view.login({email:resume.email,next:resume.destination,phase:"verify",development,rehearsal,sent:true,
-            wait:Math.max(0,Math.ceil((resume.issued+60000-now)/1000)),exhausted:resume.attempts>=6}));
+            wait:Math.max(0,Math.ceil((resume.issued+60000-now)/1000)),exhausted:resume.attempts>=6,syntheticCode:confirmed?candidate:undefined}));
         }
-        return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden),canContinue:Boolean(!url.searchParams.has("change") && resume && enrolled(resume.email))}));
+        return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden),syntheticEmails:rehearsalCode?[...pilotOrganizers]:undefined,
+          canContinue:Boolean(!url.searchParams.has("change") && resume && enrolled(resume.email))}));
       }
       if (frienden && method==="POST" && path==="/auth/frienden/start") {
         const data = await getForm();

@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createApp } from "../src/server.js";
 import { createRehearsal, rehearsalEmails } from "../ops/rehearse.js";
 
 test("private rehearsal uses a fresh in-memory fixture and never sends real mail",async t=>{
@@ -37,4 +38,28 @@ test("private rehearsal uses a fresh in-memory fixture and never sends real mail
   t.after(()=>{second.server.close(); second.server.closeAllConnections(); second.close();});
   const inaccessible = await fetch("http://127.0.0.1:"+second.server.address().port+base.replace("/spaces/","/m/"),{headers:{cookie}});
   assert.equal(inaccessible.status,404);
+});
+
+test("browser codes are opt-in, tied to the requesting browser, and not enabled by production config",async t=>{
+  for (const override of [{development:false},{rehearsal:false},{stage:"public"},{origin:"https://memora.example.org"},{dbPath:"data/forbidden-rehearsal.sqlite"},{trustProxy:true}]) {
+    assert.throws(()=>createApp({secret:"synthetic-secret",origin:"http://127.0.0.1:4187",development:true,rehearsal:true,stage:"pilot",rehearsalCode:()=>"123456",...override}),/isolated in-memory loopback/);
+  }
+  const outbox = new Map();
+  const app = createRehearsal({port:4187,browserCodes:true,sendCode:(address,value)=>outbox.set(address,value)});
+  app.server.listen(0,"127.0.0.1");
+  await once(app.server,"listening");
+  t.after(()=>{app.server.close();app.server.closeAllConnections();app.close();});
+  const url = "http://127.0.0.1:"+app.server.address().port;
+  const request = (path,data,cookie)=>fetch(url+path,{redirect:"manual",method:data?"POST":"GET",body:data&&new URLSearchParams(data),headers:{origin:app.origin,...(cookie?{cookie}:{})}});
+  const email = rehearsalEmails[0];
+  const signin = await request("/login/send",{email,continue_in_browser:"yes"});
+  assert.equal(signin.status,303);
+  const location = signin.headers.get("location");
+  const pending = signin.headers.getSetCookie()[0].split(";")[0];
+  assert.equal((await request(location)).status,303);
+  const browser = await request(location,undefined,pending);
+  assert.equal(browser.headers.get("cache-control"),"no-store");
+  assert.match(await browser.text(),new RegExp("<code>"+outbox.get(email)+"</code>"));
+  assert.equal((await request("/login/verify",{email,code:outbox.get(email)},pending)).status,303);
+  assert.equal((await request(location,undefined,pending)).status,303);
 });
