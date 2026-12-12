@@ -42,6 +42,10 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .site-header { border-bottom: 1px solid var(--line); }
 .pilot-note { background: var(--fern); border-bottom: 1px solid var(--line); color: var(--forest-deep); font-size: .83rem; }
 .pilot-note p { padding-block: .42rem; }
+.visitor-preview { background: var(--fern); border-bottom: 1px solid var(--line); color: var(--forest-deep); }
+.preview-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding-block: .7rem; }
+.preview-inner p { margin: .15rem 0 0; font-size: .86rem; }
+.preview-inner .button { max-width: 100%; }
 .top { min-height: 5rem; display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
 .brand { display: inline-flex; align-items: center; gap: .75rem; text-decoration: none; align-self: flex-start; color: var(--ink); }
 .top .brand { align-self: center; }

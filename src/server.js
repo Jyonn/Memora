@@ -215,22 +215,23 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }),code,{localPhoto:section==="photos"});
     }
     function remembrance(s, extra = {}, code = 200) {
+      const preview = extra.preview;
       const perPage = 12;
       const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",s.id).n;
       const pages = Math.max(1,Math.ceil(total/perPage));
       const requested = url.searchParams.get("memories") || "";
       const memoryPage = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
-      const mine = browser ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC",s.id,receiptFor(s.id,browser)) : [];
+      const mine = !preview && browser ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC",s.id,receiptFor(s.id,browser)) : [];
       return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
-        owner:s.owner===email,manager:Boolean(roleFor(s)),photos:listPhotos(s.id),
+        owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
-        memoryPage,pages, submission:token(),
-        localDraft:browser || email ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
+        memoryPage,pages, submission:preview?"":token(),
+        localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
-        lit:browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
-        lightNotice:url.searchParams.get("done")==="light",
-        status:url.searchParams.get("done")==="light"?"":status(),...extra,
-      }),code,{index:s.visibility==="public",reading:true});
+        lit:!preview && browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
+        lightNotice:!preview && url.searchParams.get("done")==="light",
+        status:preview || url.searchParams.get("done")==="light"?"":status(),...extra,
+      }),code,{index:!preview && s.visibility==="public",reading:true});
     }
     async function getForm() {
       const type = req.headers["content-type"] || "";
@@ -590,6 +591,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (action==="preview" || /^preview\/album\/[A-Za-z\d_-]{16}$/.test(action)) {
+            res.setHeader("Referrer-Policy","no-referrer");
+            const preview = "/spaces/"+id+"/preview";
+            if (action==="preview") return remembrance(s,{preview});
+            const photos = listPhotos(id);
+            const index = photos.findIndex(photo=>photo.id===action.split("/").at(-1));
+            if (index<0) return html("照片无法打开",view.albumUnavailable(s,preview),404);
+            return html("访客预览 · 相册",view.album(s,photos,index,{preview}));
+          }
           if (action==="visitors/close") return confirmVisitorClosure();
           if (removeTeam || (action==="team/leave" && role==="collaborator")) {
             const member = removeTeam ? db.get("SELECT id,recipient,accepted FROM collaborations WHERE id=? AND space=? AND sender=?",removeTeam[1],id,email) : null;

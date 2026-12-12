@@ -169,10 +169,10 @@ export function create({stored,loaded,status,error,entered,current} = {}) {
       button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current))+link("/spaces","返回","quiet-button")+'</div>','class="stack" data-guard-draft'+(entered?' data-unsaved':"")),"narrow");
 }
 
-function photoList(photos, base, manage) {
+function photoList(photos, base, manage, preview) {
   const move = (photo, neighbor, up) => neighbor ? form(manage.base+'/photos/'+photo.id+'/move',
     hidden("direction",up?"up":"down")+hidden("neighbor",neighbor.id)+'<button type="submit" class="button quiet-button" aria-label="'+(up?"上移":"下移")+'：'+h(photo.caption||"这张照片")+'">'+(up?"上移":"下移")+'</button>') : "";
-  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy" decoding="async"></a>'+
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy" decoding="async"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+
       '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+
@@ -190,27 +190,31 @@ export function confirmPhotoRemoval(s, photo) {
     form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function album(s, photos, index, {example=false} = {}) {
-  const base = example ? "/example" : "/m/"+s.id, photo = photos[index];
+export function album(s, photos, index, {example=false,preview} = {}) {
+  const base = example ? "/example" : "/m/"+s.id, navigation = preview || base, photo = photos[index];
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
-    '<a class="button outline album-turn" data-album-'+direction+' href="'+base+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
-  return '<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
-    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(base+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
+    '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
+  return (preview?previewBar(s):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
+    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
     '<figure class="contact-print"><div class="contact-window"><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
     '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure></section>';
 }
 
-export function albumUnavailable(s) {
-  return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link("/m/"+s.id+"#album","返回相册","outline","back"),"narrow");
+export function albumUnavailable(s,preview) {
+  return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link((preview||"/m/"+s.id)+"#album","返回相册","outline","back"),"narrow");
+}
+
+function previewBar(s) {
+  return '<aside class="visitor-preview" aria-label="访客预览"><div class="shell preview-inner"><div><strong>访客预览</strong><p>这里只展示访客可见的内容，不会改变访问权限。</p></div>'+link("/spaces/"+s.id+"/edit?section=sharing","返回访问与邀请","outline","back")+'</div></aside>';
 }
 
 export function confirmPublic(s, expires, proof) {
   const base = "/spaces/"+s.id;
   return page("确认可见范围","公开纪念空间？","公开后，不需要邀请就能打开这个空间。当前的照片、故事和已通过审核的留言都可能被搜索引擎收录。",
-    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p><a class="text-link" href="/m/'+s.id+'">查看当前纪念空间</a>'+
+    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p><a class="text-link" href="'+base+'/preview" target="_blank" rel="noopener">在新标签页预览访客视角</a>'+
     form(base+'/visibility',hidden("visibility","public")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认公开","primary")+link(base+'/edit?section=sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
 }
 
@@ -258,6 +262,7 @@ function workspaceSharing(s, {invites,fresh,restricted,inviteLabel,pilot}, base)
     '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
   const share = fresh ? '<div class="invite-result"><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
   return '<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。公开空间仍可通过公开地址访问。</p>'+
+    '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
     '<label class="field invite-duration"><span>邀请有效期</span><select name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option></select></label>'+
       button("生成邀请链接","primary","plus"),'class="stack"')+share+
@@ -394,7 +399,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft, submission, localDraft}) {
+export function memorial(s, {owner, manager, example = false, preview, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft, submission, localDraft}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -402,27 +407,27 @@ export function memorial(s, {owner, manager, example = false, photos, memories, 
   const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
     '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
-  const memoryHref = page => base+(page>1?"?memories="+page:"")+"#memories";
+  const memoryHref = page => (preview||base)+(page>1?"?memories="+page:"")+"#memories";
   const pagination = pages>1?'<nav class="page-actions receipt-pagination" aria-label="翻阅亲友回忆">'+
     (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
     '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
-  return '<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
+  return (preview?previewBar(s):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+
     '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
-    '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
+    '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false,preview):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
     '<section class="memorial-section remembrance-section" id="remember">'+dash("03 · REMEMBRANCE")+'<h2>想念的时候</h2>'+(panel==="light"?notice(error,"error"):"")+
     '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker">'+icon("flame")+' 留一盏灯</span><h3'+(lit&&lightNotice?' data-notice-focus tabindex="-1"':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p>'+
-    (lit?'<span class="light-state">已点亮</span>':example?'<span class="light-state">示例空间 · 不保存</span>':form(base+'/light',button("点亮这盏灯","light-button")))+'</div></div>'+
+    (lit?'<span class="light-state">已点亮</span>':preview?'<span class="light-state">预览中不点灯</span>':example?'<span class="light-state">示例空间 · 不保存</span>':form(base+'/light',button("点亮这盏灯","light-button")))+'</div></div>'+
     '<h3 class="entry-title" id="memories">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>record(m)).join("")+'</ul>'+pagination:'<p class="quiet">还没有展示的回忆。</p>')+
-    (!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
+    (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
     form(base+'/memory',hidden("submission",submission)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(owner?"发布留言":"提交给家人","primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
     (localDraft?'<div class="memory-draft" hidden data-local-draft="'+h(localDraft)+'"><label><input type="checkbox" aria-describedby="memory-draft-note"> 暂存在此标签页</label><p class="quiet" id="memory-draft-note">两小时内可在此标签页刷新后找回。草稿留在浏览器里，不会上传。共享设备上请勿开启。</p><p class="quiet" role="status" data-local-draft-status></p></div>':""),'class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
     '<div id="my-memories" class="own-memories">'+(status==="反馈已提交。谢谢你告诉我们。"?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
-    (!example?'<details class="report" id="report"'+(panel==="report" || status==="反馈已提交。谢谢你告诉我们。"?" open":"")+'><summary>反馈此空间的问题</summary>'+
+    (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || status==="反馈已提交。谢谢你告诉我们。"?" open":"")+'><summary>反馈此空间的问题</summary>'+
       (status==="反馈已提交。谢谢你告诉我们。"?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
       form(base+'/report',area("说明问题","reason",draft?.reason,"required maxlength=\"1000\" rows=\"3\"")+button("提交反馈","outline"),'class="stack"')+'</details>':"")+'</div></div></article>';
 }
