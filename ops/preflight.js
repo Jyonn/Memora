@@ -210,6 +210,7 @@ if (inviteProbe) {
 }
 if (revokeProbe) {
   let timer;
+  let phase="invitation admission";
   try {
     if (pages) await checkReadingShell();
     const admitted=await get(suppliedPath,{method:"POST",headers:{origin:target.origin},body:new URLSearchParams({check_browser:"yes"})});
@@ -267,9 +268,12 @@ if (revokeProbe) {
       await viewed.arrayBuffer();
     }
     const readingPath="/api/v1/memorials/"+path.split("/").at(-1);
-    const readingMedia=readingPath+"/photos/"+photo.split("/").at(-1);
-    const destinations=[readingPath,readingMedia];
+    const imageId=photo.split("/").at(-1);
+    const readingMedia=readingPath+"/photos/"+imageId;
+    const records=readingPath+"/my-memories", report=readingPath+"/report", photoReport=report+"/photo/"+imageId;
+    const destinations=[readingPath,readingMedia,records,report,photoReport];
     if (pages) {
+      phase="website handoff";
       const opted=await get(receipt+"?reader=web",{headers:{cookie}});
       assert.equal(opted.status,200);
       notCached(opted);
@@ -286,6 +290,7 @@ if (revokeProbe) {
         const denied=await getReading(route,{expected:404});
         assert.doesNotMatch(await denied.text(),/念归撤销验收/);
       }
+      phase="authorized reading";
       const rejected=await getReading(readingPath,{cookie,origin:"null",expected:403});
       await rejected.text();
       const summary=await getReading(readingPath,{cookie,expected:200});
@@ -296,8 +301,18 @@ if (revokeProbe) {
       const picture=await getReading(readingMedia,{cookie,expected:200});
       assert.match(picture.headers.get("content-type")||"",/^image\/webp$/);
       assert.ok((await picture.arrayBuffer()).byteLength>0);
+      phase="personal memories and feedback forms";
+      const onlyMine=await getReading(records,{cookie,expected:200});
+      assert.deepEqual(await onlyMine.json(),{items:[],page:1,pages:1,total:0});
+      for (const route of [report,photoReport]) {
+        const ready=await getReading(route,{cookie,expected:200});
+        const payload=await ready.json();
+        assert.deepEqual(Object.keys(payload),["ticket"]);
+        assert.match(payload.ticket,/^\d{13}\.[A-Za-z\d_-]{16}\.[a-f\d]{64}$/);
+      }
     }
     console.log("Synthetic visitor access verified. Revoke the invitation now, then enter revoked.");
+    phase="revocation";
     const expired=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("The operator did not confirm in time.")),10*60*1000);});
     const reply=await Promise.race([input.next(),expired]);
     assert.equal(reply.value,"revoked");
@@ -306,11 +321,14 @@ if (revokeProbe) {
       await deny(receipt+"?reader=web",cookie);
       for (const route of destinations) {
         const denied=await getReading(route,{cookie,expected:404});
-        assert.doesNotMatch(await denied.text(),/念归撤销验收/);
+        const payload=await denied.json();
+        assert.deepEqual(Object.keys(payload),["error"]);
+        assert.equal(typeof payload.error,"string");
+        assert.doesNotMatch(payload.error,/念归撤销验收/);
       }
     }
   } catch {
-    throw new Error("The disposable invitation did not pass admission and revocation checks. No invitation, page address, cookie, or content was logged.");
+    throw new Error("The disposable invitation did not pass admission and revocation checks ("+phase+"). No invitation, page address, cookie, or content was logged.");
   } finally {
     clearTimeout(timer);
     process.stdin.destroy();

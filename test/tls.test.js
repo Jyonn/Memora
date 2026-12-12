@@ -249,7 +249,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.doesNotMatch(staleOutput,/Synthetic visitor access verified/);
   assert.ok(!staleOutput.includes(invitation));
   pagesFiles.set("/pages-reading.js",savedScript);
-  async function checkRevocation(revokeDuringCheck) {
+  async function checkRevocation(revokeDuringCheck,{leakReport=false,link=invitation,remove=revoke}={}) {
     const child=spawn(process.execPath,pagesArgs,{env:sslEnv,stdio:["pipe","pipe","pipe"]});
     const done=once(child,"close");
     t.after(async()=>{if (child.exitCode===null) child.kill(); await done;});
@@ -260,20 +260,42 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
         if (output.includes("Synthetic visitor access verified.")) resolve();
       });
       child.stderr.on("data",part=>{output+=part;});
-      done.then(()=>reject(new Error("The probe exited before confirming visitor admission.")),reject);
+      done.then(()=>reject(new Error("The probe exited before confirming visitor admission. "+output)),reject);
     });
-    child.stdin.write(origin+invitation+"\n");
+    child.stdin.write(origin+link+"\n");
     await ready;
-    if (revokeDuringCheck) assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
+    const leakedTicket="1999999999999."+"A".repeat(16)+"."+"1".repeat(64);
+    function simulateLeak(req,res) {
+      if (req.method!=="GET"||!req.url.endsWith("/report")||req.headers.origin!==pages) return;
+      const writeHead=res.writeHead.bind(res), end=res.end.bind(res);
+      res.writeHead=(_status,...headers)=>writeHead(200,...headers);
+      res.end=()=>end(JSON.stringify({ticket:leakedTicket}));
+    }
+    if (revokeDuringCheck) assert.equal((await owner(remove,{confirm:"yes"})).status,303);
+    if (leakReport) app.server.prependListener("request",simulateLeak);
     child.stdin.end("revoked\n");
     const [code]=await done;
-    assert.ok(!output.includes(invitation) && !output.includes(media) && !output.includes(path));
+    app.server.off("request",simulateLeak);
+    assert.ok(!output.includes(link) && !output.includes(media) && !output.includes(path));
+    assert.ok(!output.includes(leakedTicket));
     assert.doesNotMatch(output,/__Host-memora_visitor|念归撤销验收/);
     return {code,output};
   }
   const noRevocation = await checkRevocation(false);
   assert.equal(noRevocation.code,1);
   assert.match(noRevocation.output,/did not pass admission and revocation checks/);
+  const newTicket=(await owner(edit+"?section=sharing")).body.match(/name="invite_ticket" value="([^"]+)"/)[1];
+  const second=await owner(base+"/invites",{label:"隔离反馈验收",days:"1",invite_ticket:newTicket});
+  assert.equal(second.status,303);
+  const secondPage=(await owner(second.headers.location)).body;
+  const link=secondPage.match(/value="https:\/\/127\.0\.0\.1:\d+(\/i\/[A-Za-z\d_-]+)"/)[1];
+  const secondId=new URL(second.headers.location,origin).searchParams.get("ready");
+  assert.match(secondId,/^[A-Za-z\d_-]{16}$/);
+  const remove=base+"/invites/"+secondId+"/revoke";
+  assert.notEqual(remove,revoke);
+  const leakedAccess = await checkRevocation(true,{leakReport:true,link,remove});
+  assert.equal(leakedAccess.code,1,leakedAccess.output);
+  assert.match(leakedAccess.output,/did not pass admission and revocation checks/);
   const revokedAccess = await checkRevocation(true);
   assert.equal(revokedAccess.code,0,revokedAccess.output);
   assert.match(revokedAccess.output,/revoked for the original visitor on both origins/);

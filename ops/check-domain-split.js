@@ -4,6 +4,7 @@ import { appHost } from "./build-pages.js";
 
 const webHost = "memora.jyonn.space", zone = "jyonn.space", repository = "jyonn.github.io";
 const cloud = "175.178.125.57", apiHost = new URL(appHost).hostname, origin = "https://"+webHost;
+const unknown = "memorials/________________";
 
 export async function checkSplit({dns,fetchPage,opening=false,release}, report=console.log) {
   if ((opening&&!release)||(release&&!/^[a-f\d]{40}$/.test(release))) throw new Error("Opening checks require a full release commit hash.");
@@ -64,14 +65,18 @@ export async function checkSplit({dns,fetchPage,opening=false,release}, report=c
     });
     const api=(path,options)=>fetchPage(appHost+"/api/v1/"+path,options);
     const exact=reply=>reply.headers.get("access-control-allow-origin")===origin&&reply.headers.get("access-control-allow-credentials")==="true";
-    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],["memorials/________________/access",404],["memorials/________________/memories",404],["memorials/________________/photos/________________?size=full",404]]) {
+    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],...[
+      "/access","/memories","/my-memories","/photos/________________?size=full","/report","/report/photo/________________",
+    ].map(suffix=>[unknown+suffix,404])]) {
       await check("Anonymous Pages request is denied: "+path,async()=>{
         const reply=await api(path,{headers:{Origin:origin}});
         return reply.status===code&&exact(reply)&&reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie")&&
           typeof (await reply.json()).error==="string";
       });
     }
-    for (const path of ["login/send","login/verify","spaces","invites/visit","memorials/________________/memory"]) {
+    for (const path of ["login/send","login/verify","spaces","invites/visit",...[
+      "/light","/memory","/my-memories/________________/withdraw","/report/send","/report/photo/________________/send",
+    ].map(suffix=>unknown+suffix)]) {
       await check("Only the website may preflight a write: "+path,async()=>{
         const headers={Origin:origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"};
         const good=await api(path,{method:"OPTIONS",headers});

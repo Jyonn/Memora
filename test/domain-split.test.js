@@ -4,7 +4,7 @@ import {checkSplit} from "../ops/check-domain-split.js";
 
 const commit="1".repeat(40);
 
-function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, missingWrite=false, wrongWriteOrigin=false, installed=commit, cachedHealth=false}={}) {
+function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, leakedPersonal=false, leakedReport=false, missingWrite=false, wrongWriteOrigin=false, wrongReportOrigin=false, installed=commit, cachedHealth=false}={}) {
   const calls=[], output=[];
   const web="https://memora.jyonn.space";
   const authority=["f1g1ns1.dnspod.net","f1g1ns2.dnspod.net"];
@@ -24,7 +24,7 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
     if (url.endsWith("/privacy")) return new Response(missingPolicy?"":'<dd data-service-operator>验收用</dd><a data-support-contact href="mailto:example@example.org"></a><p data-backup-retention="30">');
     if (opening && method==="OPTIONS") {
       assert.equal(headers["Access-Control-Request-Method"],"POST");
-      const allow=headers.Origin===web||(wrongWriteOrigin&&url.endsWith("/invites/visit"));
+      const allow=headers.Origin===web||(wrongWriteOrigin&&url.endsWith("/invites/visit"))||(wrongReportOrigin&&url.endsWith("/report/photo/________________/send"));
       if (!allow) return new Response(null,{status:403});
       const status=missingWrite&&url.endsWith("/login/send")?404:204;
       return new Response(null,{status,headers:{"access-control-allow-origin":headers.Origin,"access-control-allow-credentials":"true","access-control-allow-methods":"POST"}});
@@ -33,7 +33,8 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
       const http={"access-control-allow-origin":web,"access-control-allow-credentials":"true","cache-control":"no-store"};
       if (opening&&url.includes("/api/v1/spaces/")) return Response.json({error:"login required"},{status:401,headers:http});
       if (opening&&url.includes("/api/v1/memorials/")) {
-        const leaked=leakedPhoto&&url.includes("/photos/")||leakedMemory&&url.endsWith("/memories");
+        const leaked=leakedPhoto&&url.includes("/photos/")||leakedMemory&&url.endsWith("/memories")||
+          leakedPersonal&&url.endsWith("/my-memories")||leakedReport&&url.endsWith("/report");
         return Response.json({error:"not found"},{status:leaked?200:404,headers:http});
       }
       if (unsafeSession) http["set-cookie"]="not-a-real-cookie";
@@ -60,9 +61,9 @@ test("both authoritative views, HTTPS and origin policy are checked independentl
 test("an interactive launch checks data disclosure and CORS preflights without performing writes",async()=>{
   const ready=setup({opening:true});
   assert.equal(await ready.run(),true);
-  assert.equal(ready.calls.filter(x=>x.method==="OPTIONS").length,10);
+  assert.equal(ready.calls.filter(x=>x.method==="OPTIONS").length,18);
   assert.ok(ready.calls.every(x=>x.method===undefined||x.method==="OPTIONS"));
-  for (const option of ["missingPolicy","leakedPhoto","leakedMemory","missingWrite","wrongWriteOrigin"]) {
+  for (const option of ["missingPolicy","leakedPhoto","leakedMemory","leakedPersonal","leakedReport","missingWrite","wrongWriteOrigin","wrongReportOrigin"]) {
     const check=setup({opening:true,[option]:true});
     assert.equal(await check.run(),false,option);
     assert.equal(check.output.filter(line=>line.startsWith("PENDING")).length,1,option);
