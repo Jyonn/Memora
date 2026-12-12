@@ -219,6 +219,15 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(checked,204);
   assert.equal(await checked.text(),"");
   assert.equal(checked.headers.get("cache-control"),"no-store");
+  assert.equal(checked.headers.get("access-control-expose-headers"),"Memora-Reading-Version");
+  const edition=allowed.headers.get("memora-reading-version");
+  assert.match(edition,/^[a-f\d]{64}$/);
+  assert.equal(checked.headers.get("memora-reading-version"),edition);
+  assert.equal((await query("/access")).headers.has("memora-reading-version"),false);
+  const editor=openStore(dbPath);
+  try {editor.run("UPDATE spaces SET revision=revision+1 WHERE id=?",id);}
+  finally {editor.close();}
+  assert.notEqual((await query("/access",cookie)).headers.get("memora-reading-version"),edition);
   const reading=await allowed.json();
   assert.equal(reading.name,"不透露的合成姓名");
   assert.equal(reading.story,"不透露的合成生平");

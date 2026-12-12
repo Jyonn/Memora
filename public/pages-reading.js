@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
+  let pending, displayController, display, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -22,17 +22,24 @@ if (reading) {
     pending?.abort();
     checking?.abort();
     loaded=checking=sheltered=undefined;
-    albumView?.dispose();
-    albumView=undefined;
+    clearDisplay();
+    display=undefined;
     composer?.dispose();
     composer=undefined;
     body.replaceChildren();
-    for (const url of imageUrls) URL.revokeObjectURL(url);
-    imageUrls=new Set();
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
     title.textContent="纪念空间";
     retry.textContent="重新打开";
+  }
+  function clearDisplay() {
+    displayController?.abort();
+    displayController=undefined;
+    albumView?.dispose();
+    albumView=undefined;
+    display?.replaceChildren();
+    for (const url of imageUrls) URL.revokeObjectURL(url);
+    imageUrls=new Set();
   }
   function fail(message) {
     status.textContent="";
@@ -336,7 +343,7 @@ if (reading) {
       progress.textContent="正在点灯。";
       try {
         const response=await request(id+"/light",controller,{method:"POST",body:new URLSearchParams({light_ticket:state.ticket||""})});
-        if (current!==revision) return;
+        if (current!==revision||controller.signal.aborted) return;
         if (response.status===404) {closeRestricted("现在无法点灯。请重新打开亲友发来的邀请。");return;}
         if (response.status===409) {
           progress.textContent="";
@@ -346,10 +353,10 @@ if (reading) {
           return;
         }
         if (!response.ok || (await response.json()).lit!==true) throw new Error("Light not confirmed");
-        if (current!==revision) return;
+        if (current!==revision||controller.signal.aborted) return;
         showLit(document.activeElement===button,true);
       } catch {
-        if (current!==revision) return;
+        if (current!==revision||controller.signal.aborted) return;
         progress.textContent="";
         problem.textContent="还没收到点灯确认。可以再试一次，同一浏览器今天只记一盏灯。";
         button.textContent="再试一次";
@@ -540,15 +547,17 @@ if (reading) {
     preview(data.memories,data.hasMoreMemories===true);
     return panel;
   }
-  function render(data,id,controller,current) {
+  function renderDisplay(data,id,current) {
+    clearDisplay();
+    const controller=displayController=new AbortController();
     const base=api+"/m/"+id;
     original.href=base;
-    if (data.years) body.append(node("p",data.years,"years"));
-    body.append(node("p","私密纪念空间","quiet"));
-    if (data.cover&&idPattern.test(data.cover.id)) body.append(picture(data.cover,id,controller,current,true));
+    if (data.years) display.append(node("p",data.years,"years"));
+    display.append(node("p","私密纪念空间","quiet"));
+    if (data.cover&&idPattern.test(data.cover.id)) display.append(picture(data.cover,id,controller,current,true));
     const story=section("记得的那些日子");
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));
-    body.append(story);
+    display.append(story);
     const album=section("留下来的照片"), list=node("ul",undefined,"photo-grid");
     if (data.hasAlbum===true && data.photoCount>0) albumView=privateAlbum(id,base,current);
     for (const photo of data.photos.filter(photo=>idPattern.test(photo.id||""))) {
@@ -574,12 +583,20 @@ if (reading) {
       if (albumView) album.append(albumView.panel);
     }
     else album.append(node("p","这里还没有照片。","quiet"));
-    body.append(album);
-    if (typeof data.light?.lit==="boolean") body.append(lamp(data.light,id,controller,current,base));
+    display.append(album);
+    if (typeof data.light?.lit==="boolean") display.append(lamp(data.light,id,controller,current,base));
     const memories=memoryReading(data,id,controller,current);
     if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
-    body.append(memories);
-    if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,base));
+    display.append(memories);
+  }
+  function edition(response) {
+    const value=response.headers.get("Memora-Reading-Version");
+    if (!/^[a-f\d]{64}$/.test(value||"")) throw new Error("Missing reading version");
+    return value;
+  }
+  function readingRecord(data,id,response) {
+    if (data.visibility!=="private"||typeof data.name!=="string"||!Array.isArray(data.photos)||!Array.isArray(data.memories)) throw new Error("Invalid memorial");
+    return {id,name:data.name,edition:edition(response)};
   }
   function shelter() {
     if (!loaded||sheltered) return;
@@ -590,16 +607,19 @@ if (reading) {
     status.textContent="正在重新核对访问权限。";
     error.hidden=retry.hidden=true;
   }
-  function showReading() {
+  function showReading(updated=false) {
     const resume=sheltered;
     sheltered=undefined;
     title.textContent=loaded.name;
     body.hidden=original.hidden=false;
-    status.textContent="";
+    const draft=updated&&composer?.draft();
+    status.textContent=updated?(draft?.text||draft?.author?"已更新纪念空间。你写下的文字仍在。":"已更新纪念空间。"):"";
     error.hidden=retry.hidden=true;
     retry.textContent="重新打开";
     if (resume) {
-      if (resume.focus?.isConnected&&(document.activeElement===status||document.activeElement===document.body)) resume.focus.focus({preventScroll:true});
+      if (resume.focus&&(document.activeElement===status||document.activeElement===document.body)) {
+        (resume.focus.isConnected?resume.focus:title).focus({preventScroll:true});
+      }
       window.scrollTo(0,resume.position);
     }
   }
@@ -629,9 +649,11 @@ if (reading) {
       const data=await response.json();
       if (current!==revision) return;
       if (data.visibility==="public") {location.replace(api+"/m/"+id);return;}
-      if (typeof data.name!=="string"||!Array.isArray(data.photos)||!Array.isArray(data.memories)) throw new Error("Invalid memorial");
-      render(data,id,controller,current);
-      loaded={id,name:data.name};
+      loaded=readingRecord(data,id,response);
+      display=node("div");
+      body.append(display);
+      renderDisplay(data,id,current);
+      if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,api+"/m/"+id));
       if (document.hidden) shelter();
       else {showReading();focusResult(title);}
     } catch {
@@ -648,19 +670,33 @@ if (reading) {
     error.hidden=retry.hidden=true;
     status.textContent="正在重新核对访问权限。";
     if (retrying||sheltered.focus) status.focus({preventScroll:true});
+    const active=()=>current===revision&&!controller.signal.aborted&&!document.hidden;
+    const endAccess=()=>{
+      const moveFocus=document.activeElement===status;
+      clear();
+      fail("访问权限已结束。请重新打开亲友发来的邀请。");
+      if (moveFocus) error.focus();
+    };
     try {
       const response=await request(loaded.id+"/access",controller);
-      if (current!==revision||controller.signal.aborted||document.hidden) return;
-      if (response.status===404) {
-        const moveFocus=document.activeElement===status;
-        clear();
-        fail("访问权限已结束。请重新打开亲友发来的邀请。");
-        if (moveFocus) error.focus();
-        return;
-      }
+      if (!active()) return;
+      if (response.status===404) {endAccess();return;}
       if (response.status!==204) throw new Error("Access not confirmed");
+      const updated=edition(response)!==loaded.edition;
+      if (updated) {
+        const id=loaded.id, fresh=await request(id,controller);
+        if (!active()) return;
+        if (fresh.status===404) {endAccess();return;}
+        if (!fresh.ok) throw new Error("Reading not updated");
+        const data=await fresh.json();
+        if (!active()) return;
+        if (data.visibility==="public") {endAccess();return;}
+        const next=readingRecord(data,id,fresh);
+        renderDisplay(data,id,current);
+        loaded=next;
+      }
       const focusHeading=retrying&&!sheltered.focus&&document.activeElement===status;
-      showReading();
+      showReading(updated);
       if (focusHeading) title.focus();
     } catch {
       if (current!==revision||controller.signal.aborted||document.hidden) return;

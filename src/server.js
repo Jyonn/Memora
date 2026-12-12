@@ -602,6 +602,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const noAccess=()=>apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
         if (!accessible(s)) return noAccess();
         const privateReading=pilot||s.visibility==="private";
+        // Only authorized private readers receive an opaque content version.
+        if (privateReading&&!photoId&&(!action||action==="access")) {
+          res.setHeader("Access-Control-Expose-Headers","Memora-Reading-Version");
+          res.setHeader("Memora-Reading-Version",creationProof(secret,["reading-edition-v1",id,s.revision,s.scope_revision]));
+        }
         if (action==="access") {
           if (!privateReading) return noAccess();
           res.writeHead(204);
