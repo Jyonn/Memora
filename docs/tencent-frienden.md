@@ -10,14 +10,21 @@
 
 参考 Sermo 中已有的 Frienden 平行站点部署顺序：先确认目标资源，再增加自己的记录和证书；不改原站、邮箱解析或默认虚拟主机。中国大陆节点先核对 [腾讯云 ICP 备案与接入要求](https://cloud.tencent.com/document/product/243/45097)。
 
-1. 启用公网前核对备案接入、独立发布账户及域名当前解析。不要更改其他站点的记录；无确认的 IPv6 服务不添加 AAAA。如需回滚本次解析，只删除 `memora` 默认线路新增的 A 记录。
+1. 启用公网前核对备案接入、独立发布账户及域名当前解析。不要更改其他站点的记录；无确认的 IPv6 服务不添加 AAAA。正式域名变更和回滚以 [域名分工与切换顺序](domain-split.md) 为准，不复用上方历史记录。
 2. 使用独立系统用户 memora、发布目录 /srv/memora/current、数据目录 /var/lib/memora 和仅 root 可读的 /etc/memora/web.env。环境变量需包括 NODE_ENV=production、HOST=127.0.0.1、PORT=4173、当前站点的 APP_ORIGIN、独立的 DATABASE_PATH、明确的 RELEASE_STAGE 以及念归自己的邮件配置。优先部署封闭试用并设定负责人白名单。为念归在 /opt/memora/node 使用独立 Node 24，不切换共享服务器的默认 Node。服务启动前会校验配置和数据库权限。
-3. 先以 http 站点的 ACME 路径完成证书签发，再启用 [独立虚拟主机](../ops/tencent/memora.nginx.conf)；使用 [systemd 模板](../ops/tencent/memora.service) 管理念归进程。检查配置、验证域名解析和 HTTPS，再开入口。Node 端口只监听环回；确认代理覆盖 X-Real-IP 后才能开启 TRUST_PROXY。不要为申请证书而关掉友间的服务。
+3. 按下节先签发证书，再启用 [独立虚拟主机](../ops/tencent/memora.nginx.conf)；使用 [systemd 模板](../ops/tencent/memora.service) 管理念归进程。Node 只监听环回；确认代理覆盖 `X-Real-IP` 后才能启用 `TRUST_PROXY`。
 4. 发布之前走 [上线检查](launch.md)。回滚应用时保留当前数据库及撤销记录，并核对候选版本认识当前删除规则。开始使用后台删除后，不得直接回滚到不识别 `deleted_at` 的旧版，否则待清理空间可能重新出现。若没有兼容版本，请先停止对外服务并修复。撤销 DNS 时只变更本次新增的念归记录。
 
 首次放行前或交接时，可运行 `npm run check:tencent-launch`（需要既有 `tencent` 登录别名和只读检查所需的管理员权限）。它只列出运行环境、正式配置文件权限、证书名称与剩余有效期、服务与定时器状态，不显示配置值、不启停服务、不发送邮件。任何基础项未满足返回 1；未能运行检查（例如连接失败）返回非零。文件存在不等于内容正确，证书文件检查不等于站外 HTTPS 正常；备案接入、真实邮件、离线恢复和家属真机试用仍须独立验收。
 
-可在装有 Nginx、OpenSSL 和 Node 24 的 Linux 验收环境中执行 `NGINX=/usr/sbin/nginx npm run test:proxy`。它从仓库模板生成临时配置，先跑 `nginx -t`，再用单独的 Nginx 进程和临时证书走完整试用流程。仅占用环回随机端口，不会加载或重载现有站点；它也不替代正式域名上的证书和外网验收。
+可在装有 Nginx、OpenSSL 和 Node 24 的 Linux 验收环境中执行 `NGINX=/usr/sbin/nginx npm run test:proxy`。它对两份模板分别运行 `nginx -t`，启动隔离进程验收：签发阶段只响应验证文件，正式模板用临时证书走试用流程。两者都仅占用环回随机端口，不重载现有站点，也不替代正式域名上的外网验收。
+
+### 首次签发 API 证书
+
+1. 确认备案接入及运营要求，再从站外核对 `api.memora.jyonn.space` 的 A 记录指向目标实例、80 端口可达。官网的 CNAME 和证书由 Pages 处理，不在腾讯云上为官网申请证书。这里使用 [Let's Encrypt HTTP-01](https://letsencrypt.org/docs/challenge-types/#http-01-challenge) 与 [Certbot webroot](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot)，不需停用或把友间切换到独立验证服务器。
+2. 用 `sudo install -d -o root -g root -m 0755 /var/lib/memora-acme/.well-known/acme-challenge` 建立独立验证目录，不放应用或数据库。取已验证提交中的 [临时 Nginx 配置](../ops/tencent/memora-acme.nginx.conf)，仅把它启用为念归的 `sites-enabled/memora.conf`；确认没有重复的念归虚拟主机。`sudo nginx -t` 通过、无重复站点警告后执行 `sudo systemctl reload nginx`。如检查失败，先移除或还原本次念归配置，不重载共享代理。
+3. 在验证目录放一个临时测试文件。从站外请求同名 `http://api.memora.jyonn.space/.well-known/acme-challenge/…`，确认返回文件原文；请求 `/`、`/login`、`/auth/frienden/callback` 和不存在的验证文件均返回 `404` 且不跳转。删除测试文件后签发：`sudo certbot certonly --webroot --webroot-path /var/lib/memora-acme --cert-name api.memora.jyonn.space -d api.memora.jyonn.space`。证书账户联系方式由运营方确认，不写入仓库。
+4. 正式运行配置齐备后，把同一个 `sites-enabled/memora.conf` 切到正式模板，替换 `MEMORA_DOMAIN` 并确认实际证书路径。不要同时启用两个同名站点。保留 `/var/lib/memora-acme` 供续期；如果旧演练配置曾使用 `/var/www/acme`，核对念归证书的续期设定也指向新目录，不改其他站点的续期配置。先用 `sudo nginx -t` 验证，再重载；失败时将念归恢复到临时配置，不动友间。用 `sudo certbot renew --cert-name api.memora.jyonn.space --dry-run` 验证续期，并确认实际续期后会安全重载 Nginx。拿到证书不等于开放登录，随后仍需完成邮件、备份恢复及友间真机验收。
 
 独立账号启动演练时，运行时和发布包应位于服务账号可读但不可写的专用发布路径。不能放在操作员家目录或系统临时目录：`ProtectHome` 和 `PrivateTmp` 会把这些路径与运行进程隔开。保留这两层隔离，另为数据库设置仅服务账号可读写的目录。用合成数据检查启动前校验、数据库权限和服务停止后的临时数据清理，不要把验收配置接到公网。
 

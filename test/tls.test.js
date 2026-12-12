@@ -33,19 +33,21 @@ async function availablePort() {
   return port;
 }
 
-async function launchNginx(t, {dir, port, upstream, key, crt}) {
+async function launchNginx(t, {dir, port, upstream, key, crt, acmeOnly=false}) {
   const http = await availablePort();
   const acme = join(dir,".well-known","acme-challenge");
   await mkdir(acme,{recursive:true});
   await writeFile(join(acme,"fixture"),"memora-acme\n");
-  const template = await readFile(new URL("../ops/tencent/memora.nginx.conf",import.meta.url),"utf8");
+  await writeFile(join(acme,".hidden"),"not-a-challenge\n");
+  const filename = acmeOnly ? "memora-acme.nginx.conf" : "memora.nginx.conf";
+  const template = await readFile(new URL("../ops/tencent/"+filename,import.meta.url),"utf8");
   const site = template.replace("listen 80;",`listen 127.0.0.1:${http};`)
     .replace("listen 443 ssl;",`listen 127.0.0.1:${port} ssl;`)
     .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/fullchain.pem",`"${crt}"`)
     .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/privkey.pem",`"${key}"`)
     .replaceAll("MEMORA_DOMAIN","127.0.0.1")
     .replaceAll("127.0.0.1:4173",`127.0.0.1:${upstream}`)
-    .replace("/var/www/acme",`"${dir}"`)
+    .replace("/var/lib/memora-acme",`"${dir}"`)
     .replaceAll("/var/log/nginx/memora-error.log",`"${join(dir,"site-error.log")}"`);
   for (const sub of ["body","proxy","fastcgi","uwsgi","scgi"]) await mkdir(join(dir,sub));
   await writeFile(join(dir,"nginx.conf"),`pid nginx.pid;
@@ -70,15 +72,14 @@ http {
   let errors = "";
   child.stderr.on("data",chunk=>{ errors=(errors+chunk).slice(-4000); });
   t.after(async()=>{ if (child.exitCode===null) child.kill(); await stopped; });
+  const host = acmeOnly ? "api.memora.jyonn.space" : "127.0.0.1";
+  const probe = (path, headers={host}) => fetch(`http://127.0.0.1:${http}${path}`,{headers,redirect:"manual",signal:AbortSignal.timeout(1000)});
   for (let attempt=0;attempt<50;attempt++) {
     if (child.exitCode!==null) break;
-    const response = await fetch(`http://127.0.0.1:${http}/.well-known/acme-challenge/fixture`,{signal:AbortSignal.timeout(500)}).catch(()=>null);
+    const response = await probe("/.well-known/acme-challenge/fixture").catch(()=>null);
     if (response?.status===200) {
       assert.equal(await response.text(),"memora-acme\n");
-      const redirect = await fetch(`http://127.0.0.1:${http}/example`,{redirect:"manual",signal:AbortSignal.timeout(1000)});
-      assert.equal(redirect.status,308);
-      assert.equal(redirect.headers.get("location"),"https://127.0.0.1/example");
-      return {http,readLogs:async()=>{
+      return {http,probe,readLogs:async()=>{
         const files=await Promise.all(["parent-access.log","parent-error.log","site-error.log"].map(file=>
           readFile(join(dir,file),"utf8").catch(error=>{if (error.code==="ENOENT") return "";throw error;})));
         return [...files,errors];
@@ -90,6 +91,22 @@ http {
 }
 
 const nginxRequested = process.env.MEMORA_TEST_NGINX === "1";
+if (nginxRequested) test("Nginx first-certificate site exposes only the challenge files on the API host",{timeout:10000},async(t)=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-acme-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const site = await launchNginx(t,{dir,acmeOnly:true});
+  const code = "synthetic_acme_callback_code", state = "synthetic_acme_callback_state";
+  for (const path of ["/","/healthz","/login","/.well-known/acme-challenge/","/.well-known/acme-challenge/missing","/.well-known/acme-challenge/.hidden",`/auth/frienden/callback?code=${code}&state=${state}`]) {
+    const response = await site.probe(path);
+    assert.equal(response.status,404,path);
+    assert.equal(response.headers.has("location"),false);
+    assert.equal(response.headers.has("set-cookie"),false);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.doesNotMatch(await response.text(),new RegExp(code+"|"+state));
+  }
+  assert.equal((await site.probe("/.well-known/acme-challenge/fixture",{host:"another.example.org"})).status,404);
+  assert.ok((await site.readLogs()).every(log=>!log.includes(code)&&!log.includes(state)),"Bootstrap logged callback query");
+});
 const stages = [["public",false],["pilot",false],...(nginxRequested?[["pilot",true]]:[])];
 for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse proxy"} protects private links in ${stage} mode`, {timeout:20000}, async(t)=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-tls-"));
@@ -165,6 +182,11 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   }
   const owner=agent(), guest=agent(), stranger=agent();
   if (nginxSite) {
+    const redirect = await nginxSite.probe("/example");
+    assert.equal(redirect.status,308);
+    assert.equal(redirect.headers.get("location"),"https://127.0.0.1/example");
+    assert.equal((await nginxSite.probe("/.well-known/acme-challenge/missing")).status,404);
+    assert.equal((await nginxSite.probe("/.well-known/acme-challenge/.hidden")).status,404);
     const code="synthetic_callback_code_never_log", state="synthetic_callback_state_never_log";
     const callback="/auth/frienden/callback?code="+code+"&state="+state;
     const counted=[];

@@ -15,7 +15,7 @@
 
 ## 发布顺序
 
-1. 腾讯云先配 API 子域、独立 HTTPS 证书与 `APP_ORIGIN=https://api.memora.jyonn.space`。使用同一正式库和发行阶段，原站仍保留时不启动第二个写实例。首次放行仍须通过实际发信、备份恢复和 [上线验收](launch.md)。友间使用新的精确回调 `https://api.memora.jyonn.space/auth/frienden/callback`，不能借用其他产品客户端。
+1. 腾讯云先配 API 子域、[签发独立 HTTPS 证书](tencent-frienden.md#首次签发-api-证书)，再设 `APP_ORIGIN=https://api.memora.jyonn.space`。使用同一正式库和发行阶段，原站仍保留时不启动第二个写实例。首次放行仍须通过实际发信、备份恢复和 [上线验收](launch.md)。友间 `memora` 客户端已登记精确回调 `https://api.memora.jyonn.space/auth/frienden/callback`；注册完成不等于生产登录已可用。
 2. 确认 GitHub 目标仓库、账号和 Pages 权限。在仓库 Pages 选择 GitHub Actions；在 `main` 手动运行 `Publish Memora public pages`。只发布生成目录，不发布工作区。先按 GitHub 指引验证域名并绑定 `memora.jyonn.space`，再将 DNSPod 原主域 A 记录替换成指向该账号 Pages 默认域的 CNAME；不要指向猜测的账号或仓库名。`api.memora` 的 A 记录与 Pages CNAME 分开配置。
 3. 从站外分别验收两个 HTTPS 域名，再从家属管理页复制真实格式的合成邀请，走完确认、官网阅读和撤销。先验证 Pages 阅读路由，再启用 `WEB_INVITE_READING`。不要自动转发旧主域的链接，也不要把来自旧主域的网址批量改写成公开入口。
 
