@@ -461,6 +461,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .archive-copy > p { max-width: 19em; font-size: 1rem; color: var(--muted); line-height: 1.9; }
 .archive .hero-actions { gap: .58rem; }
 .archive .hero-actions .button { border-radius: .15rem; min-height: 3.1rem; }
+.invited-entry { max-inline-size: 23rem; margin-block-start: 1.15rem; border-block-start: 1px solid var(--line); padding-block-start: .8rem; }
+.invited-entry h2 { color: var(--forest-deep); font-size: 1.1rem; line-height: 1.4; }
+.invited-entry p { max-inline-size: 25em; margin-block-start: .16rem; color: var(--muted); font-size: .86rem; }
 .archive-images { display: grid; grid-template-columns: 2.27fr 1fr; column-gap: clamp(.65rem, 1.3vw, 1.15rem); align-items: start; min-width: 0; }
 .print-image { padding: .5rem; border: 1px solid #d2c3b1; background: #f9f4e7; }
 .archive-print img { width: 100%; height: auto; aspect-ratio: 3/2; object-fit: cover; }

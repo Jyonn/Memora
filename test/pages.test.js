@@ -29,6 +29,7 @@ test("the default Pages build is a complete holding site with no personal data e
   assert.match(home,/给想念/);
   assert.match(home,/念归正在准备开放/);
   assert.match(home,/暂不接收真实姓名、照片或回忆/);
+  assert.doesNotMatch(home,/收到亲友邀请|创建纪念空间|data-pages-start/);
   assert.ok(home.includes('href="/example/#story"'));
   assert.ok(home.includes('href="/privacy/"'));
   assert.match(await readFile(join(output,"privacy/index.html"),"utf8"),/没有收集家人资料的表单/);
@@ -47,6 +48,9 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.match(home,/href="\/start\/\?next=create"/);
   assert.doesNotMatch(home,/念归正在准备开放/);
   assert.match(home,/href="\/spaces\/"/);
+  assert.match(home,/看看虚构示例/);
+  assert.match(home,/从原消息打开邀请链接，无需注册。/);
+  assert.doesNotMatch(home,/\/invite\/#|<form\b/);
   const start=await readFile(join(output,"start/index.html"),"utf8");
   assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));
   assert.ok(start.includes('href="'+appHost+'/login"'));

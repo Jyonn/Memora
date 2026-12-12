@@ -43,13 +43,15 @@ export function home({email,holding} = {}) {
   const create = email ? "/spaces/new" : "/login?next=create";
   const index = [
     ["01","照片与故事","先写一个名字，照片和故事以后慢慢补。","/example#story"],
-    ["02","邀请亲友","空间默认私密，准备好再把邀请发给亲友。","/privacy"],
+    ["02","谁能看见","了解私密邀请的有效期、转发与撤销。","/privacy"],
     ["03","点灯与回忆","受邀的人不用注册，就能来看看、点灯或留言。","/example#remember"],
   ];
   return '<div class="archive-band"><div class="shell"><section class="archive" aria-labelledby="hero-title"><div class="archive-copy">'+dash("念归 · 家庭纪念")+
     '<h1 id="hero-title">给想念，<br>一个地方。</h1><p>为想念的家人留下照片和故事。准备好时，再邀请亲友一起记得。</p><div class="hero-actions">'+
-    (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","outline"):link(create,"创建纪念空间","primary","arrow")+link("/example","看看示例","outline"))+
-    '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><span>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</span></p>':'<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>')+'</div>'+
+    (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","outline"):link(create,"创建纪念空间","primary","arrow")+link("/example","看看虚构示例","outline"))+
+    '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><span>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</span></p>':
+    '<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>'+
+    '<section class="invited-entry" aria-labelledby="invited-entry-title"><h2 id="invited-entry-title">收到亲友邀请？</h2><p>从原消息打开邀请链接，无需注册。</p></section>')+'</div>'+
     '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/archive-canal.webp" srcset="/assets/archive-canal-small.webp 720w, /assets/archive-canal.webp 1440w" sizes="(max-width: 690px) calc(100vw - 36px), 53vw" alt="一位挎着菜篮的长辈沿河而行" width="1440" height="1080" fetchpriority="high"></div><figcaption><span>河边买菜</span><span class="print-number">No. 017</span></figcaption></figure>'+
     '<div class="contact-prints"><figure class="archive-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="三代家人围坐在旧木窗旁吃饭" width="540" height="360"></div><figcaption><span>一桌饭</span><span class="print-number">No. 062</span></figcaption></figure><figure class="archive-print"><div class="print-image"><img src="/assets/windowsill-small.webp" alt="木窗边的枝叶与叠放的相片" width="720" height="480"></div><figcaption><span>窗台</span><span class="print-number">No. 083</span></figcaption></figure></div>'+
     '<p class="archive-credit">家庭底片 <span>·</span> 图片为虚构示例</p></div></section></div></div>'+

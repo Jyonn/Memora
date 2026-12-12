@@ -210,6 +210,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(narrow);
   await checkAccessibility(friend);
   await checkLargeText(narrow,"Home");
+  const invitedEntry=friend.getByRole("region",{name:"收到亲友邀请？"});
+  await invitedEntry.getByText("从原消息打开邀请链接，无需注册。").waitFor();
+  assert.equal(await invitedEntry.evaluate(section=>section.getBoundingClientRect().bottom<=innerHeight),true);
+  assert.equal(await invitedEntry.getByRole("link").count(),0);
   assert.ok(await family.locator(".main-print img").evaluate(img=>img.complete && img.naturalWidth>0));
   if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
