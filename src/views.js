@@ -402,7 +402,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, preview, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft, submission, localDraft}) {
+export function memorial(s, {owner, manager, example = false, preview, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft, submission, localDraft, reportTicket}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -410,6 +410,7 @@ export function memorial(s, {owner, manager, example = false, preview, photos, m
   const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
     '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
+  const reported = status==="反馈已提交给念归，不会展示在纪念空间。";
   const memoryHref = page => (preview||base)+(page>1?"?memories="+page:"")+"#memories";
   const pagination = pages>1?'<nav class="page-actions receipt-pagination" aria-label="翻阅亲友回忆">'+
     (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
@@ -429,10 +430,12 @@ export function memorial(s, {owner, manager, example = false, preview, photos, m
     (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
     form(base+'/memory',hidden("submission",submission)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(owner?"发布留言":"提交给家人","primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
     (localDraft?'<div class="memory-draft" hidden data-local-draft="'+h(localDraft)+'"><label><input type="checkbox" aria-describedby="memory-draft-note"> 暂存在此标签页</label><p class="quiet" id="memory-draft-note">两小时内可在此标签页刷新后找回。草稿留在浏览器里，不会上传。共享设备上请勿开启。</p><p class="quiet" role="status" data-local-draft-status></p></div>':""),'class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
-    '<div id="my-memories" class="own-memories">'+(status==="反馈已提交。谢谢你告诉我们。"?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
-    (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || status==="反馈已提交。谢谢你告诉我们。"?" open":"")+'><summary>反馈此空间的问题</summary>'+
-      (status==="反馈已提交。谢谢你告诉我们。"?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
-      form(base+'/report',area("说明问题","reason",draft?.reason,"required maxlength=\"1000\" rows=\"3\"")+button("提交反馈","outline"),'class="stack"')+'</details>':"")+'</div></div></article>';
+    '<div id="my-memories" class="own-memories">'+(reported?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
+    (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || reported?" open":"")+'><summary>反馈此空间的问题</summary>'+
+      (reported?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
+      '<p class="quiet">反馈交给念归处理，不会显示给空间负责人或其他访客。请说明是哪张照片、哪段内容或什么权限出了问题，不必提供身份证件或联系方式。</p>'+
+      form(base+'/report',hidden("report_ticket",reportTicket)+area("说明问题","reason",draft?.reason,'required maxlength="1000" rows="3" autocomplete="off"')+
+      '<p class="notice error" role="alert" tabindex="-1" hidden data-report-error></p><div class="page-actions">'+button("提交反馈","outline")+'<span class="quiet" role="status" data-report-status></span></div>','class="stack" autocomplete="off" data-report-form')+'</details>':"")+'</div></div></article>';
 }
 
 export function privacy(support,policy) {

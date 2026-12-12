@@ -554,6 +554,17 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByLabel("你记得的事").fill("这段只交给家人，仍待审核。");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.locator("#my-memories").getByText("这段只交给家人，仍待审核。").waitFor();
+  await friend.getByText("反馈此空间的问题",{exact:true}).click();
+  await friend.getByLabel("说明问题").fill("这张照片可能需要重新核对授权。");
+  const droppedReport = dropNextPostReply(memorial+"/report");
+  await friend.getByRole("button",{name:"提交反馈"}).click();
+  await friend.getByRole("alert").filter({hasText:"暂时无法确认反馈是否已保存"}).waitFor();
+  assert.equal(await droppedReport,200);
+  assert.equal(await friend.getByLabel("说明问题").inputValue(),"这张照片可能需要重新核对授权。");
+  await friend.getByRole("button",{name:"提交反馈"}).click();
+  await friend.getByRole("status").filter({hasText:"反馈已提交给念归"}).waitFor();
+  assert.equal(await friend.getByLabel("说明问题").inputValue(),"");
+  assert.equal(await friend.locator("#my-memories").getByText("这张照片可能需要重新核对授权。",{exact:true}).count(),0);
   await localDraft.check();
   await friend.getByLabel("你记得的事").fill("不会送出的本地文字。");
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();

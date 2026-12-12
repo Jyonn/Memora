@@ -470,6 +470,43 @@ test("operators can restrict and release sharing; an independent backup preserve
   responseCode(await owner(base+"/invites",{}),201);
 });
 
+test("a feedback retry is private and only queues a single report and notification",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-report-retry-"));
+  const dbPath = join(temp,"memora.sqlite"), notified = [];
+  const {client,outbox} = await setup(t,{dbPath,notifyReport:id=>notified.push(id)});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close(); return rm(temp,{recursive:true,force:true});});
+  const owner = client(), guest = client(), outsider = client(), email = addresses[0];
+  await owner("/login/send",{email});
+  await owner("/login/verify",{email,code:outbox.get(email)});
+  const edit = location(await owner("/spaces",{name:"照片隐私测试"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,""), read = base.replace("/spaces/","/m/");
+  const markup = await (await owner(base+"/invites",{})).text();
+  const invite = markup.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const ticket = (await (await guest(read)).text()).match(/name="report_ticket" value="([^"]+)"/)[1];
+  const form = {reason:"这张照片里有不适合公开的内容。",report_ticket:ticket};
+  const json = {accept:"application/json"};
+  responseCode(await outsider(read+"/report",form,json),404);
+  const replies = await Promise.all([guest(read+"/report",form,json),guest(read+"/report",form,json)]);
+  for (const reply of replies) {
+    responseCode(reply,200);
+    assert.deepEqual(await reply.json(),{location:read+"?done=report#report"});
+  }
+  const changed = await guest(read+"/report",{...form,reason:"这是一条修改。"});
+  responseCode(changed,409);
+  const errorPage = await changed.text();
+  assert.match(errorPage,/这是一条修改/);
+  assert.ok(errorPage.includes(ticket));
+  assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
+  assert.equal(db.get("SELECT reason FROM reports").reason,form.reason);
+  assert.equal(notified.length,1);
+  assert.doesNotMatch(await (await owner(read)).text(),/这张照片里有不适合公开的内容/);
+  const revoke = markup.match(/href="([^"]+\/revoke)"/)[1];
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  responseCode(await guest(read+"/report",form,json),404);
+});
+
 test("handover requires the chosen account and independently shared proof; existing access is revoked", async(t)=>{
   const {client,outbox} = await setup(t);
   const owner = client(), recipient = client(), guest = client(), outsider = client();

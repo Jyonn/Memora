@@ -42,7 +42,7 @@ const feedback = {
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
   memoryReceived:"这次提交已处理，不会重复保存。你可以在「我的回忆」查看仍保留的内容。",
   withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
-  report:"反馈已提交。谢谢你告诉我们。",
+  report:"反馈已提交给念归，不会展示在纪念空间。",
   handover:"交接请求已发出。对方确认之前，仍由你管理。",
   cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
   taken:"空间已交接给你，原有邀请已失效。需要时可以创建新邀请。",
@@ -217,6 +217,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
+      const reportExpires = Date.now()+dayMs, reportNonce = preview?"":token(12);
+      const reportTicket = preview?"":[reportExpires,reportNonce,creationProof(secret,["report-ticket-v1",s.id,reportExpires,reportNonce])].join(".");
       const perPage = 12;
       const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",s.id).n;
       const pages = Math.max(1,Math.ceil(total/perPage));
@@ -227,6 +229,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
         memoryPage,pages, submission:preview?"":token(),
+        reportTicket,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
         lit:!preview && browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
@@ -251,7 +254,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
-        for (const table of ["memory_submissions","photo_uploads","space_creations"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["memory_submissions","photo_uploads","space_creations","report_submissions"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -1004,6 +1007,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return res.end(photo.image);
         }
         const memoryJson = action==="memory" && req.headers.accept==="application/json";
+        const reportJson = action==="report" && req.headers.accept==="application/json";
         function submitMemoryReply(code,payload) {
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
@@ -1011,8 +1015,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         renderError = (err) => {
           s = spaceById(id);
           if (!accessible(s)) return notFound();
-          if (memoryJson) return submitMemoryReply(err.status,{error:err.message});
+          if (memoryJson || reportJson) return submitMemoryReply(err.status,{error:err.message});
           return remembrance(s,{error:err.message,panel:action,
+            ...(action==="report"&&form.has("report_ticket")?{reportTicket:bounded(form,"report_ticket",100)}:{}),
             draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
         };
         if (action==="light") {
@@ -1058,15 +1063,42 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           await getForm();
           s = spaceById(id);
           if (!accessible(s)) return notFound();
-          limit("report-ip",client,10,3600000,now);
           const reason = field(form,"reason",{min:1,max:1000,label:"问题说明"});
-          const reportId = token(12);
-          db.run("INSERT INTO reports VALUES(?,?,?,?)",reportId,id,reason,now);
+          const raw = form.get("report_ticket");
+          let key, proof, expires;
+          if (raw!==null || reportJson) {
+            const parts = raw?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
+            expires = Number(parts?.[1]);
+            if (!parts || expires<=Date.now() || !equals(parts[3],creationProof(secret,["report-ticket-v1",id,expires,parts[2]]))) {
+              throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
+            }
+            key = digest(raw);
+            proof = creationProof(secret,["report-content-v1",key,reason]);
+          }
+          const finish = () => {
+            const location = base+"?done=report#report";
+            return reportJson ? submitMemoryReply(200,{location}) : go(location);
+          };
+          const reportId = db.transaction(()=>{
+            if (key) {
+              const prior = db.get("SELECT content_proof FROM report_submissions WHERE digest=?",key);
+              if (prior) {
+                if (!equals(prior.content_proof,proof)) throw new InputError("先前的反馈已提交，这次修改没有保存。若需要补充，请另发一条反馈。",409);
+                return null;
+              }
+            }
+            limit("report-ip",client,10,3600000,now);
+            const report = token(12);
+            db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,now);
+            if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
+            return report;
+          });
+          if (!reportId) return finish();
           if (notifyReport) {
             try { await notifyReport(reportId,id); }
             catch { console.error("Report notification failed:",reportId); }
           }
-          return go(base+"?done=report#report");
+          return finish();
         }
         return notFound();
       }

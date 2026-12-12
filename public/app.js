@@ -507,6 +507,46 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
   window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); expireTabDraft(); guard(); } });
 }
 
+const reportForm = document.querySelector("[data-report-form]");
+if (reportForm && typeof XMLHttpRequest==="function") {
+  const reason = reportForm.elements.reason;
+  const submit = reportForm.querySelector("button[type=submit]");
+  const error = reportForm.querySelector("[data-report-error]");
+  const status = reportForm.querySelector("[data-report-status]");
+  const lock = value => { submit.disabled = value; reason.readOnly = value; };
+  reportForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    if (submit.disabled) return;
+    const payload = new URLSearchParams(new FormData(reportForm));
+    lock(true);
+    error.hidden = true;
+    status.textContent = "正在提交反馈。";
+    const request = new XMLHttpRequest();
+    const failed = () => {
+      lock(false);
+      status.textContent = "";
+      error.textContent = request.response?.error || (request.status===404?"已无法访问这个空间。请先复制反馈文字，再到「隐私与使用」联系念归。":"暂时无法确认反馈是否已保存。文字仍在，原样重试不会重复提交。");
+      error.hidden = false;
+      error.focus();
+    };
+    request.open("POST",reportForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      const success = new URL(reportForm.action).pathname.replace(/\/report$/,"")+"?done=report#report";
+      if (request.status===200 && request.response?.location===success) {
+        reason.value = "";
+        location.assign(success);
+      } else failed();
+    });
+    request.addEventListener("error",failed);
+    request.addEventListener("timeout",failed);
+    request.send(payload);
+  });
+  window.addEventListener("pageshow",event=>{ if (event.persisted) {lock(false); status.textContent = "";} });
+}
+
 const notice = document.querySelector(".notice:not([hidden]), [data-notice-focus]");
 if (notice && !invite) {
   const section = location.hash && document.getElementById(location.hash.slice(1));
