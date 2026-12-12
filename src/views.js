@@ -106,11 +106,12 @@ export function handoverProof(request,error) {
     '<div class="page-actions handover-actions">'+form(base+"/decline",button("婉拒","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
 }
 
-export function handover(request,proof) {
+export function handover(request,expires,approval) {
   const base = "/handover/"+request.id;
   return page("家庭交接","接手「"+h(request.name)+"」？","确认后，你将负责照片、回忆、访客邀请和访问设置。原负责人将失去管理权限，现有邀请也会失效。",
-    '<p class="quiet">照片和回忆会保留，空间的'+(request.visibility==="public"?"公开":"私密")+'设置不会改变。如果不认识这个空间，你可以婉拒。</p>'+
-    '<div class="page-actions handover-actions">'+form(base+"/accept",'<input type="hidden" name="proof" value="'+h(proof)+'">'+button("确认接手","primary","arrow"))+form(base+"/decline",button("婉拒","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
+    '<p><strong>当前范围：'+(request.visibility==="public"?"公开":"私密")+'</strong>。接手不会改变此设置。故事、照片和回忆（含待审核）都会保留。</p>'+
+    '<p class="quiet">原协管和待确认的协管邀请会失效，原负责人的私人草稿不会移交。如果家人仍要协管，请接手后重新邀请。</p>'+
+    '<div class="page-actions handover-actions">'+form(base+"/accept",hidden("confirmation_until",expires)+hidden("confirmation_proof",approval)+button("确认接手","primary","arrow"))+form(base+"/decline",button("婉拒","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
 }
 
 export function collaboratorProof(request,error) {
@@ -311,12 +312,12 @@ export function confirmMemoryRemoval(s,item) {
 }
 
 function workspaceHandover({handover,handoverProof,error},base) {
-  if (!handover) return '<p>如果以后想由另一位家人照料这个空间，可以请对方接手。确认后，你会失去管理权限，所有旧邀请也会失效。</p>'+
+  if (!handover) return '<p>如果以后想由另一位家人照料这个空间，可以请对方接手。对方确认后，你和原协管会失去管理权限，旧邀请也会失效。故事、照片和回忆会保留，私人草稿不会移交。</p>'+
     '<details class="manage-fold"'+(error?" open":"")+'><summary>发起交接</summary><p class="quiet">请先与对方确认邮箱。交接请求有效期为 7 天，须通过邮箱登录和交接码核对。</p>'+
     form(base+'/handover',input("接手人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建交接请求","outline"),'class="stack"')+'</details>';
   return '<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用这个邮箱登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
     (handoverProof?'<div class="invite-result"><label class="field"><span>本次交接码</span><input id="handover-code" data-focus readonly value="'+h(handoverProof)+'"></label><button class="button outline" data-copy="handover-code" data-copied="交接码已复制">复制交接码</button><span role="status" data-copy-status></span></div>':"")+
-    '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消后重新发起。</p>'+form(base+'/handover/cancel',button("取消交接请求","outline"))+'</div>';
+    '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消后重新发起。</p>'+form(base+'/handover/cancel',hidden("request",handover.id)+button("取消交接请求","outline"))+'</div>';
 }
 
 function workspaceTeam({team,teamProof,restricted},base) {

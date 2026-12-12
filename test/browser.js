@@ -551,6 +551,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByLabel("交接码").fill(transferCode);
   await friend.getByRole("button",{name:"核对交接码"}).click();
   await friend.getByRole("heading",{name:"接手「周静宜」？"}).waitFor();
+  await friend.getByText("当前范围：私密",{exact:true}).waitFor();
+  await friend.getByText(/原负责人的私人草稿不会移交/).waitFor();
   await checkLayout(friend);
   await checkAccessibility(friend);
   await friend.screenshot({path:resolve(screenshots,"handover-mobile.png"),fullPage:true});

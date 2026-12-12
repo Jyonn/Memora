@@ -74,6 +74,7 @@ const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
+const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
 function sectionFor(action) {
@@ -208,7 +209,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         pending:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=0 ORDER BY created,id",s.id):[],
         approved:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id",s.id):[],
         restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
-        handover:section==="handover"?db.get("SELECT recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
+        handover:section==="handover"?db.get("SELECT id,recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
         team:section==="team"?db.all("SELECT id,recipient,expires,accepted FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[],
         status:result,...extra,
       }),code,{localPhoto:section==="photos"});
@@ -425,25 +426,41 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (handover) {
         if (!email) return go("/login");
         const [,transferId,action] = handover;
-        const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
+        const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility,s.revision,s.scope_revision FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
+        const sessionActive = () => db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now());
+        const findLive = () => {
+          const request = findRequest(Date.now());
+          return request && enrolled(request.sender) && enrolled(email) && sessionActive() ? request : null;
+        };
         let pending = findRequest(now);
         if (!pending || !enrolled(pending.sender)) return notFound();
         if (method!=="POST" && !action) return html("核对交接",view.handoverProof(pending));
         if (method!=="POST" || !action) return notFound();
         if (action==="decline") {
+          await getForm();
+          if (!findLive()) return notFound();
           db.run("DELETE FROM handovers WHERE id=? AND recipient=?",transferId,email);
           return go("/spaces?done=declined");
         }
-        const proof = (await getForm()).get("proof")?.trim() || "";
-        pending = findRequest(Date.now());
-        if (!pending || !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) return notFound();
-        limit("handover-check",email,25,3600000,now);
-        if (!/^[A-Za-z\d_-]{12}$/.test(proof) || !equals(pending.proof,digest(proof))) {
-          return html("核对交接",view.handoverProof(pending,"交接码不匹配。请向家人核对后再试。"),400);
+        const values = await getForm();
+        pending = findLive();
+        if (!pending) return notFound();
+        if (action==="verify") {
+          const proof = values.get("proof")?.trim() || "";
+          limit("handover-check",email,25,3600000,now);
+          if (!/^[A-Za-z\d_-]{12}$/.test(proof) || !equals(pending.proof,digest(proof))) {
+            return html("核对交接",view.handoverProof(pending,"交接码不匹配。请向家人核对后再试。"),400);
+          }
+          const expires = String(Math.min(pending.expires,Date.now()+600000));
+          return html("确认交接",view.handover(pending,expires,handoverApproval(secret,pending,session,expires)));
         }
-        if (action==="verify") return html("确认交接",view.handover(pending,proof));
-        db.transaction(()=>{
-          if (!findRequest(Date.now()) || !enrolled(email) || !enrolled(pending.sender)) throw new InputError("这份交接请求已经失效。",409);
+        const expires = values.get("confirmation_until") || "";
+        const approval = values.get("confirmation_proof") || "";
+        const result = db.transaction(()=>{
+          pending = findLive();
+          if (!pending) return "gone";
+          if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(approval) ||
+              !equals(approval,handoverApproval(secret,pending,session,expires))) return "stale";
           if (db.get("SELECT count(*) n FROM active_spaces WHERE owner=?",email).n>=30) {
             throw new InputError("你的账号已管理 30 个空间，暂时无法接手。",409);
           }
@@ -454,7 +471,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           db.run("DELETE FROM collaborations WHERE space=?",pending.space);
           db.run("DELETE FROM story_drafts WHERE scope=?",pending.space);
           db.run("DELETE FROM handovers WHERE id=?",transferId);
+          return "accepted";
         });
+        if (result==="gone") return notFound();
+        if (result==="stale") return html("重新核对交接",view.handoverProof(pending,"确认已过期或空间有更新，尚未完成交接。请重新核对交接码。"),409);
         return go("/spaces/"+pending.space+"/edit?section=handover&done=taken");
       }
       const collaboration = path.match(/^\/collaborate\/([A-Za-z\d_-]{16})(?:\/(verify|accept|decline))?$/);
@@ -859,8 +879,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return management(s,{section,handoverProof:proof,status:feedback.handover},201);
         }
         if (action==="handover/cancel") {
-          db.run("DELETE FROM handovers WHERE space=? AND sender=?",id,email);
-          return after("cancelled");
+          const request = (await managementForm()).get("request");
+          const removed = db.run("DELETE FROM handovers WHERE id=? AND space=? AND sender=?",request||"",id,email).changes;
+          return removed ? after("cancelled") : management(s,{section,error:"没有取消交接。此请求已变化，请核对当前状态。"},409);
         }
         if (action==="team") {
           const recipient = emailField(await managementForm());

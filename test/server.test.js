@@ -46,13 +46,13 @@ export async function setup(t, options = {}) {
 
 const location = (res) => res.headers.get("location");
 const responseCode = (res, status) => assert.equal(res.status,status);
-function disclosureForm(markup) {
+function confirmationForm(markup) {
   return {
-    visibility:"public",
     confirmation_until:markup.match(/name="confirmation_until" value="(\d+)"/)[1],
     confirmation_proof:markup.match(/name="confirmation_proof" value="([a-f0-9]+)"/)[1],
   };
 }
+const disclosureForm = markup => ({visibility:"public",...confirmationForm(markup)});
 
 test("login codes are single-use, incorrect codes fail, and cross-origin writes are refused", async (t)=>{
   const {client,outbox} = await setup(t);
@@ -448,21 +448,39 @@ test("handover requires the chosen account and independently shared proof; exist
   responseCode(await outsider(review+"/accept",{proof:code}),404);
   assert.ok(!(await (await recipient(review)).text()).includes(name));
   assert.ok(!(await (await recipient(review+"/verify",{proof:"XXXXXXXXXXXX"})).text()).includes(name));
-  responseCode(await recipient(review+"/accept",{proof:""}),400);
+  responseCode(await recipient(review+"/accept",{proof:code}),409);
   responseCode(await recipient(path),404);
   responseCode(await recipient(review+"/decline",{}),303);
   responseCode(await recipient(review+"/accept",{proof:code}),404);
   ({code,review} = await start());
-  responseCode(await owner(base+"/handover/cancel",{}),303);
+  const oldRequest = review.split("/").at(-1);
+  responseCode(await owner(base+"/handover/cancel",{request:oldRequest}),303);
   responseCode(await recipient(review+"/accept",{proof:code}),404);
   ({code,review} = await start());
+  responseCode(await owner(base+"/handover/cancel",{request:oldRequest}),409);
   responseCode(await owner(base+"/handover",{email:"other@example.org"}),409);
   const preview = await recipient(review+"/verify",{proof:code});
-  assert.match(await preview.text(),/只应对亲友可见/);
+  const checked = await preview.text();
+  assert.match(checked,/只应对亲友可见/);
+  assert.match(checked,/原协管和待确认的协管邀请会失效/);
+  assert.doesNotMatch(checked,new RegExp('value="'+code+'"'));
+  const stale = confirmationForm(checked);
+  const otherSession = client();
+  await otherSession("/login/send",{email:addresses[1]});
+  await otherSession("/login/verify",{email:addresses[1],code:outbox.get(addresses[1])});
+  responseCode(await otherSession(review+"/accept",stale),409);
   responseCode(await recipient(path),404);
   responseCode(await owner(edit),200);
-  responseCode(await recipient(review+"/accept",{proof:code}),303);
-  responseCode(await recipient(review+"/accept",{proof:code}),404);
+  const publish = await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await publish.text())),303);
+  const retry = await recipient(review+"/accept",stale);
+  responseCode(retry,409);
+  assert.doesNotMatch(await retry.text(),/只应对亲友可见/);
+  responseCode(await owner(edit),200);
+  responseCode(await owner(base+"/visibility",{visibility:"private"}),303);
+  const approved = confirmationForm(await (await recipient(review+"/verify",{proof:code})).text());
+  responseCode(await recipient(review+"/accept",approved),303);
+  responseCode(await recipient(review+"/accept",approved),404);
   responseCode(await owner(edit),404);
   responseCode(await owner(base+"/edit",{name:"旧负责人不可修改"}),404);
   responseCode(await owner(base+"/export"),404);
@@ -807,8 +825,7 @@ test("closing visitor access ends public entry and every invite without deleting
   const confirmation = await review.text();
   assert.match(confirmation,/2 条有效邀请/);
   assert.match(confirmation,/照片、故事、回忆和已加入的协管不变/);
-  const fields = disclosureForm(confirmation);
-  delete fields.visibility;
+  const fields = confirmationForm(confirmation);
   responseCode(await first(close,fields),404);
   responseCode(await helper(close,fields),404);
   responseCode(await owner(close,{}),409);
@@ -944,7 +961,8 @@ test("family collaborators can curate but never change sharing, ownership or dat
   const transfer = await owner(base+"/handover",{email:helperEmail});
   const transferCode = (await transfer.text()).match(/id="handover-code" data-focus readonly value="([^"]+)"/)[1];
   const reviewPath = (await (await helper("/spaces")).text()).match(/href="(\/handover\/[^"]+)"/)[1];
-  responseCode(await helper(reviewPath+"/accept",{proof:transferCode}),303);
+  const approval = confirmationForm(await (await helper(reviewPath+"/verify",{proof:transferCode})).text());
+  responseCode(await helper(reviewPath+"/accept",approval),303);
   responseCode(await helper(base+"/export"),200);
   responseCode(await stranger(edit),404);
   responseCode(await owner(edit),404);
