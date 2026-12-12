@@ -105,7 +105,7 @@ test("Pages first-space drafts are private, explicit and never silently replaced
   assert.deepEqual((await (await api(owner,"spaces/mine")).json()).owned,[]);
   const loaded=await draft(second);
   assert.equal(loaded.headers.get("cache-control"),"no-store");
-  assert.deepEqual(await loaded.json(),{draft:{name:"",years:"",story,version:saved.version,expires:saved.expires}});
+  assert.deepEqual(await loaded.json(),{draft:{name:"",years:"",story,revision:0,version:saved.version,expires:saved.expires}});
   const updated=await (await draft(owner,{story:"另一台设备已保存。",draft_version:saved.version})).json();
   const outdated=await draft(second,{story:"本机不同的文字。",draft_version:saved.version});
   responseCode(outdated,409);
@@ -147,6 +147,18 @@ test("the Pages story editor is owner-only, compare-and-save, and never touches 
       body:new URLSearchParams({name:state.name,years:state.years,story,revision:state.revision,story_scope:state.proof,draft_version:"any"})});
     responseCode(await read(),401);
     responseCode(await read(helperCookie),404);
+    const draftRead=cookie=>fetch(url+endpoint+"/draft",{headers:{Origin:webOrigin,Cookie:cookie}});
+    const draftSave=(cookie,data)=>fetch(url+endpoint+"/draft/save",{method:"POST",headers:{Origin:webOrigin,Cookie:cookie},body:new URLSearchParams(data)});
+    responseCode(await draftRead(""),401);
+    responseCode(await draftRead(helperCookie),404);
+    responseCode(await draftSave(helperCookie,{story:"协管不能保存草稿"}),404);
+    const draftResponse=await draftRead(ownerCookie);
+    assert.equal(draftResponse.headers.get("cache-control"),"no-store");
+    const originalDraft=(await draftResponse.json()).draft;
+    assert.equal(originalDraft.story,"未发布的私人正文");
+    const conflictDraft=await draftSave(ownerCookie,{story:"不应覆盖草稿"});
+    responseCode(conflictDraft,409);
+    assert.equal((await conflictDraft.json()).current.version,originalDraft.version);
     responseCode(await read(ownerCookie,"https://unrelated.example.org"),403);
     const reply=await read(ownerCookie);
     assert.equal(reply.headers.get("cache-control"),"no-store");

@@ -174,9 +174,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const api = url.pathname.startsWith("/api/v1/");
     const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|memories|album|access|my-memories)|\/(my-memories)\/([A-Za-z\d_-]{16})\/withdraw)?$/);
     const reporting = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})\/report(?:\/photo\/([A-Za-z\d_-]{16}))?(\/send)?$/);
-    const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
+    const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save|\/draft(?:\/save)?)?$/);
     const sharing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/invites(?:\/(create)|\/([A-Za-z\d_-]{16})\/(show|revoke|renew))?$/);
-    const route = reporting?[reporting[3]?"POST":"GET","/api/memorial-report"]:sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
+    const route = reporting?[reporting[3]?"POST":"GET","/api/memorial-report"]:sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?.endsWith("/save")?"POST":"GET","/api/space-story"]:
       reading?[["light","memory"].includes(reading[3])||reading[5]?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
@@ -293,6 +293,22 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const scope=storyScope(s);
       return {name:s.name,years:s.years,story:s.story,revision:s.revision,audience:view.storyAudience(scope),
         proof:storyAudienceProof(secret,s.id,session,scope),hasDraft:Boolean(currentDraft(db,email,s.id))};
+    }
+    function webDraft(scope,method,data,revision) {
+      const project=({name,years,story,revision,version,expires})=>({name,years,story,revision,version,expires});
+      const lookup=()=>currentDraft(db,email,scope);
+      if (method==="GET") {
+        const saved=lookup();
+        return {status:200,payload:{draft:saved?project(saved):null}};
+      }
+      data.delete("reviewed_draft");
+      data.set("revision",String(revision));
+      const result=saveDraft(db,email,scope,data);
+      if (result.saved) {
+        const {version,expires}=lookup();
+        return {status:200,payload:{version,expires}};
+      }
+      return {status:result.status,payload:{error:result.error,...(result.current?{current:project(result.current)}:{}),...(result.missing?{missing:true}:{})}};
     }
     function updateStory(s,data,{discardSavedDraft=false}={}) {
       const entered=choose(data), value={...entered,story:entered.story.replace(/\r\n?/g,"\n")};
@@ -640,13 +656,24 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       }
       if (editing) {
         res.setHeader("Referrer-Policy","no-referrer");
-        const [,id]=editing;
+        const [,id,operation]=editing;
         const denied=()=>apiReply(404,{error:"现在无法管理这个空间。请返回我的纪念空间。"});
         if (!email) return apiReply(401,{error:"请先登录念归。"});
         const initial=spaceById(id);
         if (roleFor(initial)!=="owner") return denied();
-        if (method==="GET") return apiReply(200,storyState(initial));
+        if (method==="GET") {
+          if (operation!=="/draft") return apiReply(200,storyState(initial));
+          const {status,payload}=webDraft(id,method);
+          return apiReply(status,payload);
+        }
         const data=await getForm();
+        if (operation==="/draft/save") {
+          const live=spaceById(id);
+          if (roleFor(live)!=="owner"||!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return denied();
+          const base=/^[1-9]\d{0,11}$/.test(data.get("revision")||"")?Number(data.get("revision")):live.revision;
+          const {status,payload}=webDraft(id,method,data,Math.min(base,live.revision));
+          return apiReply(status,payload);
+        }
         const result=db.transaction(()=>{
           const live=spaceById(id);
           if (roleFor(live)!=="owner"||!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return null;
@@ -1199,22 +1226,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const checkCreation = path==="/api/creation-check" && api;
       if (path==="/api/new-draft" && api) {
         if (!email) return apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"});
-        const draftView=({name,years,story,version,expires})=>({name,years,story,version,expires});
-        const draft=()=>currentDraft(db,email,"new");
-        if (method==="GET") {
-          const saved=draft();
-          return apiReply(200,{draft:saved?draftView(saved):null});
-        }
-        const data=await getForm();
-        if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"});
-        data.delete("revision");
-        data.delete("reviewed_draft");
-        const result=saveDraft(db,email,"new",data);
-        if (result.saved) {
-          const {version,expires}=draft();
-          return apiReply(200,{version,expires});
-        }
-        return apiReply(result.status,{error:result.error,...(result.current?{current:draftView(result.current)}:{}),...(result.missing?{missing:true}:{})});
+        const data=method==="POST"?await getForm():null;
+        if (data&&!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"});
+        const {status,payload}=webDraft("new",method,data,0);
+        return apiReply(status,payload);
       }
       if (checkCreation || path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return api ? apiReply(401,{error:"请先登录念归。"}) : go(path.endsWith("/new") ? "/login?next=create" : "/login");

@@ -132,10 +132,13 @@ export function pagesStory(api) {
     '<div data-pages-story data-api="'+h(api)+'"><p class="quiet" role="status" data-story-status>正在核对管理权限。</p>'+
     '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
     '<form method="post" class="stack" hidden><p class="quiet" data-story-audience></p>'+fields({})+
+    '<p class="quiet" data-draft-explanation>只想先留一份文字，可以另存私人草稿。更新纪念页正文不会覆盖这份草稿。</p>'+
     '<details class="saved-copy" hidden data-story-conflict><summary>核对服务器已保存的版本</summary><dl><dt>名字</dt><dd data-current="name"></dd><dt>年份</dt><dd data-current="years"></dd><dt>故事</dt><dd data-current="story"></dd></dl>'+
     '<div class="page-actions"><button class="button outline" type="button" data-use-current>改用已保存的版本</button><label><input type="checkbox" data-confirm-version> 我已核对，使用我的版本</label></div></details>'+
-    '<div class="page-actions">'+button("保存修改","primary","arrow")+'</div></form>'+
-    '<p hidden class="quiet" data-story-draft>还有一份仅自己可见的私人草稿。这次保存不会覆盖它。</p>'+
+    '<details class="saved-copy" hidden data-story-draft-comparison><summary>核对私人草稿</summary><dl><dt>名字</dt><dd data-draft-name></dd><dt>年份</dt><dd data-draft-years></dd><dt>故事</dt><dd data-draft-story></dd></dl>'+
+    '<button type="button" class="button outline" data-use-story-draft>改用这份私人草稿</button></details>'+
+    '<div class="page-actions">'+button("更新纪念页正文","primary","arrow")+'<button type="button" class="button outline" data-save-story-draft>保存私人草稿</button></div></form>'+
+    '<aside class="draft-note" hidden data-story-draft><p class="quiet">还有一份仅自己可见的私人草稿。更新正文不会覆盖它。</p><button class="button outline" type="button" data-open-story-draft>继续私人草稿</button></aside>'+
     '<div class="page-actions"><a class="button outline" hidden data-story-full>打开完整管理页</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>');
 }
 
