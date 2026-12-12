@@ -415,6 +415,12 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   const failure = await owner(base+"/photos",bad);
   responseCode(failure,400);
   assert.match(await failure.text(),/第 2 张.*本次没有保存任何照片。/);
+  const heic = new FormData();
+  heic.append("photo",goodFile,"one.png");
+  heic.append("photo",new Blob(["unknown-container"],{type:"application/octet-stream"}),"camera.HEIC");
+  const unsupported = await owner(base+"/photos",heic);
+  responseCode(unsupported,400);
+  assert.match(await unsupported.text(),/第 2 张.*HEIC 照片.*另存为 JPG 或 PNG.*本次没有保存任何照片/);
   assert.doesNotMatch(await (await owner(read)).text(),/\/photo\//);
   const batch = new FormData();
   batch.append("photo",goodFile,"one.png");

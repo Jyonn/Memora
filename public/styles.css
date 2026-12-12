@@ -176,7 +176,12 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .photo-upload { background: var(--ivory); border: 1px solid var(--line); padding: clamp(.85rem,2.2vw,1.35rem); }
 .photo-upload .single-caption, .photo-selection { width: 100%; min-width: 0; }
 .photo-upload ::file-selector-button { font: inherit; font-size: .88rem; border: 1px solid var(--line); background: var(--fern); color: var(--ink); padding: .38rem .58rem; margin-right: .6rem; cursor: pointer; }
+.photo-upload-enhanced input[type=file] { color: transparent; }
 .photo-selection ol { margin-block: .55rem 0; display: grid; gap: .6rem; padding-left: 1.3rem; }
+.photo-selection li { position: relative; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
+.photo-selection li .field > span { padding-inline-end: 4rem; }
+.photo-selection li > button { position: absolute; inset: -.55rem -.2rem auto auto; padding-inline: .35rem; }
+.photo-formats { font-size: .84rem; }
 .photo-selection li small, .managed-photos figcaption { overflow-wrap: anywhere; }
 .photo-selection > p { color: var(--forest-deep); }
 .photo-upload .button:disabled { opacity: .6; cursor: wait; }

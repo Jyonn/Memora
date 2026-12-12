@@ -46,7 +46,7 @@ if (draft) {
 }
 
 const photoForm = document.querySelector("[data-photo-upload]");
-if (photoForm) {
+if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "function") {
   const picker = photoForm.elements.photo;
   const submit = photoForm.querySelector("[type=submit]");
   const selection = photoForm.querySelector("[data-selection]");
@@ -58,14 +58,10 @@ if (photoForm) {
   const oneCaption = photoForm.querySelector(".single-caption");
   let active;
   let currentFiles = [];
+  photoForm.classList.add("photo-upload-enhanced");
   const fileKey = file => [file.name,file.size,file.lastModified].join(":");
-  picker.addEventListener("change", () => {
-    const files = Array.from(picker.files);
-    const oldInputs = [...details.querySelectorAll("input")];
-    const singleInput = photoForm.elements.caption;
-    const captions = new Map(currentFiles.map((file,index)=>[fileKey(file),oldInputs[index]?.value||(currentFiles.length===1?singleInput.value:"")]));
-    if (files.length===1 && currentFiles.length>1) singleInput.value = captions.get(fileKey(files[0])) || "";
-    currentFiles = files;
+  const renderSelection = focus => {
+    const files = currentFiles.map(entry=>entry.file);
     const remaining = Number(photoForm.dataset.remaining);
     const oversized = files.findIndex(file => file.size > 8 * 1024 * 1024 || !file.size);
     const tooMany = files.length > Math.min(remaining,6);
@@ -76,11 +72,12 @@ if (photoForm) {
     fileStatus.textContent = issue || "已选 " + files.length + " 张。";
     details.replaceChildren();
     uploadError.hidden = true;
+    picker.required = !files.length;
     picker.setCustomValidity(issue);
     selection.hidden = !files.length;
-    oneCaption.hidden = files.length > 1;
-    if (files.length < 2 || issue) return;
-    for (const [index,file] of files.entries()) {
+    oneCaption.hidden = true;
+    for (const [index,entry] of currentFiles.slice(0,24).entries()) {
+      const {file} = entry;
       const row = document.createElement("li");
       const label = document.createElement("label");
       label.className = "field";
@@ -89,18 +86,43 @@ if (photoForm) {
       const name = document.createElement("small");
       name.textContent = file.name;
       const input = document.createElement("input");
-      input.name = "caption." + index;
       input.maxLength = 120;
-      input.value = captions.get(fileKey(file)) || "";
+      input.value = entry.caption;
+      input.addEventListener("input",()=>{ entry.caption=input.value; });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "button quiet-button";
+      remove.textContent = "移除";
+      remove.setAttribute("aria-label","移除第 " + (index+1) + " 张照片：" + file.name);
+      remove.addEventListener("click",()=>{
+        if (active) return;
+        currentFiles.splice(index,1);
+        renderSelection(index);
+      });
       label.append(title,name,input);
-      row.append(label);
+      row.append(label,remove);
       details.append(row);
     }
+    if (focus !== undefined) {
+      const remaining = details.querySelectorAll("button");
+      (remaining[Math.min(focus,remaining.length-1)] || picker).focus();
+    }
+  };
+  oneCaption.hidden = true;
+  picker.addEventListener("change", () => {
+    const captions = new Map(currentFiles.map(({file,caption})=>[fileKey(file),caption]));
+    currentFiles = Array.from(picker.files,file=>({file,caption:captions.get(fileKey(file)) || ""}));
+    picker.value = "";
+    renderSelection();
   });
+  function lockSelection(disabled) {
+    for (const control of details.querySelectorAll("input, button")) control.disabled = disabled;
+  }
   const unlock = () => {
     active = undefined;
     picker.disabled = false;
     submit.disabled = false;
+    lockSelection(false);
     progress.hidden = true;
     progress.removeAttribute("value");
     uploadStatus.textContent = "";
@@ -113,14 +135,20 @@ if (photoForm) {
     uploadError.focus();
   };
   photoForm.addEventListener("submit", event => {
-    if (typeof XMLHttpRequest!=="function") return;
     event.preventDefault();
-    if (active) return;
+    if (active || !currentFiles.length) return;
     const payload = new FormData(photoForm);
+    payload.delete("photo");
+    payload.delete("caption");
+    for (const [index,{file,caption}] of currentFiles.entries()) {
+      payload.append("photo",file);
+      payload.append("caption."+index,caption);
+    }
     const request = new XMLHttpRequest();
     active = request;
     picker.disabled = true;
     submit.disabled = true;
+    lockSelection(true);
     uploadError.hidden = true;
     progress.hidden = false;
     uploadStatus.textContent = "正在上传照片。";

@@ -9,10 +9,13 @@ import axe from "axe-core";
 import { createApp } from "../src/server.js";
 
 async function open(t) {
-  const probe = createServer().listen(0,"127.0.0.1");
-  await once(probe,"listening");
-  const port = probe.address().port;
-  await new Promise((finish)=>probe.close(finish));
+  let port = Number(process.env.BROWSER_TEST_PORT||0);
+  if (!port) {
+    const probe = createServer().listen(0,"127.0.0.1");
+    await once(probe,"listening");
+    port = probe.address().port;
+    await new Promise((finish)=>probe.close(finish));
+  }
   const origin = "http://127.0.0.1:"+port;
   const outbox = new Map();
   const app = createApp({origin,secret:"test-secret",sendCode:(email,code)=>outbox.set(email,code)});
@@ -79,7 +82,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
   await friend.screenshot({path:resolve(screenshots,"home-mobile.png"),fullPage:true});
-  await family.keyboard.press("Tab");
+  await family.bringToFront();
+  await family.keyboard.press(process.env.BROWSER_ENGINE==="webkit"&&process.platform==="darwin" ? "Alt+Tab" : "Tab");
   assert.equal(await family.locator(":focus").textContent(),"跳到主要内容");
   await family.keyboard.press("Enter");
   assert.equal(await family.locator(":focus").getAttribute("id"),"main");
@@ -153,20 +157,27 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await family.getByRole("link",{name:"先不公开"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await sections.getByRole("link",{name:"相册",exact:true}).click();
+  await family.setViewportSize({width:390,height:844});
   await family.getByLabel("选择照片").setInputFiles([
     {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")},
-    {name:"bad.png",mimeType:"image/png",buffer:Buffer.from("not an image")},
+    {name:"camera.HEIC",mimeType:"image/heic",buffer:Buffer.from("unsupported fixture")},
+    {name:"table.webp",mimeType:"image/webp",buffer:await readFile("public/assets/archive-table.webp")},
   ]);
-  await family.getByLabel("第 1 张说明 · 选填").fill("失败时仍保留的说明");
-  await family.getByRole("button",{name:"上传照片"}).click();
-  await family.getByRole("alert").filter({hasText:"第 2 张"}).waitFor();
-  assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"失败时仍保留的说明");
-  assert.equal(await family.locator(".managed-photos > li").count(),0);
-  await family.getByLabel("选择照片").setInputFiles(["public/assets/windowsill-small.webp","public/assets/archive-table.webp"]);
   await family.getByLabel("第 1 张说明 · 选填").fill("窗边的枝叶");
-  await family.getByLabel("第 2 张说明 · 选填").fill("家里的饭桌");
+  await family.getByLabel("第 3 张说明 · 选填").fill("家里的饭桌");
+  await family.getByRole("button",{name:"上传照片"}).click();
+  await family.getByRole("alert").filter({hasText:"如果这是 HEIC 照片"}).waitFor();
+  assert.equal(await family.locator(".managed-photos > li").count(),0);
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"album-retry-mobile.png"),fullPage:true});
+  await family.getByRole("button",{name:"移除第 2 张照片：camera.HEIC"}).click();
+  assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"窗边的枝叶");
+  assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");
+  assert.equal(await family.getByLabel("第 3 张说明 · 选填").count(),0);
   await family.getByRole("button",{name:"上传照片"}).click();
   await family.getByRole("status").filter({hasText:"已保存 2 张照片"}).waitFor();
+  await family.setViewportSize({width:1440,height:1000});
   const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
   await secondPhoto.getByText("编辑说明",{exact:true}).click();
   await secondPhoto.getByLabel("这张照片的说明").fill("晚饭的时候");

@@ -26,14 +26,16 @@ export async function preparePhotos(data, available) {
     if (!file.size || file.size>photoLimits.fileBytes) {
       throw new InputError(label+"是空文件或超过 8 MB，本次没有保存任何照片。");
     }
-    let image;
+    let image, format;
     try {
       const source = sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:40000000,failOn:"error"});
       const info = await source.metadata();
+      format = info.format;
       if (!["jpeg","png","webp"].includes(info.format) || (info.pages || 1)>1) throw new Error("not a still image");
       image = await source.rotate().resize(1600,1600,{fit:"inside",withoutEnlargement:true}).webp({quality:82}).timeout({seconds:8}).toBuffer();
     } catch {
-      throw new InputError("无法处理"+label+"。请选择 JPG、PNG 或静态 WebP。本次没有保存任何照片。");
+      const appleFormat = format==="heif" || /^image\/(?:heic|heif)(?:-sequence)?$/i.test(file.type) || /\.(?:heic|heif)$/i.test(file.name);
+      throw new InputError("无法处理"+label+"。"+(appleFormat?"如果这是 HEIC 照片，请先另存为 JPG 或 PNG 再上传。":"请选择可正常打开的 JPG、PNG 或静态 WebP。")+"本次没有保存任何照片。");
     }
     cleaned.push({caption,image});
   }
