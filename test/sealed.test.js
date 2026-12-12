@@ -1,15 +1,42 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, mkdir, mkdtemp, readFile, readdir, rm, stat, statfs, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
-import { seal, restoreSealed } from "../ops/sealed.js";
+import { pruneArchives, seal, restoreSealed } from "../ops/sealed.js";
 import { openStore } from "../src/store.js";
 
 const exec = promisify(execFile);
+
+test("archive expiry runs even without a new backup and cannot delete unrelated files",async t=>{
+  const destination = await mkdtemp(join(tmpdir(),"memora-prune-"));
+  t.after(()=>rm(destination,{recursive:true,force:true}));
+  const names = [
+    "memora-pilot-20261201T000000000Z.sqlite.age",
+    "memora-pilot-20261211T000000000Z.sqlite.age",
+    "memora-public-20261201T000000000Z.sqlite.age",
+    "memora-pilot-20261130T000000000Z.sqlite.age",
+    "memora-pilot-20261129T000000000Z.sqlite.age",
+    "memora-pilot-20261128T000000000Z.sqlite.age",
+    "memora-pilot-20261131T000000000Z.sqlite.age",
+    "notes.txt",
+  ].map(name=>join(destination,name));
+  const [expired,fresh,other,plain,alias,soft,invalid,notes] = names;
+  for (const file of [expired,fresh,other,invalid]) await writeFile(file,"age-encryption.org/v1\nfixture",{mode:0o600});
+  await writeFile(plain,"Not encrypted",{mode:0o600});
+  await writeFile(notes,"Keep these notes",{mode:0o600});
+  await link(notes,alias);
+  await symlink(fresh,soft);
+  const settings = {destination,stage:"pilot",keepDays:7,now:Date.parse("2026-12-12T00:00:00Z")};
+  assert.deepEqual(await pruneArchives({...settings,dryRun:true}),{stage:"pilot",dryRun:true,expired:1,skipped:4,remaining:1});
+  assert.equal((await readdir(destination)).length,8);
+  assert.deepEqual(await pruneArchives(settings),{stage:"pilot",dryRun:false,expired:1,skipped:4,remaining:1});
+  await assert.rejects(stat(expired),{code:"ENOENT"});
+  assert.equal((await readdir(destination)).length,7);
+});
 
 test("encrypted backup requires a private working directory and will not fall back to disk", async t=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-seal-refuse-"));
@@ -23,6 +50,23 @@ test("encrypted backup requires a private working directory and will not fall ba
     await assert.rejects(seal({...config,scratch:dir}),/tmpfs or ramfs/);
   }
   assert.deepEqual(await readdir(dir),["loose"]);
+});
+
+test("backup expiry CLI does not mutate data unless explicitly asked",async t=>{
+  const destination = await mkdtemp(join(tmpdir(),"memora-prune-cli-"));
+  t.after(()=>rm(destination,{recursive:true,force:true}));
+  const archive = join(destination,"memora-pilot-20000101T000000000Z.sqlite.age");
+  await writeFile(archive,"age-encryption.org/v1\nfixture",{mode:0o600});
+  const run = (...args)=>exec(process.execPath,["ops/prune-backups.js",...args],{
+    env:{BACKUP_DIRECTORY:destination,BACKUP_KEEP_DAYS:"30",RELEASE_STAGE:"pilot"},
+  });
+  await assert.rejects(run(),{stderr:/Use --dry-run/});
+  const simulated = await run("--dry-run");
+  assert.equal(JSON.parse(simulated.stdout).expired,1);
+  await stat(archive);
+  const cleaned = await run("--prune");
+  assert.equal(JSON.parse(cleaned.stdout).expired,1);
+  await assert.rejects(stat(archive),{code:"ENOENT"});
 });
 
 test("age archives recover privately and tampering never publishes plaintext",{

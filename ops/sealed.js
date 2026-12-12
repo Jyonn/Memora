@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { recover } from "./recovery.js";
 
 const exec = promisify(execFile);
-const archiveName = /^memora-(pilot|public)-\d{8}T\d{9}Z\.sqlite\.age$/;
+const archiveName = /^memora-(pilot|public)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z\.sqlite\.age$/;
 const day = 86400000;
 const validStage = stage => stage === "pilot" || stage === "public";
 
@@ -66,10 +66,48 @@ function cleanSnapshot(path) {
   } finally { db.close(); }
 }
 
-export async function seal({source,destination,scratch,recipient,stage,keepDays,now = Date.now(),binary = "age"}) {
+function validRetention(stage,keepDays,now) {
   if (!validStage(stage)) throw new Error("Set the backup release stage to pilot or public.");
-  if (!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||"")) throw new Error("Provide one native age public recipient.");
   if (!Number.isInteger(keepDays) || keepDays<1 || keepDays>365) throw new Error("Set backup retention to 1 through 365 days.");
+  if (!Number.isFinite(new Date(now).getTime())) throw new Error("Invalid archive clock.");
+}
+
+export async function pruneArchives({destination,stage,keepDays,now = Date.now(),dryRun = false}) {
+  validRetention(stage,keepDays,now);
+  await privateDirectory(destination);
+  let expired = 0, skipped = 0, remaining = 0;
+  for (const entry of await readdir(destination,{withFileTypes:true})) {
+    const match = entry.name.match(archiveName);
+    if (match?.[1]!==stage) continue;
+    const [year,month,date,hour,minute,second,millis] = match.slice(2);
+    const iso = `${year}-${month}-${date}T${hour}:${minute}:${second}.${millis}Z`;
+    const stamped = new Date(iso);
+    if (!entry.isFile() || !Number.isFinite(stamped.getTime()) || stamped.toISOString()!==iso || +stamped>now) { skipped++; continue; }
+    const path = join(destination,entry.name);
+    try {
+      const info = await lstat(path);
+      if (!info.isFile() || info.nlink!==1 || (info.mode&0o077) || (process.getuid && info.uid!==process.getuid())) { skipped++; continue; }
+      if (+stamped>now-keepDays*day) { remaining++; continue; }
+      const file = await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+      try {
+        const opened = await file.stat();
+        const prefix = Buffer.alloc(22);
+        const {bytesRead} = await file.read(prefix,0,prefix.length,0);
+        if (opened.dev!==info.dev || opened.ino!==info.ino || bytesRead!==prefix.length || prefix.toString()!=="age-encryption.org/v1\n") { skipped++; continue; }
+        if (!dryRun) await rm(path);
+      } finally { await file.close(); }
+      expired++;
+    } catch (error) {
+      if (error.code!=="ENOENT") throw error;
+    }
+  }
+  if (expired && !dryRun) await sync(destination);
+  return {stage,dryRun,expired,skipped,remaining};
+}
+
+export async function seal({source,destination,scratch,recipient,stage,keepDays,now = Date.now(),binary = "age"}) {
+  validRetention(stage,keepDays,now);
+  if (!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||"")) throw new Error("Provide one native age public recipient.");
   if (!source || !isAbsolute(source)) throw new Error("Set the absolute live DATABASE_PATH.");
   await privateDirectory(destination);
   await privateDirectory(scratch,{memory:true});
@@ -98,13 +136,7 @@ export async function seal({source,destination,scratch,recipient,stage,keepDays,
     await rm(clear,{force:true,recursive:true});
     if (encrypted) await rm(encrypted,{force:true,recursive:true});
   }
-  let expired = 0;
-  for (const entry of await readdir(destination,{withFileTypes:true})) {
-    if (!entry.isFile() || entry.name===name || entry.name.match(archiveName)?.[1]!==stage) continue;
-    const path = join(destination,entry.name);
-    const info = await lstat(path);
-    if (info.isFile() && info.mtimeMs<now-keepDays*day) { await rm(path); expired++; }
-  }
+  const {expired} = await pruneArchives({destination,stage,keepDays,now});
   return {archive:name,stage,expired};
 }
 

@@ -15,6 +15,7 @@
     "test:proxy": "MEMORA_TEST_NGINX=1 node --test --test-name-pattern=Nginx test/tls.test.js",
     "backup": "node --env-file-if-exists=.env ops/backup.js",
     "backup:sealed": "node ops/backup-sealed.js",
+    "backup:prune": "node ops/prune-backups.js",
     "restore": "node ops/restore.js",
     "restore:sealed": "node ops/restore-sealed.js",
     "preflight": "node ops/preflight.js",

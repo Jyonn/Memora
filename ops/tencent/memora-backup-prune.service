@@ -1,0 +1,20 @@
+[Unit]
+Description=Expire encrypted Memora snapshots independently of backup creation
+
+[Service]
+Type=oneshot
+User=memora
+Group=memora
+WorkingDirectory=/srv/memora/current
+EnvironmentFile=/etc/memora/backup.env
+Environment=BACKUP_DIRECTORY=/var/lib/memora-backups
+ExecStart=/opt/memora/node/bin/node ops/prune-backups.js --prune
+StateDirectory=memora-backups
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+TimeoutStartSec=3min

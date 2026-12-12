@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Memora's archive expiry every hour
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

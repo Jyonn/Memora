@@ -15,7 +15,9 @@
 
 正式环境使用 [age](https://manpages.ubuntu.com/manpages/noble/man1/age.1.html) 加密在线备份。备份包含空间、照片、访问数据和未过期的私人草稿；仅有加密公钥的线上账号不能解密。用离线设备生成独立的恢复私钥，妥善保管并验证可用，线上只填写 `age1...` 公钥。不要使用服务器 SSH 密钥或把恢复私钥保存在腾讯云实例、仓库和聊天里。
 
-在独立的 `/etc/memora/backup.env` 设置 `DATABASE_PATH`、`RELEASE_STAGE`、`BACKUP_RECIPIENT`、`BACKUP_KEEP_DAYS`。安装受维护的 `age` 后，使用 [备份服务](../ops/tencent/memora-backup.service) 与 [定时器](../ops/tencent/memora-backup.timer)。先手动运行一次服务并核对结果，再启用定时器。它每天北京时间 04:15 起执行，在 `/run` 的私有内存目录生成并校验快照，只向 `/var/lib/memora-backups` 发布加密文件。成功发布后才清理同阶段的超期归档。先核对内存容量、swap 限制和保留期；失败告警、独立异地加密副本和异地保留期需在启用真实试用前另行配置，单盘快照不算异地备份。
+在独立的 `/etc/memora/backup.env` 设置 `DATABASE_PATH`、`RELEASE_STAGE`、`BACKUP_RECIPIENT`、`BACKUP_KEEP_DAYS`。安装受维护的 `age` 后，使用 [备份服务](../ops/tencent/memora-backup.service) 与 [定时器](../ops/tencent/memora-backup.timer)。先手动运行一次服务并核对结果，再启用定时器。它每天北京时间 04:15 起执行，在 `/run` 的私有内存目录生成并校验快照，只向 `/var/lib/memora-backups` 发布加密文件。
+
+另启用[独立清理服务](../ops/tencent/memora-backup-prune.service)及[每小时定时器](../ops/tencent/memora-backup-prune.timer)。先以对应服务账号和环境运行 `npm run backup:prune -- --dry-run` 核对数量。清理按归档生成时刻而不是文件修改时间计算，且只处理当前阶段、符合格式的加密归档。备份失败不会暂停到期清理；若长期失败，最后一份备份也会到期。必须给备份失败、清理失败和剩余归档不足配置值守告警。异地加密副本也需独立到期策略，单盘快照不算异地备份。先核对内存容量、swap 限制和异地恢复，再启用真实试用。
 
 不要把历史文件直接替换成生产数据库。先停止写入，用备份命令对最新可信数据库取一份单独副本。将两份加密归档带到隔离恢复机，准备归属当前操作人、权限为 0700 且不写入未加密 swap 的 tmpfs，设为 `BACKUP_SCRATCH`。设置 `BACKUP_IDENTITY`（本机私钥文件，0600）和对应的 `RELEASE_STAGE` 后执行：
 
