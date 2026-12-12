@@ -575,14 +575,15 @@ const moderationAction = (path,mode,page) => {
   return path+(query?"?"+query:"");
 };
 
-function workspaceModeration({mode,current,pages,approved,pending,hidden:paused,items}, base, visibility) {
+function workspaceModeration({mode,current,pages,approved,pending,hidden:paused,items}, base, scope) {
   const isPending = mode==="pending", isHidden = mode==="hidden";
   const list = items.length?'<ul class="entry-list">'+items.map(m=>record(m,
-    '<div class="page-actions">'+(isPending?form(moderationAction(base+'/memories/'+m.id+'/approve',mode,current),hidden("review_scope",visibility)+button("通过并展示","outline")):
+    '<div class="page-actions">'+(isPending?link(moderationAction(base+'/memories/'+m.id+'/approve',mode,current),"核对后展示","outline"):
       link(moderationAction(base+'/memories/'+m.id+(isHidden?'/restore':'/hide'),mode,current),isHidden?"核对并恢复展示":"暂停展示","outline"))+
     link(moderationAction(base+'/memories/'+m.id+'/delete',mode,current),"移除留言","quiet-button")+'</div>')).join("")+'</ul>':
     '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":isHidden?"目前没有暂停展示的回忆。":"还没有已展示的回忆。")+'</p>';
-  const audience = visibility==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友能看到。";
+  const audience = scope==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" :
+    scope==="restricted" ? "空间目前暂停分享，只有负责人可进入。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友和家属管理者能看到。";
   const tabs = [["pending","待审核",pending],["published","已展示的回忆",approved],["hidden","暂停展示",paused]].map(([key,label,total])=>
     '<a class="button outline" href="'+moderationLink(base,key)+'"'+(mode===key?' aria-current="page"':"")+'>'+label+' · '+total+'</a>').join("");
   const pagesNav = pages>1?'<nav class="page-actions receipt-pagination" aria-label="审核列表翻页">'+
@@ -595,14 +596,15 @@ function workspaceModeration({mode,current,pages,approved,pending,hidden:paused,
 
 export function confirmMemoryVisibility(s,item,{operation,mode,page:current,expires,proof,message,scope}) {
   const base = "/spaces/"+s.id;
-  const pausing = operation==="hide";
-  const audience = scope==="public"?"恢复后，任何人都能看到这段回忆，搜索引擎也可能收录。":
-    scope==="restricted"?"目前只有负责人能进入空间。恢复后，这段回忆会出现在纪念页上；将来重新邀请亲友时，他们也能看到。":"恢复后，有权访问这个空间的亲友和管理者都能看到这段回忆。";
-  return page("审核回忆",pausing?"暂停展示这段回忆？":"恢复展示这段回忆？",
+  const pausing = operation==="hide", approving = operation==="approve", result = approving?"通过后":"恢复后";
+  const audience = scope==="public"?result+"，任何人都能看到这段回忆，搜索引擎也可能收录。":
+    scope==="restricted"?"空间目前暂停分享。"+result+"，这段回忆只对负责人展示；将来重新开放访问时，届时有权进入的人也能看到。":
+    approving?"通过后，这段回忆只会展示给有权访问这个空间的亲友和家属管理者。":"恢复后，有权访问这个空间的亲友和管理者都能看到这段回忆。";
+  return page("审核回忆",pausing?"暂停展示这段回忆？":approving?"通过并展示这段回忆？":"恢复展示这段回忆？",
     pausing?"暂停后，正文会立即从纪念页隐藏。内容仍保留，原作者可在当前浏览器查看并撤回。线上暂停不能收回已经保存或转发的副本。":audience,
     notice(message,"error")+'<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote>'+
     form(moderationAction(base+'/memories/'+item.id+'/'+operation,mode,current),hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+
-      '<div class="page-actions">'+link(moderationLink(base,mode,current),"返回审核列表","outline","back")+button(pausing?"确认暂停展示":"确认恢复展示",pausing?"outline":"primary")+'</div>','class="stack"'),"narrow");
+      '<div class="page-actions">'+link(moderationLink(base,mode,current),"返回审核列表","outline","back")+button(pausing?"确认暂停展示":approving?"确认通过并展示":"确认恢复展示",pausing?"outline":"primary")+'</div>','class="stack"'),"narrow");
 }
 
 export function confirmMemoryRemoval(s,item,{mode,page:current,expires,proof,message}) {
@@ -646,7 +648,7 @@ export function manage(s, options) {
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
-    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,s.visibility),
+    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,options.restricted?"restricted":options.pilot?"private":s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<p class="quiet" id="photo-audience" data-photo-audience>'+
       photoAudience(s.visibility,restricted)+'</p><label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-audience photo-formats"></label>'+

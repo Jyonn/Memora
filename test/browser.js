@@ -1066,7 +1066,17 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("link",{name:"返回纪念页",exact:true}).click();
   await family.goto(management);
   await sections.getByRole("link",{name:/回忆审核/}).click();
-  await family.getByRole("button",{name:"通过并展示"}).click();
+  await family.setViewportSize({width:320,height:760});
+  await family.getByRole("link",{name:"核对后展示"}).click();
+  await family.getByRole("heading",{name:"通过并展示这段回忆？"}).waitFor();
+  await family.getByText(/只会展示给有权访问/).waitFor();
+  await family.getByText("我还记得她温好的茶。",{exact:true}).waitFor();
+  assert.equal(await friend.getByText("我还记得她温好的茶。",{exact:true}).count(),0);
+  await checkLargeText(family,"Review memory before publication");
+  await checkAccessibility(family);
+  await family.getByRole("link",{name:"返回审核列表"}).click();
+  await family.getByRole("link",{name:"核对后展示"}).click();
+  await family.getByRole("button",{name:"确认通过并展示"}).click();
   await friend.reload();
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
   await family.setViewportSize({width:320,height:760});
@@ -1718,7 +1728,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   try {assert.equal(receipts.get("SELECT count(*) AS n FROM memories WHERE space=? AND body=? AND approved=0",id,"合成访客写下的回忆。🌿").n,1);}
   finally {receipts.close();}
   await page.goto(origin+"/spaces/"+id+"/edit?section=moderation");
-  await page.getByRole("listitem").filter({hasText:"合成访客写下的回忆。🌿"}).getByRole("button",{name:"通过并展示"}).click();
+  await page.getByRole("listitem").filter({hasText:"合成访客写下的回忆。🌿"}).getByRole("link",{name:"核对后展示"}).click();
+  await page.getByRole("button",{name:"确认通过并展示"}).click();
   await outsider.reload();
   await outsider.getByText("合成访客写下的回忆。🌿",{exact:true}).waitFor();
   await outsider.getByRole("link",{name:"查看我的回忆"}).click();

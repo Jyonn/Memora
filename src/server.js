@@ -77,6 +77,7 @@ const collaborationApproval = (secret,request,session,expires) =>
   creationProof(secret,["collaboration-approval-v1",request.id,request.space,request.proof,request.revision,session,expires]);
 const deletionApproval = (secret,s,session,expires,counts) => createHmac("sha256",secret).update(JSON.stringify(["delete-space-v1",s.id,s.name,s.revision,s.scope_revision,session,expires,counts])).digest("hex");
 const moderationMode = state => state===1?"published":state===-1?"hidden":"pending";
+const memoryVisibilityStates = {approve:0,hide:1,restore:-1};
 function moderationHref(base,mode,page) {
   return base+"/edit?section=moderation"+(mode!=="pending"?"&queue="+mode:"")+(page>1?"&page="+page:"");
 }
@@ -1189,8 +1190,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const expires = String(Date.now()+600000);
           const check = visibilityReview(item);
           const proof = removalProof(secret,s,session,"memory-"+operation,expires,check);
-          const title = operation==="hide"?"暂停展示":"恢复展示";
-          return html(title,view.confirmMemoryVisibility(s,item,{operation,mode,page:position.mode===mode?position.page:1,expires,proof,message,scope:check.scope}),code);
+          const title = operation==="hide"?"暂停展示":operation==="approve"?"通过并展示":"恢复展示";
+          return html(title,view.confirmMemoryVisibility(s,item,{operation,mode,page:position.mode===mode?position.page:1,expires,proof,message,scope:check.scope}),code,
+            {resume:method==="POST"?edit+"?section=moderation":undefined});
         }
         function confirmedRemoval(kind,item,data) {
           const expires = data.get("confirmation_until") || "", proof = data.get("confirmation_proof") || "";
@@ -1247,9 +1249,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
             const record = memoryForRemoval();
             return record ? confirmRemoval("memory",record) : notFound();
           }
-          if (mod?.[2]==="hide" || mod?.[2]==="restore") {
+          if (mod && Object.hasOwn(memoryVisibilityStates,mod[2])) {
             const record = memoryForRemoval(), operation = mod[2];
-            return record?.approved===(operation==="hide"?1:-1) ? reviewMemoryVisibility(record,operation) : notFound();
+            return record?.approved===memoryVisibilityStates[operation] ? reviewMemoryVisibility(record,operation) : notFound();
           }
           if (action!=="export") return notFound();
           const headers = {"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',
@@ -1539,20 +1541,16 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (mod) {
           const data = await managementForm();
           const {mode,page} = moderationPosition(url.searchParams);
-          const operation = mod[2], changesVisibility = operation==="hide" || operation==="restore";
-          if (operation!=="approve" && data.get("confirm")!=="yes") throw new InputError("尚未确认，这段回忆没有改变。",400);
+          const operation = mod[2], changesVisibility = Object.hasOwn(memoryVisibilityStates,operation);
+          if (data.get("confirm")!=="yes") throw new InputError("尚未确认，这段回忆没有改变。",400);
           const changed = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
-            if (operation==="approve" && data.get("review_scope")!==s.visibility) throw new InputError("空间展示范围已变化。请核对当前范围后，再决定是否展示这段回忆。",409);
-            if (operation!=="approve") {
-              const item = memoryForRemoval();
-              if (!item) return {changes:0};
-              if (changesVisibility && item.approved!==(operation==="hide"?1:-1)) return {changes:0};
-              if (!confirmedRemoval(changesVisibility?"memory-"+operation:"memory",changesVisibility?visibilityReview(item):item,data)) return {item};
-            }
+            const item = memoryForRemoval();
+            if (!item||changesVisibility&&item.approved!==memoryVisibilityStates[operation]) return {changes:0};
+            if (!confirmedRemoval(changesVisibility?"memory-"+operation:"memory",changesVisibility?visibilityReview(item):item,data)) return {item};
             const changed = operation==="delete" ? db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id) :
               db.run("UPDATE memories SET approved=?,moderation_revision=moderation_revision+1 WHERE id=? AND space=? AND approved=?",
-                operation==="hide"?-1:1,mod[1],id,operation==="approve"?0:operation==="hide"?1:-1);
+                operation==="hide"?-1:1,mod[1],id,memoryVisibilityStates[operation]);
             if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return changed;
           });
