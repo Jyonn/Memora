@@ -342,6 +342,18 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   const lightStore=openStore(dbPath);
   try {assert.equal(lightStore.get("SELECT count(*) AS n FROM lights WHERE space=?",id).n,1);}
   finally {lightStore.close();}
+  const publish=await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await publish.text())),303);
+  const nowPublic=await query("/access",cookie);
+  responseCode(nowPublic,409);
+  assert.equal(nowPublic.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await nowPublic.json(),{visibility:"public",draftKey:reading.composer.draftKey});
+  assert.deepEqual(await (await query("",cookie)).json(),{visibility:"public",draftKey:reading.composer.draftKey});
+  const interleaved=await submit({...form,memory:"公开后不自动提交",submission:next.submission},cookie);
+  responseCode(interleaved,409);
+  assert.deepEqual(await interleaved.json(),{visibility:"public",draftKey:reading.composer.draftKey});
+  assert.doesNotMatch(await (await owner(base+"/edit?section=moderation")).text(),/公开后不自动提交/);
+  responseCode(await owner(base+"/visibility",{visibility:"private"}),303);
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   responseCode(await query("/my-memories",cookie),404);
   assert.deepEqual(await (await withdraw(freshProof)).json(),{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
@@ -357,7 +369,16 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await query("/photos/"+photo+"?size=preview",cookie),404);
   responseCode(await query("/photos/"+photo+"?size=cover",cookie),404);
   responseCode(await query("/album?photo="+photo,cookie),404);
-  responseCode(await query("/access",cookie),404);
+  const revokedReading=await query("/access",cookie);
+  responseCode(revokedReading,404);
+  assert.equal(revokedReading.headers.get("memora-draft-binding"),reading.composer.draftKey);
+  assert.equal(revokedReading.headers.get("access-control-expose-headers"),"Memora-Draft-Binding");
+  assert.deepEqual(await revokedReading.json(),{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
+  const unaffiliated=await fetch(url+"/api/v1/memorials/"+unrelated+"/access",{headers:{Origin:webOrigin,Cookie:cookie}});
+  responseCode(unaffiliated,404);
+  assert.match(unaffiliated.headers.get("memora-draft-binding"),/^[a-f\d]{64}$/);
+  assert.notEqual(unaffiliated.headers.get("memora-draft-binding"),reading.composer.draftKey);
+  assert.equal((await query("/access")).headers.has("memora-draft-binding"),false);
   responseCode(await query("/memories?page=2",cookie),404);
   responseCode(await light(cookie),404);
   responseCode(await submit({...form,submission:next.submission},cookie),404);

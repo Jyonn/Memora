@@ -676,16 +676,25 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       if (reading) {
         res.setHeader("Referrer-Policy","no-referrer");
         const [,id,photoId,readingAction,withdrawalAction,withdrawalId]=reading, action=readingAction||withdrawalAction, s=spaceById(id);
-        const noAccess=()=>apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
+        const draftKey=readingDraftKey(id);
+        const noAccess=()=>{
+          if (!photoId&&(!action||action==="access")&&draftKey) {
+            // This browser-and-route binding is the same even for an unknown space.
+            res.setHeader("Access-Control-Expose-Headers","Memora-Draft-Binding");
+            res.setHeader("Memora-Draft-Binding",draftKey);
+          }
+          return apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
+        };
+        const publicTransition=()=>apiReply(409,{visibility:"public",draftKey});
         if (!accessible(s)) return noAccess();
         const privateReading=pilot||s.visibility==="private";
         // Only authorized private readers receive an opaque content version.
         if (privateReading&&!photoId&&(!action||action==="access")) {
           res.setHeader("Access-Control-Expose-Headers","Memora-Reading-Version");
-          res.setHeader("Memora-Reading-Version",creationProof(secret,["reading-edition-v2",id,s.revision,s.scope_revision,readingDraftKey(id)]));
+          res.setHeader("Memora-Reading-Version",creationProof(secret,["reading-edition-v2",id,s.revision,s.scope_revision,draftKey]));
         }
         if (action==="access") {
-          if (!privateReading) return noAccess();
+          if (!privateReading) return publicTransition();
           res.writeHead(204);
           return res.end();
         }
@@ -725,9 +734,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         }
         if (action==="memory") {
           const unavailable=()=>apiReply(404,{error:"现在无法提交回忆。请先复制文字，再重新打开亲友发来的邀请。"});
-          if (!privateReading) return unavailable();
+          if (!privateReading) return publicTransition();
           const data=await getForm(), time=Date.now(), latest=recheckRemembrance(id,time);
-          if (!latest || (!pilot&&latest.visibility!=="private")) return unavailable();
+          if (!latest) return unavailable();
+          if (!pilot&&latest.visibility!=="private") return publicTransition();
           if (!data.has("submission")) throw new InputError("这次提交标识无效，请重新打开纪念空间。");
           const saved=saveMemory(id,latest,data,time);
           if (!saved.result) return apiReply(409,memoryReview(saved.audience));
@@ -746,6 +756,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
         }
+        if (!privateReading&&!photoId&&!action) return apiReply(200,{visibility:"public",draftKey});
         const photos=listPhotos(id);
         const summary=({id,caption,description})=>({id,caption,description});
         if (action==="album") {

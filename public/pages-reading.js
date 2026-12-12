@@ -18,6 +18,16 @@ if (reading) {
       }
     } catch { /* Site data can be disabled in the browser. */ }
   }
+  function readTabDraft(id,key) {
+    if (!idPattern.test(id||"")||!proofPattern.test(key||"")) return null;
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(draftPrefix(id)+key));
+      if (saved&&Number.isSafeInteger(saved.expires)&&saved.expires>Date.now()&&saved.expires<=Date.now()+7200000&&
+          typeof saved.text==="string"&&typeof saved.author==="string"&&saved.text.length+saved.author.length<=90000&&
+          /^[A-Za-z\d_-]{32}$/.test(saved.submission||"")&&proofPattern.test(saved.proof||"")) return saved;
+    } catch { /* An invalid or inaccessible record is not restored. */ }
+    return null;
+  }
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
     if (text!==undefined) element.textContent=text;
@@ -64,16 +74,19 @@ if (reading) {
     error.textContent=message;
     error.hidden=retry.hidden=false;
   }
-  function closeRestricted(message) {
-    const draft=sheltered?undefined:composer?.draft();
-    const reason=reportView?.draft();
-    discardTabDrafts(loaded?.id);
+  function closeRestricted(message,{id=loaded?.id,key,publicPage=false,verified=!sheltered}={}) {
+    const sameReader=proofPattern.test(key||"")&&key===composer?.key;
+    const currentDraft=verified||sameReader?composer?.draft():null;
+    const draft=currentDraft?.text.trim()||currentDraft?.author.trim()?currentDraft:readTabDraft(id,key);
+    const reason=verified||sameReader?reportView?.draft():null;
+    discardTabDrafts(id);
     clear();
     fail(message);
-    if (draft?.text.trim()||draft?.author.trim()||reason?.trim()) {
+    if (draft?.text.trim()||draft?.author.trim()||reason?.trim()||publicPage) {
       retry.hidden=true;
-      const recovery=section("先带走你写下的文字");
-      recovery.append(node("p","下面只保留你在此页输入的文字，没有显示纪念空间内容。请先复制，离开此页后不会保留。","quiet"));
+      const hasText=draft?.text.trim()||draft?.author.trim()||reason?.trim();
+      const recovery=section(hasText?"先带走你写下的文字":"继续阅读");
+      if (hasText) recovery.append(node("p","下面只显示你写的文字，不包含纪念内容。不会自动提交这些文字；请先复制，离开后不会保留。","quiet"));
       for (const [label,value] of [["你写的回忆",draft?.text],["你写的署名",draft?.author],["未提交的反馈说明，可复制",reason]]) {
         if (!value) continue;
         const field=node("label",undefined,"field"), input=node("textarea");
@@ -84,6 +97,7 @@ if (reading) {
         recovery.append(field);
       }
       if (reason?.trim()) recovery.append(link(api+"/privacy","查看如何联系念归","button quiet-button"));
+      if (publicPage) recovery.append(link(api+"/m/"+id,"打开公开纪念页"));
       body.append(recovery);
       body.hidden=false;
     }
@@ -866,6 +880,7 @@ if (reading) {
         if (response.status===404) {closeRestricted("现在无法提交回忆。请先复制文字，再重新打开亲友发来的邀请。");return;}
         const reply=await response.json();
         if (current!==revision) return;
+        if (response.status===409&&reply.visibility==="public") {publicChanged(id,reply.draftKey);return;}
         if (response.status===409&&/^[a-f\d]{64}$/.test(reply.proof)&&typeof reply.audience==="string"&&typeof reply.submit==="string") {
           state={...state,proof:reply.proof};
           audience.textContent=reply.audience;
@@ -901,11 +916,8 @@ if (reading) {
         const raw=sessionStorage.getItem(key);
         local.hidden=false;
         if (raw) {
-          let saved;
-          try {saved=JSON.parse(raw);} catch { /* An invalid record is removed below. */ }
-          if (saved&&Number.isSafeInteger(saved.expires)&&saved.expires>Date.now()&&saved.expires<=Date.now()+7200000&&
-              typeof saved.text==="string"&&typeof saved.author==="string"&&saved.text.length+saved.author.length<=90000&&
-              /^[A-Za-z\d_-]{32}$/.test(saved.submission||"")&&proofPattern.test(saved.proof||"")) {
+          const saved=readTabDraft(id,initial.draftKey);
+          if (saved) {
             expires=saved.expires;
             text.value=saved.text;
             author.value=saved.author;
@@ -1182,6 +1194,11 @@ if (reading) {
       const response=await request(id,controller);
       if (current!==revision) return;
       if (response.status===404) {
+        const key=response.headers.get("Memora-Draft-Binding");
+        const saved=readTabDraft(id,key);
+        if (saved) {
+          closeRestricted("现在无法打开纪念空间。请先复制文字，再联系亲友。",{id,key,verified:false});return;
+        }
         discardTabDrafts(id);
         fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
         focusResult(error);
@@ -1190,7 +1207,7 @@ if (reading) {
       if (!response.ok) throw new Error("Memorial not available");
       const data=await response.json();
       if (current!==revision) return;
-      if (data.visibility==="public") {discardTabDrafts(id);location.replace(api+"/m/"+id);return;}
+      if (data.visibility==="public") {publicChanged(id,data.draftKey);return;}
       loaded=readingRecord(data,id,response);
       display=node("div");
       chapterIndex=makeChapterIndex();
@@ -1212,6 +1229,9 @@ if (reading) {
       focusResult(error);
     }
   }
+  function publicChanged(id,key) {
+    closeRestricted("家人已将此空间设为公开。打开公开页前，请核对新的阅读范围。",{id,key,publicPage:true,verified:false});
+  }
   async function recheckVisible({retrying=false}={}) {
     if (document.hidden||!loaded||checking) return;
     shelter();
@@ -1220,9 +1240,11 @@ if (reading) {
     status.textContent="正在重新核对访问权限。";
     if (retrying||sheltered.focus) status.focus({preventScroll:true});
     const active=()=>current===revision&&!controller.signal.aborted&&!document.hidden;
-    const endAccess=()=>{
+    const endAccess=(key)=>{
+      if (proofPattern.test(key||"")&&key===composer?.key&&(composer.draft().text.trim()||composer.draft().author.trim()||reportView?.draft().trim())) {
+        closeRestricted("访问权限已结束。可以先复制你写的文字，再联系亲友。",{key});return;
+      }
       discardTabDrafts(loaded.id);
-      if (reportView?.draft().trim()) {closeRestricted("访问权限已结束。你可以先复制未确认的反馈说明，再联系念归。");return;}
       const moveFocus=document.activeElement===status;
       clear();
       fail("访问权限已结束。请重新打开亲友发来的邀请。");
@@ -1231,17 +1253,22 @@ if (reading) {
     try {
       const response=await request(loaded.id+"/access",controller);
       if (!active()) return;
-      if (response.status===404) {endAccess();return;}
+      if (response.status===404) {endAccess(response.headers.get("Memora-Draft-Binding"));return;}
+      if (response.status===409) {
+        const result=await response.json();
+        if (!active()) return;
+        if (result.visibility==="public") {publicChanged(loaded.id,result.draftKey);return;}
+      }
       if (response.status!==204) throw new Error("Access not confirmed");
       const updated=edition(response)!==loaded.edition;
       if (updated) {
         const id=loaded.id, fresh=await request(id,controller);
         if (!active()) return;
-        if (fresh.status===404) {endAccess();return;}
+        if (fresh.status===404) {endAccess(fresh.headers.get("Memora-Draft-Binding"));return;}
         if (!fresh.ok) throw new Error("Reading not updated");
         const data=await fresh.json();
         if (!active()) return;
-        if (data.visibility==="public") {endAccess();return;}
+        if (data.visibility==="public") {publicChanged(id,data.draftKey);return;}
         if (data.composer?.draftKey!==composer?.key) {
           discardTabDrafts(id);
           await load();
