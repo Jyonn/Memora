@@ -945,6 +945,56 @@ if (chapterNav) {
 }
 
 const albumTurns = document.querySelector("[data-album-turns]");
+const albumImage = document.querySelector("[data-album-image]");
+if (albumImage) {
+  const recovery = document.querySelector("[data-album-recovery]");
+  const status = recovery.querySelector("[data-album-status]");
+  const retry = recovery.querySelector("[data-album-retry]");
+  const original = albumImage.src;
+  const preview = albumImage.dataset.albumPreview;
+  let mode = "original";
+  let moveFocus = false;
+  let deadline;
+  function unavailable() {
+    clearTimeout(deadline);
+    recovery.hidden = false;
+    if (mode==="original" && preview) {
+      mode = "preview";
+      retry.disabled = true;
+      status.textContent = "大图暂时无法加载，正在尝试显示预览。";
+      albumImage.src = preview;
+      deadline = setTimeout(unavailable,15000);
+      return;
+    }
+    albumImage.hidden = true;
+    retry.disabled = false;
+    status.textContent = "照片暂时无法显示。可以重试，或返回相册。";
+  }
+  albumImage.addEventListener("error",unavailable);
+  albumImage.addEventListener("load",()=>{
+    clearTimeout(deadline);
+    albumImage.hidden = false;
+    retry.disabled = false;
+    if (mode==="preview") {
+      status.textContent = "当前显示的是预览，可重新加载大图。";
+    } else if (!recovery.hidden) {
+      status.textContent = "大图已加载。";
+      retry.hidden = true;
+      status.tabIndex = -1;
+      if (moveFocus && document.activeElement===document.body) status.focus({preventScroll:true});
+    }
+  });
+  retry.addEventListener("click",()=>{
+    mode = "original";
+    moveFocus = document.activeElement===retry;
+    retry.disabled = true;
+    status.textContent = "正在重新加载大图。";
+    albumImage.src = original;
+    deadline = setTimeout(unavailable,15000);
+  });
+  if (albumImage.complete && !albumImage.naturalWidth) unavailable();
+  else if (!albumImage.complete) deadline = setTimeout(unavailable,15000);
+}
 if (albumTurns) {
   const neighbor = direction => albumTurns.querySelector("[data-album-"+direction+"]");
   document.addEventListener("keydown",event=>{

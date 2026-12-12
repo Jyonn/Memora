@@ -285,6 +285,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .contact-window { display: grid; place-items: center; background: radial-gradient(ellipse at center,#efe7dc,var(--soft)); }
 .contact-window img { width: 100%; height: auto; max-height: min(62svh,44rem); object-fit: contain; }
 .contact-window[data-swipe-ready] { touch-action: pan-y pinch-zoom; }
+.contact-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .85rem; margin-top: .8rem; }
+.contact-recovery p { min-width: 0; overflow-wrap: anywhere; }
 .album-gesture-hint { display: none; margin-top: .65rem; font-size: .86rem; }
 @media (any-pointer: coarse) { .album-gesture-hint { display: block; } }
 .contact-print figcaption { overflow-wrap: anywhere; display: flex; gap: .8rem; align-items: baseline; color: var(--muted); font-size: .92rem; }

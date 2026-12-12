@@ -231,6 +231,7 @@ export function confirmPhotoRemoval(s, photo, {expires,proof,message}) {
 
 export function album(s, photos, index, {example=false,preview,publish} = {}) {
   const base = example ? "/example" : "/m/"+s.id, navigation = preview || base, photo = photos[index];
+  const image = photo.asset?"/assets/"+photo.asset:base+"/photo/"+photo.id;
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
     '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
@@ -238,8 +239,9 @@ export function album(s, photos, index, {example=false,preview,publish} = {}) {
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
-    '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.description||photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
+    '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+image+'" alt="'+h(photo.description||photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high" data-album-image'+(photo.preview?' data-album-preview="'+image+'?size=preview"':'')+'></div>'+
     '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
+    '<div class="contact-recovery" hidden data-album-recovery><p class="quiet" role="status" data-album-status></p><button type="button" class="button outline" data-album-retry>重新加载大图</button></div>'+
     (photo.description && photo.description!==photo.caption?'<details class="photo-description"><summary>画面描述</summary><p>'+h(photo.description)+'</p></details>':"")+
     (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+'</section>';
 }

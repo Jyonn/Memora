@@ -746,6 +746,31 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await friend.getByRole("link",{name:"上一张",exact:true}).count(),0);
   await checkLayout(friend);
   await checkAccessibility(friend);
+  if (!slowMobile) {
+    const albumImage = friend.locator("[data-album-image]");
+    const full = await albumImage.evaluate(img=>img.src);
+    const thumbnail = await albumImage.getAttribute("data-album-preview");
+    assert.ok(thumbnail);
+    const previewAddress = new URL(thumbnail,origin).href;
+    await friend.route(full,route=>route.abort());
+    await friend.route(previewAddress,route=>route.abort());
+    await friend.reload();
+    await friend.getByRole("status").filter({hasText:"照片暂时无法显示"}).waitFor();
+    assert.equal(await albumImage.isVisible(),false);
+    assert.equal(await friend.getByRole("link",{name:"返回相册"}).isVisible(),true);
+    await friend.unroute(previewAddress);
+    await friend.getByRole("button",{name:"重新加载大图"}).click();
+    await friend.getByRole("status").filter({hasText:"当前显示的是预览"}).waitFor();
+    assert.equal(await albumImage.evaluate(img=>img.currentSrc),previewAddress);
+    await friend.setViewportSize({width:320,height:760});
+    await checkLargeText(friend,"Photo preview recovery");
+    await checkAccessibility(friend);
+    await friend.setViewportSize({width:390,height:844});
+    await friend.unroute(full);
+    await friend.getByRole("button",{name:"重新加载大图"}).click();
+    await friend.getByRole("status").filter({hasText:"大图已加载"}).waitFor();
+    assert.equal(await albumImage.evaluate(img=>img.currentSrc),full);
+  }
   if (slowMobile) await friend.getByRole("link",{name:"下一张",exact:true}).click();
   else {
     await friend.locator('[data-album-turns][data-keyboard-ready="true"]').waitFor();
