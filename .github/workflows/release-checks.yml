@@ -1,0 +1,40 @@
+name: Memora Linux release checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: memora-release-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install isolated test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y age nginx
+      - run: npm ci --no-audit --no-fund
+      - name: Test the production proxy template and encrypted offline recovery
+        run: npm test
+        env:
+          MEMORA_TEST_NGINX: '1'
+          MEMORA_TEST_AGE: '1'
+          NGINX: /usr/sbin/nginx
+          AGE: /usr/bin/age
+          AGE_KEYGEN: /usr/bin/age-keygen
+      - name: Verify the production package and upgrade a synthetic older database
+        run: npm run test:release -- HEAD --upgrade
