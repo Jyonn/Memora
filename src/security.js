@@ -4,7 +4,10 @@ export const token = (bytes = 24) => randomBytes(bytes).toString("base64url");
 export const digest = (value) => createHash("sha256").update(value).digest("hex");
 export const code = () => String(randomInt(0, 1000000)).padStart(6, "0");
 export const codeHash = (secret, email, value) => createHmac("sha256", secret).update(email + ":" + value).digest("hex");
-export const equals = (a, b) => timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+export const equals = (a, b) => {
+  const left = Buffer.from(a,"hex"), right = Buffer.from(b,"hex");
+  return left.length===right.length && timingSafeEqual(left,right);
+};
 export const cookieToken = (value) => /^[a-zA-Z0-9_-]{32}$/.test(value || "") ? value : "";
 
 export function cookies(header = "") {

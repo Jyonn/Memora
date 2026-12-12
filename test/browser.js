@@ -166,8 +166,16 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await family.screenshot({path:resolve(screenshots,"album-management-mobile.png"),fullPage:true});
   await family.setViewportSize({width:1440,height:1000});
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
+  await family.getByLabel("邀请备注 · 仅你可见").fill("亲友群");
+  await family.getByLabel("邀请有效期").selectOption("7");
   await family.getByRole("button",{name:"生成邀请链接"}).click();
   const invitation = await family.getByLabel("复制这条邀请链接").inputValue();
+  await sections.getByRole("link",{name:"空间概览",exact:true}).click();
+  await family.getByRole("link",{name:"邀请亲友",exact:true}).click();
+  await family.getByRole("button",{name:"再次分享",exact:true}).click();
+  assert.equal(await family.getByLabel("复制这条邀请链接").inputValue(),invitation);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"sharing-desktop.png"),fullPage:true});
   await friend.goto(invitation);
   await checkLayout(friend);
   await checkAccessibility(friend);
@@ -204,7 +212,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await friend.reload();
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
-  await family.getByRole("button",{name:"撤销这条邀请"}).click();
+  await family.getByRole("link",{name:"撤销这条邀请"}).click();
+  await family.getByRole("heading",{name:"撤销这条邀请？"}).waitFor();
+  await family.getByRole("button",{name:"确认撤销"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await sections.getByRole("link",{name:"家庭交接",exact:true}).click();
   await family.getByText("发起交接",{exact:true}).click();

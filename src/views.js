@@ -184,11 +184,30 @@ function workspaceSharing(s, {invites,fresh,restricted,inviteLabel}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
   const scope = form(base+'/visibility',
     '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
-  const share = fresh ? '<div class="invite-result"><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">离开此页后将不再显示完整链接，可以撤销后重新生成。</p></div>' : "";
-  return '<h3>邀请亲友</h3><p>邀请有效期为 30 天，可转发。撤销后，持这条邀请的访客也会失去访问权限；公开空间仍可通过公开地址访问。</p>'+
-    form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+button("生成邀请链接","primary","plus"),'class="stack"')+share+
-    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+date(i.expires)+'</small></span>'+form(base+'/invites/'+i.id+'/revoke',button("撤销这条邀请","quiet-button"))+'</li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
+  const share = fresh ? '<div class="invite-result"><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
+  return '<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。公开空间仍可通过公开地址访问。</p>'+
+    form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
+    '<label class="field invite-duration"><span>邀请有效期</span><select name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option></select></label>'+
+      button("生成邀请链接","primary","plus"),'class="stack"')+share+
+    (invites.length?'<h3 class="invite-list-title">有效邀请</h3><ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(i.expires)+'</small></span><div class="page-actions">'+
+      (i.reusable?form(base+'/invites/'+i.id+'/show',button("再次分享","outline")):link(base+'/invites/'+i.id+'/replace',"更换旧链接","outline"))+
+      link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
     '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>';
+}
+
+function preciseDate(value) {
+  return new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"}).format(value)+"（北京时间）";
+}
+
+export function confirmInviteChange(s,invite,operation) {
+  const replacing = operation==="replace";
+  const base = "/spaces/"+s.id;
+  return page("访问与邀请",replacing?"更换这条邀请？":"撤销这条邀请？",
+    '邀请「'+h(invite.label||"未命名邀请")+'」，原有效期至 '+preciseDate(invite.expires)+'。',
+    '<p class="quiet">原链接和通过它进入的访客权限会立即失效。其他邀请不受影响。'+(replacing?"新链接保留原有效期，请重新发给亲友。":"已经保存到其他设备上的副本不会随之删除。")+'</p>'+
+    form(base+'/invites/'+invite.id+'/'+operation,hidden("confirm","yes")+'<div class="page-actions">'+
+      button(replacing?"确认更换":"确认撤销",replacing?"primary":"danger-button")+
+      link(base+'/edit?section=sharing',"先保留原邀请","outline")+'</div>','class="stack"'),"narrow");
 }
 
 function workspaceModeration({pending,approved}, base) {

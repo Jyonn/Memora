@@ -75,7 +75,7 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .stack { display: grid; justify-items: start; gap: 1.12rem; margin-block: 1rem; }
 .field { display: grid; gap: .32rem; width: 100%; font-weight: 600; }
 .field small, .choice small { font-size: .86rem; color: var(--muted); font-weight: 400; }
-.field input, .field textarea { width: 100%; padding: .7rem .83rem; border: 1px solid var(--control); background: var(--ivory); border-radius: .34rem; font-weight: 400; min-width: 0; font-size: 1rem; }
+.field input, .field textarea, .field select { width: 100%; padding: .7rem .83rem; border: 1px solid var(--control); background: var(--ivory); color: var(--ink); border-radius: .34rem; font: inherit; font-weight: 400; min-width: 0; font-size: 1rem; }
 .field input::placeholder, .field textarea::placeholder { color: var(--muted); opacity: 1; }
 .field textarea { resize: vertical; }
 .form-help { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .85rem; margin: 1rem 0; font-size: .91rem; color: var(--muted); }
@@ -150,10 +150,13 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invite-result { background: var(--fern); padding: 1rem; margin-top: .85rem; }
 .invite-result .button { margin-block: .6rem; }
 .invite-result [data-copy-status] { margin-left: .5rem; }
+.invite-result > p:first-child { margin-bottom: .7rem; }
+.invite-duration { max-width: 12rem; }
+.invite-list-title { padding-top: .9rem; }
 .invite-form { max-width: 32rem; }
 .invite-list li > span { min-width: 0; overflow-wrap: anywhere; }
 .invite-list li small { display: block; }
-.invite-list li > form { flex-shrink: 0; }
+.invite-list li > .page-actions { gap: .25rem .5rem; }
 .photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,13rem),1fr)); gap: 1.2rem; }
 .photo-grid a { display: block; }
 .photo-grid img { width: 100%; aspect-ratio: 1.35; object-fit: contain; background: var(--soft); }
@@ -343,6 +346,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .footer-inner p { order: 3; flex-basis: 100%; }
 }
 @media (max-width: 34rem) {
+  .invite-list li { align-items: start; flex-direction: column; }
   .brand { gap: .4rem; }
   .brand b { font-size: 1.5rem; }
   .brand small { padding-left: .4rem; font-size: .62rem; }

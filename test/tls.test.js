@@ -87,7 +87,7 @@ test("deployment path protects real HTTPS sessions and private links behind a tr
   const invite = await owner(edit.replace(/\/edit$/,"/invites"),{label:"试用"});
   assert.equal(invite.status,201);
   const invitation = invite.body.match(/value="https:\/\/127\.0\.0\.1:\d+(\/i\/[A-Za-z\d_-]+)"/)[1];
-  const revoke = invite.body.match(/action="([^"]+\/revoke)"/)[1];
+  const revoke = invite.body.match(/href="([^"]+\/revoke)"/)[1];
   assert.doesNotMatch((await guest(invitation)).body,/仅亲友可见/);
   const admitted = await guest(invitation,{});
   assert.match(admitted.headers["set-cookie"][0],/^__Host-memora_visitor=.*HttpOnly; SameSite=Lax; Secure$/);
@@ -97,7 +97,7 @@ test("deployment path protects real HTTPS sessions and private links behind a tr
   assert.equal(privatePage.headers["cache-control"],"no-store");
   assert.match(privatePage.headers["x-robots-tag"],/noindex/);
   assert.equal((await stranger(path)).status,404);
-  assert.equal((await owner(revoke,{})).status,303);
+  assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
   assert.equal((await guest(path)).status,404);
   const {stdout} = await exec(process.execPath,["ops/preflight.js",origin],{
     env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},

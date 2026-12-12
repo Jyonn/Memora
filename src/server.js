@@ -53,6 +53,7 @@ const choose = (form) => ({
   story:field(form,"story",{max:5000,label:"故事"}),
 });
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
+const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","handover","data"]);
 function sectionFor(action) {
@@ -65,7 +66,12 @@ function sectionFor(action) {
 }
 
 export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false}) {
+  if (!secret && !development) throw new Error("APP_SECRET is required.");
   const db = openStore(dbPath);
+  if (!secret) secret = db.get("SELECT id FROM installation WHERE slot=1").id;
+  const inviteKey = secret;
+  const inviteToken = (id,space) => createHmac("sha256",inviteKey).update("memora:invite:v1:"+space+":"+id).digest().subarray(0,24).toString("base64url");
+  const replayable = invite => equals(invite.digest,digest(inviteToken(invite.id,invite.space)));
   const bundles = Object.fromEntries(["/styles.css","/app.js"].map(path=>{
     const bytes = readFileSync(new URL(assets[path][0],publicDir));
     return [path,{bytes,version:digest(bytes).slice(0,16)}];
@@ -146,7 +152,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
       return html("管理「"+s.name+"」",view.manage(s,{
         section,totals,
-        invites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now):[],
+        invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
+          .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         photos:section==="photos"?listPhotos(s.id):[],
         cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
         pending:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=0 ORDER BY created,id",s.id):[],
@@ -394,6 +401,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const section = sectionFor(action);
         const after = (done) => go(edit+"?section="+section+"&done="+done);
         const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete)$/);
+        const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke)$/);
+        function newInvite(label,expires) {
+          const inviteId = token(12);
+          const raw = inviteToken(inviteId,id);
+          db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(raw),id,expires,label);
+          return {address:origin+"/i/"+raw,label,expires};
+        }
+        function selectedInvite() {
+          return db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteAction[1],id,Date.now());
+        }
         const uploadJson = action==="photos" && req.headers.accept==="application/json";
         function uploadReply(status,payload) {
           res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
@@ -410,6 +427,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (inviteAction && inviteAction[2]!=="show") {
+            const current = selectedInvite();
+            if (!current) return notFound();
+            return html("管理邀请",view.confirmInviteChange(s,current,inviteAction[2]));
+          }
           if (photoAction && photoAction[2]==="delete") {
             const record = db.get("SELECT id,caption,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
             return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
@@ -483,17 +505,36 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return after("access");
         }
         if (action==="invites") {
-          const label = field(await ownerForm(),"label",{max:40,label:"邀请备注"});
-          if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
-          if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
-          const raw = token();
-          db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",token(12),digest(raw),id,now+30*dayMs,label);
-          return management(s,{section,status:"",fresh:origin+"/i/"+raw},201);
+          const data = await ownerForm();
+          const label = field(data,"label",{max:40,label:"邀请备注"});
+          const days = data.get("days") ?? "30";
+          if (!inviteDays.has(days)) throw new InputError("请选择有效期。");
+          const fresh = db.transaction(()=>{
+            if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
+            if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
+            return newInvite(label,now+Number(days)*dayMs);
+          });
+          return management(s,{section,status:"",fresh},201);
         }
-        const revoke = action.match(/^invites\/([A-Za-z\d_-]{16})\/revoke$/);
-        if (revoke) {
-          db.run("DELETE FROM invites WHERE id=? AND space=?",revoke[1],id);
-          return after("revoked");
+        if (inviteAction) {
+          const data = await ownerForm();
+          const operation = inviteAction[2];
+          const result = db.transaction(()=>{
+            if (!stillOwner()) return null;
+            if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) return null;
+            const invite = selectedInvite();
+            if (!invite) return null;
+            if (operation==="show") {
+              if (!replayable(invite)) throw new InputError("此邀请无法再次显示，请更换链接。",409);
+              return {address:origin+"/i/"+inviteToken(invite.id,id),label:invite.label,expires:invite.expires};
+            }
+            if (data.get("confirm")!=="yes") return null;
+            db.run("DELETE FROM invites WHERE id=? AND space=?",invite.id,id);
+            if (operation==="revoke") return "revoked";
+            return newInvite(invite.label,invite.expires);
+          });
+          if (!result) return notFound();
+          return result==="revoked" ? after("revoked") : management(s,{section,status:"",fresh:result},operation==="show"?200:201);
         }
         if (action==="photos") {
           limit("upload",email,30,3600000,now);
@@ -728,7 +769,7 @@ function start(env) {
     });
     if (!result.ok) throw new Error("Mail delivery refused");
   }
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||token(32),development:!production,support:env.SUPPORT_EMAIL,frienden,
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support:env.SUPPORT_EMAIL,frienden,
     trustProxy:production && env.TRUST_PROXY==="1",
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId)=>mail(env.SUPPORT_EMAIL,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,
