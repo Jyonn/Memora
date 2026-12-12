@@ -4,7 +4,8 @@ import { appHost } from "./build-pages.js";
 
 const webHost = "memora.jyonn.space", zone = "jyonn.space", repository = "jyonn.github.io";
 const cloud = "175.178.125.57", apiHost = new URL(appHost).hostname, origin = "https://"+webHost;
-const unknown = "memorials/________________";
+const unrelated = "https://other.example.org", placeholder = "________________";
+const unknown = "memorials/"+placeholder, unknownSpace = "spaces/"+placeholder;
 
 export async function checkSplit({dns,fetchPage,opening=false,release}, report=console.log) {
   if ((opening&&!release)||(release&&!/^[a-f\d]{40}$/.test(release))) throw new Error("Opening checks require a full release commit hash.");
@@ -52,7 +53,7 @@ export async function checkSplit({dns,fetchPage,opening=false,release}, report=c
       reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie")&&(await reply.json()).authenticated===false;
   });
   await check("API rejects a different origin",async()=>{
-    const reply=await fetchPage(appHost+"/api/v1/session",{headers:{Origin:"https://other.example.org"}});
+    const reply=await fetchPage(appHost+"/api/v1/session",{headers:{Origin:unrelated}});
     return reply.status===403&&!reply.headers.has("access-control-allow-origin");
   });
   if (opening) {
@@ -64,25 +65,33 @@ export async function checkSplit({dns,fetchPage,opening=false,release}, report=c
       return /data-service-operator>[^<]+<\/dd>/.test(markup)&&/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(markup)&&Boolean(retention&&Number(retention[1])<=365);
     });
     const api=(path,options)=>fetchPage(appHost+"/api/v1/"+path,options);
+    const privateReply=reply=>reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie");
     const exact=reply=>reply.headers.get("access-control-allow-origin")===origin&&reply.headers.get("access-control-allow-credentials")==="true";
-    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],...[
-      "/access","/memories","/my-memories","/photos/________________?size=full","/report","/report/photo/________________",
-    ].map(suffix=>[unknown+suffix,404])]) {
+    const rejected=reply=>reply.status===403&&!reply.headers.has("access-control-allow-origin")&&!reply.headers.has("access-control-allow-credentials")&&privateReply(reply);
+    const familyReads=["spaces/mine","spaces/new","spaces/new/draft",...[
+      "/story","/story/draft","/invites",
+    ].map(suffix=>unknownSpace+suffix)];
+    const visitorReads=["","/access","/album","/memories","/my-memories","/photos/"+placeholder+"?size=full","/report","/report/photo/"+placeholder].map(suffix=>unknown+suffix);
+    for (const [path,code] of [...familyReads.map(path=>[path,401]),...visitorReads.map(path=>[path,404])]) {
       await check("Anonymous Pages request is denied: "+path,async()=>{
         const reply=await api(path,{headers:{Origin:origin}});
-        return reply.status===code&&exact(reply)&&reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie")&&
-          typeof (await reply.json()).error==="string";
+        if (reply.status!==code||!exact(reply)||!privateReply(reply)) return false;
+        const body=await reply.json();
+        return typeof body.error==="string"&&Object.keys(body).length===1;
       });
     }
-    for (const path of ["login/send","login/verify","spaces","invites/visit",...[
-      "/light","/memory","/my-memories/________________/withdraw","/report/send","/report/photo/________________/send",
-    ].map(suffix=>unknown+suffix)]) {
+    const familyOperations=["login/send","login/verify","logout","spaces","spaces/creation-check","spaces/new/draft/save",...[
+      "/story/save","/story/draft/save","/invites/create",...["show","renew","revoke"].map(action=>"/invites/"+placeholder+"/"+action),
+    ].map(suffix=>unknownSpace+suffix)];
+    const visitorOperations=["invites/visit",...[
+      "/light","/memory","/my-memories/"+placeholder+"/withdraw","/report/send","/report/photo/"+placeholder+"/send",
+    ].map(suffix=>unknown+suffix)];
+    for (const path of [...familyOperations,...visitorOperations]) {
       await check("Only the website may preflight a write: "+path,async()=>{
         const headers={Origin:origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"};
         const good=await api(path,{method:"OPTIONS",headers});
-        const denied=await api(path,{method:"OPTIONS",headers:{...headers,Origin:"https://other.example.org"}});
-        return good.status===204&&exact(good)&&good.headers.get("access-control-allow-methods")==="POST"&&!good.headers.has("set-cookie")&&
-          denied.status===403&&!denied.headers.has("access-control-allow-origin")&&!denied.headers.has("set-cookie");
+        const denied=await api(path,{method:"OPTIONS",headers:{...headers,Origin:unrelated}});
+        return good.status===204&&exact(good)&&privateReply(good)&&good.headers.get("access-control-allow-methods")==="POST"&&rejected(denied);
       });
     }
   }

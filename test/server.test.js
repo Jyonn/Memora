@@ -11,6 +11,7 @@ import { createApp } from "../src/server.js";
 import { openStore, purgeDeletedSpaces } from "../src/store.js";
 import { digest, token } from "../src/security.js";
 import { releaseConfig } from "../src/release.js";
+import { checkSplit } from "../ops/check-domain-split.js";
 import { DeliveryError } from "../src/mail.js";
 import { photoTicket } from "../src/photos.js";
 import sharp from "sharp";
@@ -18,6 +19,23 @@ import { strFromU8, unzipSync } from "fflate";
 
 const addresses = ["family@example.org","another@example.org"];
 const origin = "https://memora.example.org";
+
+test("the release gate checks the actual API without live writes or credentials",async t=>{
+  const webOrigin="https://memora.jyonn.space", appOrigin="https://api.memora.jyonn.space", release="a".repeat(40);
+  const {url,outbox}=await setup(t,{origin:appOrigin,webOrigin,releaseCommit:release,support:"support@example.org",policy:{operator:"合成验收运营者",backupDays:30}});
+  const lines=[];
+  const ready=await checkSplit({opening:true,release,dns:{
+    authority:async()=>["f1g1ns1.dnspod.net","f1g1ns2.dnspod.net"],
+    records:async(_ns,_host,type)=>type==="CNAME"?["jyonn.github.io"]:["175.178.125.57"],
+  },fetchPage(address,options){
+    assert.ok(!options?.method||options.method==="OPTIONS");
+    if (address===webOrigin+"/") return new Response('<a aria-label="念归 MEMORA 首页">',{headers:{"content-type":"text/html"}});
+    assert.ok(address.startsWith(appOrigin+"/"));
+    return fetch(url+address.slice(appOrigin.length),{...options,redirect:"error"});
+  }},line=>lines.push(line));
+  assert.equal(ready,true,lines.filter(line=>line.startsWith("PENDING")).join("\n"));
+  assert.equal(outbox.size,0);
+});
 
 test("the separate web origin can sign in and create a private space with the existing session rules",async t=>{
   const webOrigin="https://www.example.org";

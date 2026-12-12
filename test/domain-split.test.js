@@ -4,7 +4,7 @@ import {checkSplit} from "../ops/check-domain-split.js";
 
 const commit="1".repeat(40);
 
-function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, leakedPersonal=false, leakedReport=false, missingWrite=false, wrongWriteOrigin=false, wrongReportOrigin=false, installed=commit, cachedHealth=false}={}) {
+function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, leakedPersonal=false, leakedReport=false, missingWrite=false, wrongWriteOrigin=false, wrongReportOrigin=false, installed=commit, cachedHealth=false, extraField="", missingRoute="", unsafePreflight=""}={}) {
   const calls=[], output=[];
   const web="https://memora.jyonn.space";
   const authority=["f1g1ns1.dnspod.net","f1g1ns2.dnspod.net"];
@@ -25,13 +25,13 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
     if (opening && method==="OPTIONS") {
       assert.equal(headers["Access-Control-Request-Method"],"POST");
       const allow=headers.Origin===web||(wrongWriteOrigin&&url.endsWith("/invites/visit"))||(wrongReportOrigin&&url.endsWith("/report/photo/________________/send"));
-      if (!allow) return new Response(null,{status:403});
-      const status=missingWrite&&url.endsWith("/login/send")?404:204;
-      return new Response(null,{status,headers:{"access-control-allow-origin":headers.Origin,"access-control-allow-credentials":"true","access-control-allow-methods":"POST"}});
+      if (!allow) return new Response(null,{status:403,headers:{"cache-control":"no-store"}});
+      const status=(missingWrite&&url.endsWith("/login/send"))||(missingRoute&&url.endsWith(missingRoute))?404:204;
+      return new Response(null,{status,headers:{"cache-control":unsafePreflight&&url.endsWith(unsafePreflight)?"public":"no-store","access-control-allow-origin":headers.Origin,"access-control-allow-credentials":"true","access-control-allow-methods":"POST"}});
     }
     if (headers.Origin===web) {
       const http={"access-control-allow-origin":web,"access-control-allow-credentials":"true","cache-control":"no-store"};
-      if (opening&&url.includes("/api/v1/spaces/")) return Response.json({error:"login required"},{status:401,headers:http});
+      if (opening&&url.includes("/api/v1/spaces/")) return Response.json({error:"login required",...(extraField&&url.endsWith(extraField)?{draft:"a synthetic leaked draft"}:{})},{status:401,headers:http});
       if (opening&&url.includes("/api/v1/memorials/")) {
         const leaked=leakedPhoto&&url.includes("/photos/")||leakedMemory&&url.endsWith("/memories")||
           leakedPersonal&&url.endsWith("/my-memories")||leakedReport&&url.endsWith("/report");
@@ -61,13 +61,23 @@ test("both authoritative views, HTTPS and origin policy are checked independentl
 test("an interactive launch checks data disclosure and CORS preflights without performing writes",async()=>{
   const ready=setup({opening:true});
   assert.equal(await ready.run(),true);
-  assert.equal(ready.calls.filter(x=>x.method==="OPTIONS").length,18);
+  const preflights=ready.calls.filter(x=>x.method==="OPTIONS").map(x=>new URL(x.url).pathname);
+  assert.equal(preflights.length,36);
+  for (const path of ["spaces/creation-check","spaces/new/draft/save","spaces/________________/story/draft/save","spaces/________________/invites/________________/revoke"]) {
+    assert.equal(preflights.filter(item=>item==="/api/v1/"+path).length,2,path);
+  }
   assert.ok(ready.calls.every(x=>x.method===undefined||x.method==="OPTIONS"));
   for (const option of ["missingPolicy","leakedPhoto","leakedMemory","leakedPersonal","leakedReport","missingWrite","wrongWriteOrigin","wrongReportOrigin"]) {
     const check=setup({opening:true,[option]:true});
     assert.equal(await check.run(),false,option);
     assert.equal(check.output.filter(line=>line.startsWith("PENDING")).length,1,option);
     assert.doesNotMatch(check.output.join("\n"),/example@example\.org/);
+  }
+  for (const options of [{extraField:"/story/draft"},{missingRoute:"/spaces/creation-check"},{unsafePreflight:"/story/draft/save"}]) {
+    const check=setup({opening:true,...options});
+    assert.equal(await check.run(),false);
+    assert.equal(check.output.filter(line=>line.startsWith("PENDING")).length,1);
+    assert.doesNotMatch(check.output.join("\n"),/synthetic leaked draft/);
   }
 });
 
