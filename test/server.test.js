@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createApp } from "../src/server.js";
+import { openStore } from "../src/store.js";
+import { token } from "../src/security.js";
 import sharp from "sharp";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -56,6 +58,20 @@ test("login codes are single-use, incorrect codes fail, and cross-origin writes 
   responseCode(await request("/login/verify",{email,code:value}),400);
   responseCode(await request("/logout",{}),303);
   responseCode(await request("/spaces"),303);
+});
+
+test("page bundles identify their exact bytes without leaving unversioned files stale", async(t)=>{
+  const {client} = await setup(t);
+  const request = client();
+  const home = await (await request("/")).text();
+  for (const extension of ["styles.css","app.js"]) {
+    const path = home.match(new RegExp('(/'+extension.replace(".","\\.")+'\\?v=[a-f0-9]{16})"'))[1];
+    const file = await request(path);
+    assert.match(file.headers.get("cache-control"),/immutable/);
+    const plain = await request("/"+extension);
+    assert.equal(plain.headers.get("cache-control"),"no-cache");
+    assert.equal(await file.text(),await plain.text());
+  }
 });
 
 test("private content and photos are protected; guests can remember and lose access after revocation", async(t)=>{
@@ -110,16 +126,40 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await guest(path+"/light",{}),303);
   assert.match(await (await guest(path)).text(),/今天的灯已经亮了/);
   responseCode(await guest(path+"/memory",{author:"小满",memory:"春日还是会想你。"}),303);
-  assert.ok(!(await (await guest(path)).text()).includes("春日还是会想你。"));
+  const ownView = await (await guest(path)).text();
+  assert.match(ownView,/我的回忆/);
+  assert.match(ownView,/待家人审核/);
+  assert.match(ownView,/春日还是会想你。/);
+  const withdraw = ownView.match(/href="([^"]+\/withdraw)"/)[1];
+  const otherGuest = client();
+  responseCode(await otherGuest(invite,{}),303);
+  assert.ok(!(await (await otherGuest(path)).text()).includes("春日还是会想你。"));
+  responseCode(await otherGuest(withdraw),404);
+  responseCode(await otherGuest(withdraw,{}),404);
+  assert.match(await (await guest(withdraw)).text(),/撤回这条回忆/);
   const admin = await (await owner(edit)).text();
   const approve = admin.match(/action="([^"]+\/approve)"/)[1];
   responseCode(await guest(approve,{}),404);
   responseCode(await owner(approve,{}),303);
   assert.match(await (await guest(path)).text(),/春日还是会想你。/);
+  assert.match(await (await otherGuest(path)).text(),/春日还是会想你。/);
+  responseCode(await guest(path+"/memory",{author:"小满",memory:"很快会撤回的留言。"}),303);
+  const extra = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
+  assert.notEqual(extra,withdraw);
+  responseCode(await guest(extra,{}),303);
+  assert.ok(!(await (await owner(edit)).text()).includes("很快会撤回的留言。"));
+  responseCode(await guest(path+"/memory",{author:"小满",memory:"已展示也可以撤回。"}),303);
+  const publishedWithdrawal = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
+  const approvedPath = (await (await owner(edit)).text()).match(/action="([^"]+\/approve)"/)[1];
+  responseCode(await owner(approvedPath,{}),303);
+  assert.match(await (await otherGuest(path)).text(),/已展示也可以撤回。/);
+  responseCode(await guest(publishedWithdrawal,{}),303);
+  assert.ok(!(await (await otherGuest(path)).text()).includes("已展示也可以撤回。"));
   responseCode(await owner(revoke,{}),303);
   responseCode(await guest(invite,{}),404);
   responseCode(await guest(path),404);
   responseCode(await guest(photo),404);
+  responseCode(await guest(withdraw,{}),404);
 
   const confirmation = await owner(base+"/visibility",{visibility:"public"});
   responseCode(confirmation,200);
@@ -244,4 +284,30 @@ test("handover requires the chosen account and independently shared proof; exist
   assert.match(await (await recipient(path)).text(),/要和照片一起保存的故事/);
   responseCode(await recipient(base+"/export"),200);
   responseCode(await recipient(base+"/invites",{}),201);
+});
+
+test("approved memories can be read beyond the first page without revealing pending submissions", async(t)=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-pagination-"));
+  t.after(()=>rm(temp,{force:true,recursive:true}));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client} = await setup(t,{dbPath});
+  const store = openStore(dbPath);
+  const id = token(12);
+  try {
+    store.run("INSERT INTO spaces VALUES(?,?,?,?,?,'public',?)",id,addresses[0],"纪念空间","","",Date.now());
+    store.transaction(()=>{
+      for (let n=1;n<=14;n++) store.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,1,?)",token(12),id,"亲友","可阅读的第 "+n+" 条回忆。",n*1000);
+      store.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,0,?)",token(12),id,"亲友","这句还没通过审核。",Date.now());
+    });
+  } finally { store.close(); }
+  const reader = client();
+  const path = "/m/"+id;
+  const first = await (await reader(path)).text();
+  assert.match(first,/第 1 \/ 2 页/);
+  assert.match(first,/可阅读的第 14 条回忆/);
+  assert.doesNotMatch(first,/可阅读的第 1 条回忆|还没通过审核/);
+  const second = await (await reader(path+"?memories=2")).text();
+  assert.match(second,/第 2 \/ 2 页/);
+  assert.match(second,/可阅读的第 1 条回忆/);
+  assert.doesNotMatch(second,/可阅读的第 14 条回忆|还没通过审核/);
 });

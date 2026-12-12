@@ -22,10 +22,11 @@ const notice = (message, type = "info") => message ? '<p tabindex="-1" class="no
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 
-export function layout(title, body, {email, index = false, home = false, support, reading} = {}) {
-  const navigation = reading ? link("#remember","点灯与留言","small outline") :
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles} = {}) {
+  const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
+  const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8f6ef"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。"><title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1">'+body+'</main><footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
@@ -111,7 +112,7 @@ export function create(s = {}, error) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+'">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+(p.cover?'<span class="badge">封面</span>':form(manage+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")))+form(manage+'/photos/'+p.id+'/delete',button("移除照片","quiet-button"))+'</div>' : "")+'</li>').join("")+'</ul>';
 }
 
@@ -158,29 +159,55 @@ export function manage(s, {invites, photos, pending, approved, fresh, status, er
 }
 
 export function invited(key) {
-  return page("来自亲友的邀请","你收到了一份邀请","打开后，可以看照片、读故事，或留下一些想念。不需要注册。",
-    form("/i/"+key,button("打开纪念空间","primary","arrow"))+'<p class="form-help">请只把这条邀请转给你信任的亲友。</p>',"narrow");
+  return '<section class="shell invitation"><div class="invitation-paper"><span class="invitation-label">'+icon("lock")+' 亲友专属邀请</span><h1>有人邀请你<br>一起记得。</h1><p>打开后，可以翻看照片、读一段故事，或留下一些想念。不需要注册。</p>'+
+    form("/i/"+key,button("打开纪念空间","primary","arrow"))+
+    '<footer>这条链接可转发。请只分享给你信任的亲友。</footer></div></section>';
 }
 
-export function memorial(s, {owner, example = false, photos, memories, lit, status, error, draft}) {
+function record(item, extra = "") {
+  return '<li><div><strong>'+h(item.author)+'</strong><span class="quiet">'+date(item.created)+'</span></div><p>'+h(item.body)+'</p>'+extra+'</li>';
+}
+
+export function withdrawMemory(s, item) {
+  const base = "/m/"+s.id;
+  return page("我的回忆","撤回这条回忆？",item.approved?"撤回后，亲友将无法再在纪念空间里看到这条回忆。":"撤回后，这条回忆将从家人的待审核列表中移除。",
+    '<blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">撤回不可恢复。如果愿意，以后可以重新写一段。</p>'+
+    form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
+}
+
+export function memorial(s, {owner, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft}) {
   const base = example ? "/example" : "/m/"+s.id;
-  const cover = photos.find(p=>p.cover);
-  const art = example ? '<img src="/assets/archive-canal-small.webp" alt="一位挎着菜篮的长辈沿河而行" width="720" height="540">' : cover ? '<img src="'+base+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面照片")+'">' : '<div class="memorial-ornament" aria-hidden="true">'+icon("sprig")+'</div>';
-  const badge = example ? '虚构示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
-  return '<article class="shell remembrance"><header class="remembrance-header"><div>'+dash(badge)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+'<p class="remembrance-note">'+(example?"人物与故事皆为示例，不会保存操作。":"一个可以回来看看、也可以只是安静坐一会儿的地方。")+'</p><div class="page-actions">'+
-    (owner?link("/spaces/"+s.id+"/edit","管理空间","outline","arrow"):example?link("/login?next=create","为家人创建空间","outline","arrow"):"")+'</div></div>'+art+'</header>'+
-    '<nav class="section-nav" aria-label="纪念空间章节"><a href="#story">生平故事</a><a href="#album">照片</a><a href="#remember">纪念与留言</a></nav>'+
-    '<section class="memorial-section" id="story">'+dash("01 · 生平故事")+'<h2>记得的那些日子</h2><p class="story">'+h(s.story||"关于这个人的故事，还在慢慢整理。")+'</p></section>'+
-    '<section class="memorial-section" id="album">'+dash("02 · 相册")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
-    '<section class="memorial-section" id="remember">'+dash("03 · 纪念与留言")+'<h2>想念的时候</h2>'+notice(status)+notice(error,"error")+
-    '<div class="light-panel '+(lit?"lit":"")+'"><span class="light-icon">'+icon("flame")+'</span><div><h3>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p></div>'+
-    (lit ? '<span class="badge">已点亮</span>' : !example ? form(base+'/light',button("点亮这盏灯","outline")) : "")+'</div>'+
-    '<h3 class="entry-title">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>'<li><div><strong>'+h(m.author)+'</strong><span class="quiet">'+date(m.created)+'</span></div><p>'+h(m.body)+'</p></li>').join("")+'</ul>':'<p class="quiet">还没有公开展示的留言。</p>')+
-    (!example?'<h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间创建者，审核通过后才会展示。")+'请不要写下联系方式等私人信息。</p>'+form(base+'/memory',input("署名 · 选填","author",draft?.author,'maxlength="40" placeholder="留空将显示为「一位亲友」"')+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5"')+button(owner?"发布留言":"提交给家人","primary","arrow"),'class="stack pen-form"'):"")+'</section>'+
-    (!example?'<details class="report"><summary>反馈此空间的问题</summary>'+form(base+'/report',area("说明问题","reason","","required maxlength=\"1000\" rows=\"3\"")+button("提交反馈","outline"),'class="stack"')+'</details>':"")+'</article>';
+  const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
+  const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
+  const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
+  const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
+    '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
+  const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
+  const memoryHref = page => base+(page>1?"?memories="+page:"")+"#memories";
+  const pagination = pages>1?'<nav class="page-actions receipt-pagination" aria-label="翻阅亲友回忆">'+
+    (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
+    '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
+    (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
+  return '<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
+    (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
+    '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
+    (owner?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+
+    '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
+    '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
+    '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
+    '<section class="memorial-section remembrance-section" id="remember">'+dash("03 · REMEMBRANCE")+'<h2>想念的时候</h2>'+(panel==="light"?notice(error,"error"):"")+
+    '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker">'+icon("flame")+' 留一盏灯</span><h3'+(lit&&lightNotice?' data-notice-focus tabindex="-1"':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p>'+
+    (lit?'<span class="light-state">已点亮</span>':example?'<span class="light-state">示例空间 · 不保存</span>':form(base+'/light',button("点亮这盏灯","light-button")))+'</div></div>'+
+    '<h3 class="entry-title" id="memories">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>record(m)).join("")+'</ul>'+pagination:'<p class="quiet">还没有展示的回忆。</p>')+
+    (!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。</p>'+(panel==="memory"?notice(error,"error"):"")+
+    form(base+'/memory',area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5"')+input("署名 · 选填","author",draft?.author,'maxlength="40" placeholder="留空将显示为「一位亲友」"')+button(owner?"发布留言":"提交给家人","primary","arrow"),'class="stack pen-form"')+'</div>'+
+    '<div id="my-memories" class="own-memories">'+(status==="反馈已提交。谢谢你告诉我们。"?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
+    (!example?'<details class="report" id="report"'+(panel==="report" || status==="反馈已提交。谢谢你告诉我们。"?" open":"")+'><summary>反馈此空间的问题</summary>'+
+      (status==="反馈已提交。谢谢你告诉我们。"?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
+      form(base+'/report',area("说明问题","reason",draft?.reason,"required maxlength=\"1000\" rows=\"3\"")+button("提交反馈","outline"),'class="stack"')+'</details>':"")+'</div></div></article>';
 }
 
 export function privacy(support) {
   return page("使用说明","隐私与使用","家庭内容本来就应该由家庭决定怎么保存、怎么分享。",
-    '<div class="prose"><h2>私密和公开有什么不同？</h2><p>新空间默认私密。只有创建者和持有效链接的受邀访客能看见。邀请可转发，你可以在管理页撤销。公开空间可能被搜索引擎抓取或被其他人保存。</p><h2>保存了哪些信息？</h2><p>创建者的邮箱用于登录和管理空间。你上传的照片会经过转换，不保留原始拍摄信息。访客的留言与署名用于展示；必要的浏览器会话用于记住访问权限。页面不使用广告追踪器。</p><h2>怎么取回或删除内容？</h2><p>创建者可以导出并删除空间。删除后，页面和邀请无法继续访问。已经导出、转发或被第三方保存的副本不会随之消失。</p><h2>哪些内容适合放在念归？</h2><p>请征得相关亲友同意，尊重照片中仍在世的人的隐私；不要上传联系方式、住址或其他不适合分享的信息。遇到冒用、骚扰或隐私问题，请使用纪念页下方的反馈入口'+(support?'，或<a href="mailto:'+h(support)+'">联系念归</a>':'')+'。</p></div>',"narrow");
+    '<div class="prose"><h2>私密和公开有什么不同？</h2><p>新空间默认私密。只有负责人和持有效链接的受邀访客能看见。邀请可转发，你可以在管理页撤销。公开空间可能被搜索引擎抓取或被其他人保存。</p><h2>保存了哪些信息？</h2><p>负责人的邮箱用于登录和管理空间。你上传的照片会经过转换，不保留原始拍摄信息。访客的回忆与署名用于展示；必要的浏览器会话记住访问权限，以及哪些回忆由你提交。页面不使用广告追踪器。</p><h2>怎么取回或删除内容？</h2><p>负责人可以导出并删除空间。访客可以从原浏览器的「我的回忆」撤回自己的内容。删除后，页面和邀请无法继续访问；已经导出、转发或被第三方保存的副本不会随之消失。无法打开原浏览器时，可联系空间负责人帮你移除回忆。</p><h2>哪些内容适合放在念归？</h2><p>请征得相关亲友同意，尊重照片中仍在世的人的隐私；不要上传联系方式、住址或其他不适合分享的信息。遇到冒用、骚扰或隐私问题，请使用纪念页下方的反馈入口'+(support?'，或<a href="mailto:'+h(support)+'">联系念归</a>':'')+'。</p></div>',"narrow");
 }

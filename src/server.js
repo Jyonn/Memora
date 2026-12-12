@@ -20,6 +20,7 @@ const assets = {
   "/assets/archive-canal.webp": ["assets/archive-canal.webp", "image/webp"],
   "/assets/archive-canal-small.webp": ["assets/archive-canal-small.webp", "image/webp"],
   "/assets/archive-table.webp": ["assets/archive-table.webp", "image/webp"],
+  "/assets/evening-lamp.webp": ["assets/evening-lamp.webp", "image/webp"],
 };
 const feedback = {
   saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
@@ -27,6 +28,7 @@ const feedback = {
   access:"访问设置已更新。", deleted:"纪念空间已删除。", photo:"照片已添加。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
+  withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
   report:"反馈已提交。谢谢你告诉我们。",
   handover:"交接请求已发出。对方确认之前，仍由你管理。",
   cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
@@ -51,6 +53,10 @@ const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 
 export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false}) {
   const db = openStore(dbPath);
+  const bundles = Object.fromEntries(["/styles.css","/app.js"].map(path=>{
+    const bytes = readFileSync(new URL(assets[path][0],publicDir));
+    return [path,{bytes,version:digest(bytes).slice(0,16)}];
+  }));
   const secure = origin.startsWith("https:");
   const sessionName = secure ? "__Host-memora_session" : "memora_session";
   const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
@@ -88,11 +94,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     res.setHeader("X-Robots-Tag","noindex, nofollow");
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
-    function html(title, content, status = 200, {index = false, home = false, reading = false} = {}) {
+    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false} = {}) {
       const allowed = index && !development;
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading}));
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
@@ -128,11 +134,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }),code);
     }
     function remembrance(s, extra = {}, code = 200) {
+      const perPage = 12;
+      const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",s.id).n;
+      const pages = Math.max(1,Math.ceil(total/perPage));
+      const requested = url.searchParams.get("memories") || "";
+      const memoryPage = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
+      const mine = browser ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC",s.id,receiptFor(s.id,browser)) : [];
       return html(s.name,view.memorial(s,{
         owner:s.owner===email,photos:listPhotos(s.id),
-        memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC LIMIT 100",s.id),
+        memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
+        memoryPage,pages,
+        mine,
         lit:browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
-        status:status(),...extra,
+        lightNotice:url.searchParams.get("done")==="light",
+        status:url.searchParams.get("done")==="light"?"":status(),...extra,
       }),code,{index:s.visibility==="public",reading:true});
     }
     async function getForm() {
@@ -156,8 +171,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
 
       if (method !== "POST" && Object.hasOwn(assets,path)) {
         const [file,type] = assets[path];
-        const bytes = readFileSync(new URL(file,publicDir));
-        res.writeHead(200,{"Content-Type":type,"Content-Length":bytes.length,"Cache-Control":"public, max-age=3600"});
+        const bundle = bundles[path];
+        const bytes = bundle?.bytes || readFileSync(new URL(file,publicDir));
+        const cache = bundle ? (url.searchParams.get("v")===bundle.version ? "public, max-age=31536000, immutable" : "no-cache") : "public, max-age=3600";
+        res.writeHead(200,{"Content-Type":type,"Content-Length":bytes.length,"Cache-Control":cache});
         return res.end(bytes);
       }
       if (method !== "POST" && path === "/healthz") {
@@ -486,7 +503,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const raw = invitation[1];
         const invite = db.get("SELECT id,space FROM invites WHERE digest=? AND expires>?",digest(raw),now);
         if (!invite) return notFound();
-        if (method !== "POST") return html("收到邀请",view.invited(raw));
+        if (method !== "POST") return html("收到邀请",view.invited(raw),200,{invited:true});
         limit("grant",client,90,3600000,now);
         db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
         return go("/m/"+invite.space);
@@ -497,6 +514,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         let s = spaceById(id);
         if (!accessible(s)) return notFound();
         const base = "/m/"+id;
+        const withdrawal = action?.match(/^memory\/([A-Za-z\d_-]{16})\/withdraw$/);
+        if (withdrawal) {
+          const authored = browser && db.get("SELECT id,body,approved FROM memories WHERE id=? AND space=? AND receipt=?",withdrawal[1],id,receiptFor(id,browser));
+          if (!authored) return notFound();
+          if (method !== "POST") return html("撤回自己的回忆",view.withdrawMemory(s,authored));
+          db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",authored.id,id,receiptFor(id,browser));
+          return go(base+"?done=withdrawn#my-memories");
+        }
         if (method !== "POST") {
           if (!action) return remembrance(s);
           const album = action.match(/^album\/([A-Za-z\d_-]{16})$/);
@@ -512,23 +537,30 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
         }
-        renderError = (err) => remembrance(s,{error:err.message,draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500)}},err.status);
+        renderError = (err) => {
+          s = spaceById(id);
+          if (!accessible(s)) return notFound();
+          return remembrance(s,{error:err.message,panel:action,
+            draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
+        };
         if (action==="light") {
           limit("light-ip",client,100,3600000,now);
           db.run("INSERT OR IGNORE INTO lights VALUES(?,?,?)",id,identify(),chinaDay(now));
-          return go(base+"#remember");
+          return go(base+"?done=light#light");
         }
         if (action==="memory") {
           await getForm();
           s = spaceById(id);
           if (!accessible(s)) return notFound();
           limit("memory-ip",client,30,3600000,now);
-          limit("memory-viewer",identify()+id,8,3600000,now);
           const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
           const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
+          const visitorKey = identify();
+          limit("memory-viewer",visitorKey+id,8,3600000,now);
           if (db.get("SELECT count(*) n FROM memories WHERE space=?",id).n>=500) throw new InputError("留言已满，暂时不能添加新的回忆。");
-          db.run("INSERT INTO memories VALUES(?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now);
-          return go(base+"?done="+(s.owner===email?"accepted":"memory")+"#remember");
+          db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now,receiptFor(id,visitorKey));
+          if (visitor) issue(visitorName,visitor,35*86400);
+          return go(base+"?done="+(s.owner===email?"accepted":"memory")+"#my-memories");
         }
         if (action==="report") {
           await getForm();
@@ -542,7 +574,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             try { await notifyReport(reportId,id); }
             catch { console.error("Report notification failed:",reportId); }
           }
-          return go(base+"?done=report#remember");
+          return go(base+"?done=report#report");
         }
         return notFound();
       }
@@ -561,6 +593,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
 }
 
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }
+function receiptFor(id,browser) { return digest(id+":"+browser); }
 
 function exportText(space, photos, memories) {
   return [

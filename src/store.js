@@ -48,7 +48,8 @@ export function openStore(path) {
     );
     CREATE TABLE IF NOT EXISTS memories (
       id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-      author TEXT NOT NULL, body TEXT NOT NULL, approved INTEGER NOT NULL, created INTEGER NOT NULL
+      author TEXT NOT NULL, body TEXT NOT NULL, approved INTEGER NOT NULL, created INTEGER NOT NULL,
+      receipt TEXT
     );
     CREATE INDEX IF NOT EXISTS memory_space ON memories(space, approved, created);
     CREATE TABLE IF NOT EXISTS lights (
@@ -75,6 +76,10 @@ export function openStore(path) {
   if (!db.prepare("PRAGMA table_info(invites)").all().some((col)=>col.name==="label")) {
     db.exec("ALTER TABLE invites ADD COLUMN label TEXT NOT NULL DEFAULT ''");
   }
+  if (!db.prepare("PRAGMA table_info(memories)").all().some((col)=>col.name==="receipt")) {
+    db.exec("ALTER TABLE memories ADD COLUMN receipt TEXT");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
   db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");
   return {
     get: (sql, ...params) => db.prepare(sql).get(...params),

@@ -138,24 +138,61 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .danger summary, .danger-button { color: var(--error); }
 .danger-button { border-color: var(--error); }
 .danger-button:hover { background: #f1e6df; }
-.remembrance { max-width: 64rem; }
-.remembrance-header { display: grid; grid-template-columns: 1.22fr 1fr; align-items: center; gap: clamp(1.5rem,4vw,3.5rem); padding-bottom: .4rem; }
-.remembrance-header img, .memorial-ornament { inline-size: 100%; height: auto; aspect-ratio: 1.45; max-height: 25rem; object-fit: contain; background: var(--soft); }
-.memorial-ornament { background: var(--fern); color: var(--forest); display: grid; place-items: center; }
-.memorial-ornament svg { inline-size: 33%; block-size: auto; opacity: .68; }
-.years { font: 1.33rem var(--editorial); color: var(--forest); }
-.remembrance-note { margin: .95rem 0; color: var(--muted); }
-.memorial-section { border-bottom: 1px solid var(--line); padding: 1.15rem 0 2.1rem; margin-bottom: 1rem; }
-.memorial-section h2 { margin-top: .45rem; }
-.story { max-width: 35em; font-size: 1.04rem; line-height: 1.95; }
-.light-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1rem; margin-block: 1.05rem; padding: .9rem 1.1rem; background: var(--soft); }
-.light-panel > div { flex: 1 1 12rem; }
-.light-panel p { color: var(--muted); font-size: .91rem; }
-.light-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; border-radius: 50%; color: var(--forest); background: var(--paper); }
-.lit .light-icon { color: #753f18; background: #f2e1c7; }
-.light-icon svg { inline-size: 1.5rem; block-size: 1.5rem; }
-.entry-title { font-size: 1.38rem; margin: 1.5rem 0 .4rem; }
+.remembrance { max-width: 69rem; padding-top: clamp(1.6rem,4.6vw,3.85rem); }
+.remembrance-header { border-bottom: 1px solid var(--control); padding-bottom: clamp(1.4rem,3vw,2.5rem); }
+.remembrance-header.has-cover { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: center; gap: clamp(1.35rem,5vw,5.5rem); }
+.memorial-identity { padding: .6rem 0 .25rem clamp(0rem,3.8vw,3.25rem); }
+.remembrance h1 { font-size: clamp(2.8rem,6vw,5.55rem); font-weight: 700; line-height: 1.14; letter-spacing: -.035em; margin-block: .58rem .65rem; }
+.years { font: clamp(1.04rem,2.2vw,1.56rem)/1.35 var(--editorial); letter-spacing: .11em; color: var(--muted); overflow-wrap: anywhere; }
+.remembrance-note { margin: .75rem 0 .15rem; color: var(--muted); font-size: .85rem; }
+.memorial-shortcuts { margin-top: 1.1rem; }
+.memorial-shortcuts .quiet-button { color: var(--forest-deep); padding-inline: 0; }
+.memorial-print img { inline-size: 100%; height: auto; aspect-ratio: 3/2; max-height: 25rem; object-fit: contain; background: var(--soft); }
+.memorial-print figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: .45rem; padding: .35rem .12rem 0; color: var(--muted); overflow-wrap: anywhere; font-size: .82rem; }
+.folio { display: grid; grid-template-columns: minmax(9rem, .27fr) minmax(0,1fr); gap: clamp(1.7rem,4.5vw,4rem); margin-top: clamp(1.55rem,3.2vw,2.8rem); }
+.folio-index { position: sticky; top: 1.25rem; align-self: start; border-right: 1px solid var(--line); padding-block: .25rem .3rem; }
+.folio-index p { margin: 0 0 .4rem .7rem; font: 700 1.33rem/1.35 var(--display); }
+.folio-index ol { margin: 0; padding: 0; list-style: none; }
+.folio-index a { min-height: 2.75rem; display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .7rem; color: var(--ink); text-decoration: none; }
+.folio-index a:hover, .folio-index a[aria-current="location"] { color: var(--forest-deep); text-decoration: underline; }
+.folio-content { min-width: 0; }
+.memorial-section { padding: 0 0 clamp(2.1rem,5vw,3.5rem); border-bottom: 1px solid var(--line); margin-bottom: clamp(1.65rem,3.5vw,2.65rem); }
+.memorial-section h2 { margin-top: .4rem; font-size: clamp(1.85rem,3.45vw,2.65rem); }
+.story { max-width: 40em; font-size: clamp(1rem,1.4vw,1.15rem); line-height: 2; }
+.folio .photo-grid { margin: 1.35rem 0 0; grid-template-columns: repeat(auto-fill,minmax(min(100%,12rem),1fr)); gap: 1rem; }
+.folio .photo-grid.single-print { grid-template-columns: minmax(0,22rem); }
+.folio .photo-grid a { padding: .33rem; border: 1px solid var(--line); background: var(--ivory); }
+.folio .photo-grid a:hover { border-color: var(--forest); }
+.folio .photo-grid figcaption { color: var(--muted); font-size: .86rem; padding-inline: .2rem; }
+.light-panel { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); color: #fff2dc; background: #202b34; border: 1px solid #47515a; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
+.light-photo { position: relative; min-height: 12.5rem; background: #252d35; }
+.light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 50%; opacity: .67; }
+.lit .light-photo img { opacity: 1; }
+.light-content { padding: clamp(1rem,3vw,2rem); }
+.light-kicker { display: flex; align-items: center; gap: .38rem; color: #efce96; font-size: .8rem; letter-spacing: .11em; }
+.light-content h3 { margin: .4rem 0; font-size: clamp(1.44rem,2.8vw,2rem); line-height: 1.4; }
+.light-content h3:focus-visible { outline-color: #ffe0a7; }
+.light-content p { color: #f0e3d1; font-size: .92rem; }
+.light-button { margin-top: .85rem; border-radius: .18rem; color: #262229; background: #edcc94; }
+.light-button:hover { background: #ffdfaa; }
+.light-button:focus-visible { outline-color: #ffe0a7; }
+.light-state { display: inline-block; padding: .1rem .45rem; margin-top: .75rem; border: 1px solid #ad936b; color: #ffdfa7; font-size: .81rem; }
+.entry-title { font-size: 1.4rem; margin: 1.4rem 0 .4rem; }
 .pen-form { max-width: 40rem; }
+.write-panel { margin-top: 1.65rem; padding: .2rem clamp(1rem,3vw,1.65rem) .7rem; border: 1px solid var(--line); background: var(--ivory); }
+.own-memories:empty { display: none; }
+.own-memories { margin-top: 1.25rem; }
+.receipt-tools { margin-bottom: .12rem; }
+.receipt-tools .quiet-button { padding-inline: .25rem; }
+.receipt-pagination { margin-top: 1rem; }
+.memory-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: .9rem 1rem; margin: 1rem 0; border-left: 2px solid var(--control); background: var(--ivory); }
+.invitation { display: grid; place-items: start center; padding-block: clamp(2.2rem,8vw,6.5rem); }
+.invitation-paper { position: relative; width: min(100%,38rem); padding: clamp(1.6rem,5vw,3.7rem); background: var(--ivory); border: 1px solid var(--line); }
+.invitation-paper::before { content: ""; position: absolute; inset: .43rem; border: 1px solid var(--line); pointer-events: none; }
+.invitation-label { display: flex; align-items: center; gap: .45rem; color: var(--forest-deep); font-size: .82rem; letter-spacing: .13em; }
+.invitation h1 { font-size: clamp(2.42rem,6vw,4.2rem); line-height: 1.19; letter-spacing: -.035em; margin-block: 1.2rem 1rem; }
+.invitation-paper p { max-width: 24em; color: var(--muted); margin-bottom: 1.4rem; }
+.invitation-paper footer { border-top: 1px solid var(--line); margin-top: 1.4rem; padding-top: .65rem; color: var(--muted); font-size: .84rem; }
 .prose h2:not(:first-child) { margin-top: 1.75rem; }
 
 .home { background: var(--ivory); }
@@ -232,12 +269,23 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .privacy-line { margin-top: .94rem; }
   .auth-folio { grid-template-columns: 1fr; }
   .auth-print { display: none; }
+  .remembrance-header.has-cover { grid-template-columns: 1fr; }
+  .memorial-identity { padding-inline: 0; }
+  .memorial-print img { max-height: 20.5rem; }
+  .folio { grid-template-columns: 1fr; gap: 1.45rem; margin-top: 0; }
+  .folio-index { top: 0; z-index: 1; background: var(--paper); border-right: 0; border-bottom: 1px solid var(--line); padding-block: .25rem; }
+  .folio-index p { display: none; }
+  .folio-index ol { display: flex; flex-wrap: wrap; column-gap: .3rem; justify-content: space-between; }
+  .folio-index a { padding-inline: .15rem; }
+  .folio :is(section, #light, #write, #memories, #my-memories, #report) { scroll-margin-block-start: 4.1rem; }
   .footer-inner { flex-wrap: wrap; align-items: flex-start; }
   .footer-inner p { order: 3; flex-basis: 100%; }
 }
 @media (max-width: 34rem) {
-  .remembrance-header { grid-template-columns: 1fr; }
-  .remembrance-header img, .memorial-ornament { max-height: 17rem; }
+  .memorial-print img { max-height: 17rem; }
+  .light-panel { grid-template-columns: 1fr; }
+  .light-photo { min-height: 8.25rem; }
+  .folio .photo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,9rem),1fr)); }
   .management .section-nav { gap: .2rem .75rem; }
   .management .manage-section { scroll-margin-block-start: 7.75rem; }
   .space-list li > div { min-width: 0; }

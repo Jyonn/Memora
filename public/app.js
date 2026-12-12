@@ -19,9 +19,23 @@ if (invite) {
   invite.scrollIntoView({ block: "center" });
 }
 
-const notice = document.querySelector(".notice");
+const notice = document.querySelector(".notice, [data-notice-focus]");
 if (notice && !invite) {
   const section = location.hash && document.getElementById(location.hash.slice(1));
   if (section && !section.contains(notice)) section.prepend(notice);
   notice.focus();
+}
+
+const chapters = document.querySelectorAll(".folio-index a");
+if (chapters.length) {
+  function showCurrentChapter() {
+    const hash = location.hash;
+    const current = ["#album", "#story", "#remember"].includes(hash) ? hash : (hash ? "#remember" : "#story");
+    for (const link of chapters) {
+      if (link.hash===current) link.setAttribute("aria-current","location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+  window.addEventListener("hashchange",showCurrentChapter);
+  showCurrentChapter();
 }
