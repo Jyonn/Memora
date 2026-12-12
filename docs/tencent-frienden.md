@@ -1,5 +1,17 @@
 # 腾讯云部署与友间登录
 
+## 正式部署（2026-12-12）
+
+正式入口为 [GitHub Pages 官网](https://memora.jyonn.space/) 和 [腾讯云 API](https://api.memora.jyonn.space/healthz)，参见[首发核对](acceptance.md)。运行方式为专属 Node.js 24、每版独立的 `node_modules` 和 `memora` 服务账号，由 systemd 管理，非 Python WSGI 应用。正式配置为仅友间登录、单副本和人工处理反馈。下方试用记录及邮件、备份配置不代表当前运行状态。
+
+**这台实例的 443 已由 Nginx stream 占用**。重建站点时先确认入口按 SNI 将默认流量送到 `127.0.0.1:8443` 且发送 PROXY protocol，HTTP 层仅信任环回转发的真实 IP。不能把独立站点模板的 `listen 443 ssl;` 原样装到这台机器。线上 `/etc/nginx/sites-enabled/memora.conf` 指向 `/etc/nginx/sites-available/memora-stream.conf`，由候选包中的通用模板这样渲染：
+
+    sed -e 's/MEMORA_DOMAIN/api.memora.jyonn.space/g' -e 's/listen 443 ssl;/listen 127.0.0.1:8443 ssl proxy_protocol;/' ops/tencent/memora.nginx.conf
+
+核对输出再安装，不修改共享入口。代理后端为 `127.0.0.1:4173`。除 `nginx -t` 和平滑重载外，须验证实际对外 443 的 SNI、证书及 `Memora-Release`，仅配置语法通过不足以证明成功监听。首签使用 `/var/lib/memora-acme`，续期检查使用 `certbot renew --cert-name api.memora.jyonn.space --dry-run --no-directory-hooks`。
+
+## 早期部署记录
+
 **域名变更：** 新的腾讯云入口是 `api.memora.jyonn.space`，官网 `memora.jyonn.space` 留给 GitHub Pages。以下旧解析和联调记录只描述切换前的状态；申请正式证书或注册友间回调请以 [域名分工与切换顺序](domain-split.md) 为准。
 
 封闭试用域名为 `memora.jyonn.space`。2026-12-12 新增了 DNSPod 默认线路的 A 记录（TTL 600 秒），两台权威服务器均返回目标腾讯云实例地址。已在广州实例的私有目录验收，未启用念归的公网虚拟主机或签发证书，未修改共享 Nginx 配置和友间应用注册。解析生效不代表网站上线。
