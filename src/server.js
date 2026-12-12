@@ -77,6 +77,13 @@ const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
 const deletionApproval = (secret,s,session,expires,counts) => createHmac("sha256",secret).update(JSON.stringify(["delete-space-v1",s.id,s.name,s.revision,s.scope_revision,session,expires,counts])).digest("hex");
+function moderationHref(base,mode,page) {
+  return base+"/edit?section=moderation"+(mode==="published"?"&queue=published":"")+(page>1?"&page="+page:"");
+}
+function moderationPosition(params) {
+  const page = params.get("page") || "";
+  return {mode:params.get("queue")==="published"?"published":"pending",page:/^[1-9]\d{0,2}$/.test(page)?Number(page):1};
+}
 const creationProof = (secret,fields) => createHmac("sha256",secret).update(JSON.stringify(fields)).digest("hex");
 const workspaceSections = new Set(["overview","details","sharing","photos","moderation","team","handover","data"]);
 const collaboratorSections = new Set(["overview","photos","moderation"]);
@@ -203,6 +210,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
       const stored = role==="owner" && section==="details" ? currentDraft(db,email,s.id) : null;
       const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
+      let moderation;
+      if (section==="moderation") {
+        const {mode,page} = moderationPosition(url.searchParams);
+        const approved = db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=1",s.id).n;
+        const published = mode==="published";
+        const pages = Math.max(1,Math.ceil((published?approved:totals.pending)/12));
+        const current = Math.min(page,pages);
+        const order = published?"created DESC,id DESC":"created,id";
+        moderation = {mode,current,pages,approved,pending:totals.pending,
+          items:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=? ORDER BY "+order+" LIMIT 12 OFFSET ?",s.id,published?1:0,(current-1)*12)};
+      }
       return html("管理「"+s.name+"」",view.manage(s,{
         section,totals,pilot,role,stored,loaded,policy,
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
@@ -210,8 +228,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         photos:section==="photos"?listPhotos(s.id):[],
         uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
         cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
-        pending:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=0 ORDER BY created,id",s.id):[],
-        approved:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id",s.id):[],
+        moderation,
         restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
         handover:section==="handover"?db.get("SELECT id,recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
         team:section==="team"?db.all("SELECT id,recipient,expires,accepted FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[],
@@ -665,7 +682,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           }
           if (mod?.[2]==="delete") {
             const record = db.get("SELECT id,body,author,approved FROM memories WHERE id=? AND space=?",mod[1],id);
-            return record ? html("移除回忆",view.confirmMemoryRemoval(s,record)) : notFound();
+            const position = moderationPosition(url.searchParams);
+            return record ? html("移除回忆",view.confirmMemoryRemoval(s,record,{...position,mode:record.approved?"published":"pending"})) : notFound();
           }
           if (action!=="export") return notFound();
           const {owner,revision,scope_revision,deleted_at,...details} = s;
@@ -898,6 +916,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (mod) {
           const data = await managementForm();
+          const {mode,page} = moderationPosition(url.searchParams);
           if (mod[2]==="delete" && data.get("confirm")!=="yes") throw new InputError("尚未确认移除，这段回忆没有改变。",400);
           const changed = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
@@ -906,7 +925,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return changed;
           });
-          return after(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated");
+          return go(moderationHref("/spaces/"+id,mode,page)+"&done="+(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated"));
         }
         if (action==="delete") {
           const data = await managementForm();

@@ -656,6 +656,43 @@ test("approved memories can be read beyond the first page without revealing pend
   assert.doesNotMatch(second,/可阅读的第 14 条回忆|还没通过审核/);
 });
 
+test("moderation renders only the requested queue page and returns there after a removal",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-queue-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const store = openStore(dbPath);
+  t.after(()=>{store.close();return rm(temp,{force:true,recursive:true});});
+  const owner=client(), outsider=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  await owner("/login/verify",{email,code:outbox.get(email)});
+  const edit = location(await owner("/spaces",{name:"回忆审核队列"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,"");
+  const id = base.split("/").at(-1);
+  const queue = edit+"?section=moderation";
+  store.transaction(()=>{
+    for (let i=1;i<=13;i++) for (const approved of [0,1]) {
+      store.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"亲友",(approved?"已展示":"待审核")+"的第 "+i+" 段正文。",approved,1000*i);
+    }
+  });
+  const pending = await (await owner(queue)).text();
+  assert.match(pending,/待审核的第 1 段正文/);
+  assert.doesNotMatch(pending,/待审核的第 13 段正文|已展示的第 \d+ 段正文/);
+  const published = queue+"&queue=published&page=2";
+  responseCode(await outsider(published),404);
+  const second = await (await owner(published)).text();
+  assert.match(second,/已展示的第 1 段正文/);
+  assert.doesNotMatch(second,/待审核的第 \d+ 段正文|已展示的第 13 段正文/);
+  const remove = second.match(/href="([^\"]+\/delete\?queue=published&amp;page=2)"/)[1].replaceAll("&amp;","&");
+  const confirmation = await (await owner(remove)).text();
+  assert.match(confirmation,/queue=published&amp;page=2/);
+  const done = await owner(remove,{confirm:"yes"});
+  responseCode(done,303);
+  assert.equal(location(done),published+"&done=moderated");
+  const current = await (await owner(location(done))).text();
+  assert.match(current,/已展示的第 13 段正文/);
+  assert.doesNotMatch(current,/已展示的第 1 段正文|待审核的第 \d+ 段正文/);
+});
+
 test("saving a concurrent story edit never silently replaces the newer version", async(t)=>{
   const {client,outbox} = await setup(t);
   const owner = client(), email = addresses[0];

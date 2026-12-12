@@ -299,6 +299,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .receipt-tools { margin-bottom: .12rem; }
 .receipt-tools .quiet-button { padding-inline: .25rem; }
 .receipt-pagination { margin-top: 1rem; }
+.moderation-queues { margin: 1rem 0 1.4rem; }
+.moderation-queues a[aria-current="page"] { background: var(--fern); color: var(--forest-deep); border-color: var(--forest); }
 .memory-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: .9rem 1rem; margin: 1rem 0; border-left: 2px solid var(--control); background: var(--ivory); }
 .invitation { display: grid; place-items: start center; padding-block: clamp(1.65rem,7vw,6rem); }
 .invitation-paper { position: relative; width: min(100%,37rem); padding: clamp(1.55rem,5vw,3.4rem); background: radial-gradient(ellipse at 100% 0, var(--fern), transparent 55%), var(--ivory); border: 1px solid var(--line); box-shadow: .32rem .55rem 0 -.16rem var(--soft), .32rem .55rem 0 -.1rem var(--line); }

@@ -310,23 +310,37 @@ export function confirmSpaceDeletion(s,counts,policy,expires,proof,error) {
       '<div class="page-actions">'+link(base+'/edit?section=data',"先不删除","outline","back")+button("删除空间（不可撤回）","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
-function workspaceModeration({pending,approved}, base, visibility) {
-  function list(items, isPending) {
-    if (!items.length) return '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
-    return '<ul class="entry-list">'+items.map(m=>record(m,
-      '<div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',hidden("review_scope",visibility)+button("通过并展示","outline")):"")+
-      link(base+'/memories/'+m.id+'/delete',"移除留言","quiet-button")+'</div>')).join("")+'</ul>';
-  }
+const moderationQuery = (mode,page) => [mode==="published"?"queue=published":"",page>1?"page="+page:""].filter(Boolean).join("&amp;");
+const moderationLink = (base,mode,page=1) => {
+  const query = moderationQuery(mode,page);
+  return base+'/edit?section=moderation'+(query?"&amp;"+query:"");
+};
+const moderationAction = (path,mode,page) => {
+  const query = moderationQuery(mode,page);
+  return path+(query?"?"+query:"");
+};
+
+function workspaceModeration({mode,current,pages,approved,pending,items}, base, visibility) {
+  const isPending = mode==="pending";
+  const list = items.length?'<ul class="entry-list">'+items.map(m=>record(m,
+    '<div class="page-actions">'+(isPending?form(moderationAction(base+'/memories/'+m.id+'/approve',mode,current),hidden("review_scope",visibility)+button("通过并展示","outline")):"")+
+    link(moderationAction(base+'/memories/'+m.id+'/delete',mode,current),"移除留言","quiet-button")+'</div>')).join("")+'</ul>':
+    '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
   const audience = visibility==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友能看到。";
-  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+audience+'</p><h3>待审核 · '+pending.length+'</h3>'+list(pending,true)+
-    '<details class="manage-fold"><summary>已展示的回忆 · '+approved.length+'</summary>'+list(approved,false)+'</details>';
+  const tabs = [["pending","待审核",pending],["published","已展示的回忆",approved]].map(([key,label,total])=>
+    '<a class="button outline" href="'+moderationLink(base,key)+'"'+(mode===key?' aria-current="page"':"")+'>'+label+' · '+total+'</a>').join("");
+  const pagesNav = pages>1?'<nav class="page-actions receipt-pagination" aria-label="审核列表翻页">'+
+    (current>1?link(moderationLink(base,mode,current-1),"上一页","outline","back"):"")+'<span class="quiet">第 '+current+' / '+pages+' 页</span>'+
+    (current<pages?link(moderationLink(base,mode,current+1),"下一页","outline","arrow"):"")+'</nav>':"";
+  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+audience+'</p><nav class="page-actions moderation-queues" aria-label="回忆审核列表">'+tabs+'</nav>'+
+    '<h3>'+(isPending?"等待审核的回忆":"已经展示的回忆")+'</h3>'+list+pagesNav;
 }
 
-export function confirmMemoryRemoval(s,item) {
+export function confirmMemoryRemoval(s,item,{mode=item.approved?"published":"pending",page:current=1} = {}) {
   const base = "/spaces/"+s.id;
   return page("审核回忆","移除这段回忆？",item.approved?"移除后，亲友将不能再从纪念空间读到这段回忆。":"移除后，这段回忆将从待审核列表移除，不会展示给其他亲友。",
     '<p class="quiet">署名：'+h(item.author)+'</p><blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">移除后不可恢复。</p>'+
-    form(base+'/memories/'+item.id+'/delete',hidden("confirm","yes")+'<div class="page-actions">'+link(base+'/edit?section=moderation',"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
+    form(moderationAction(base+'/memories/'+item.id+'/delete',mode,current),hidden("confirm","yes")+'<div class="page-actions">'+link(moderationLink(base,mode,current),"保留这段回忆","outline")+button("确认移除","danger-button")+'</div>','class="stack"'),"narrow");
 }
 
 function workspaceHandover({handover,handoverProof,error},base) {
@@ -353,7 +367,7 @@ export function manage(s, options) {
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
-    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base,s.visibility),
+    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-formats"></label>'+
       '<p class="quiet photo-formats" id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p>'+
