@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
+  let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, personalView, loaded, checking, sheltered, personalNotice;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -21,13 +21,15 @@ if (reading) {
     revision++;
     pending?.abort();
     checking?.abort();
-    loaded=checking=sheltered=undefined;
+    loaded=checking=sheltered=personalNotice=undefined;
     chapterIndex?.dispose();
     chapterIndex=undefined;
     clearDisplay();
     display=undefined;
     composer?.dispose();
     composer=undefined;
+    personalView?.close();
+    personalView=undefined;
     body.replaceChildren();
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
@@ -372,7 +374,146 @@ if (reading) {
   }
   const validComposer=state=>state&&/^[A-Za-z\d_-]{32}$/.test(state.submission)&&/^[a-f\d]{64}$/.test(state.proof)&&
     typeof state.audience==="string"&&typeof state.submit==="string"&&Number.isSafeInteger(state.limits?.body)&&Number.isSafeInteger(state.limits?.author);
-  function writeMemory(initial,id,controller,current,base) {
+
+  function personalMemories(id,current,trigger) {
+    const panel=node("section",undefined,"reading-receipts"), heading=node("h3","我的回忆"), intro=node("p",undefined,"quiet");
+    const content=node("div"), status=node("p",undefined,"quiet"), problem=node("p",undefined,"notice error");
+    heading.id="reading-personal-title";
+    heading.tabIndex=-1;
+    status.setAttribute("role","status");
+    problem.setAttribute("role","alert");
+    panel.setAttribute("aria-labelledby",heading.id);
+    panel.id="reading-personal";
+    function button(label,action,kind="outline") {
+      const result=node("button",label,"button "+kind);
+      result.type="button";
+      result.addEventListener("click",action);
+      return result;
+    }
+    const dismiss=button("关闭我的回忆",dismissPanel,"quiet-button");
+    const controls=node("div",undefined,"page-actions");
+    controls.append(dismiss,link(api+"/shared-device","清除本浏览器的访问权限","button quiet-button"));
+    panel.append(heading,intro,controls,status,problem,content);
+    panel.hidden=problem.hidden=true;
+    let active, page=1, withdrawing=false;
+    function dismissPanel() { if (!withdrawing) close(true); }
+    function reset() {
+      active?.abort();
+      active=undefined;
+      withdrawing=false;
+      dismiss.removeAttribute("aria-disabled");
+      trigger.removeAttribute("aria-disabled");
+      content.replaceChildren();
+      problem.textContent=status.textContent="";
+      problem.hidden=true;
+    }
+    function close(focus=false) {
+      if (panel.hidden) return;
+      reset();
+      panel.hidden=true;
+      trigger.setAttribute("aria-expanded","false");
+      if (focus) trigger.focus();
+    }
+    function view(title,note) {
+      reset();
+      panel.hidden=false;
+      trigger.setAttribute("aria-expanded","true");
+      heading.textContent=title;
+      intro.textContent=note;
+      heading.focus();
+    }
+    function issue(message) {
+      problem.textContent=message;
+      problem.hidden=false;
+    }
+    function confirm(item) {
+      const impact=item.approved===1?"撤回后，亲友不会再在这里看到这条回忆。":item.approved===-1?"撤回后，家人不能再恢复展示。":"撤回后，这条回忆将从家人的待审核列表中移除。";
+      view("撤回这条回忆？",impact+"撤回后无法恢复。");
+      const actions=node("div",undefined,"page-actions"), remove=button("确认撤回",withdraw,"danger-button");
+      const keep=button("保留回忆",()=>{if (!withdrawing) show(page);});
+      actions.append(keep,remove);
+      content.append(node("blockquote",item.body,"memory-preview"),actions);
+      async function withdraw() {
+        if (withdrawing) return;
+        withdrawing=true;
+        active?.abort();
+        const controller=active=new AbortController();
+        const valid=()=>current===revision&&!controller.signal.aborted;
+        problem.hidden=true;
+        for (const control of [remove,keep,dismiss,trigger]) control.setAttribute("aria-disabled","true");
+        status.textContent="正在确认撤回。";
+        try {
+          const response=await request(id+"/my-memories/"+item.id+"/withdraw",controller,{method:"POST",body:new URLSearchParams({proof:item.proof})});
+          const result=await response.json();
+          if (!valid()) return;
+          if (response.status===404&&!result.memoryMissing) {closeRestricted("现在无法查看我的回忆。请重新打开亲友发来的邀请。");return;}
+          if (response.status===409&&result.memoryChanged) {await show(page,"这条回忆的展示状态已改变。请核对后再决定是否撤回。");return;}
+          const message=response.ok&&result.withdrawn?"你的这条回忆已撤回。":response.status===404&&result.memoryMissing?"这条回忆已不在你的记录中。":"";
+          if (!message) throw new Error("Unconfirmed withdrawal");
+          close(true);
+          personalNotice=message;
+          await recheckVisible();
+        } catch {
+          if (valid()) {
+            status.textContent="";
+            issue("还没收到撤回确认。可以重试，或返回「我的回忆」核对。");
+          }
+        } finally {
+          if (active===controller) {
+            withdrawing=false;
+            for (const control of [remove,keep,dismiss,trigger]) control.removeAttribute("aria-disabled");
+          }
+        }
+      }
+    }
+    async function show(requested=1,message="") {
+      view("我的回忆","这里只显示用当前浏览器提交的回忆。共用设备的人也可能打开此处，请在离开前清除访问权限。");
+      status.textContent="正在核对投稿记录。";
+      const controller=active=new AbortController();
+      try {
+        const response=await request(id+"/my-memories?page="+requested,controller);
+        if (controller.signal.aborted||current!==revision) return;
+        if (response.status===404) {closeRestricted("现在无法查看我的回忆。请重新打开亲友发来的邀请。");return;}
+        const data=await response.json();
+        if (controller.signal.aborted||current!==revision) return;
+        if (!response.ok||!Array.isArray(data.items)) throw new Error("Personal memories unavailable");
+        page=data.page;
+        const list=node("ul",undefined,"entry-list");
+        for (const item of data.items) {
+          if (!idPattern.test(item.id||"")||!/^[a-f\d]{64}$/.test(item.proof||"")) continue;
+          const row=node("li"), meta=node("div"), tools=node("div",undefined,"receipt-tools");
+          const excerpt=node("p",item.body), withdraw=button("撤回这条回忆",()=>confirm(item),"quiet-button");
+          excerpt.id="reading-personal-"+item.id;
+          withdraw.setAttribute("aria-describedby",excerpt.id);
+          meta.append(node("strong",item.author),node("span",date.format(item.created),"quiet"));
+          tools.append(node("span",item.approved===1?"已展示":item.approved===-1?"已暂停展示":"待家人审核","badge"),withdraw);
+          row.append(meta,excerpt,tools);
+          list.append(row);
+        }
+        if (list.childElementCount) content.append(list);
+        else content.append(node("p","这个浏览器没有可查看的回忆。若曾在其他浏览器提交，请回到原浏览器查看。","quiet"));
+        if (data.pages>1) {
+          const nav=node("nav",undefined,"page-actions");
+          nav.setAttribute("aria-label","我的回忆翻页");
+          if (page>1) nav.append(button("上一页",()=>show(page-1)));
+          if (page<data.pages) nav.append(button("下一页",()=>show(page+1)));
+          content.append(nav);
+        }
+        status.textContent=(message?message+" ":"")+(data.total?"共 "+data.total+" 条 · 第 "+page+" / "+data.pages+" 页":"");
+      } catch {
+        if (controller.signal.aborted||current!==revision) return;
+        status.textContent="";
+        issue("暂时无法打开投稿记录。可以重试，正在写的文字仍在。");
+        content.append(button("重试",()=>show(requested,message)));
+      }
+    }
+    trigger.setAttribute("aria-controls",panel.id);
+    trigger.setAttribute("aria-expanded","false");
+    trigger.addEventListener("click",()=>panel.hidden?show():dismissPanel());
+    panel.addEventListener("keydown",event=>{if (event.key==="Escape") {event.preventDefault();dismissPanel();}});
+    return {panel,close,contains:element=>panel.contains(element)};
+  }
+  function writeMemory(initial,id,controller,current,base,hasPersonalMemories) {
     const wrap=node("section",undefined,"write-panel reading-write"), form=node("form",undefined,"pen-form stack");
     const heading=node("h2","写一段回忆","entry-title"), audience=node("p",initial.audience,"quiet");
     audience.id="reader-memory-audience";
@@ -392,7 +533,12 @@ if (reading) {
     status.setAttribute("role","status");
     const action=node("button",initial.submit,"button primary"), actions=node("div",undefined,"page-actions");
     action.type="submit";
-    actions.append(action,link(base+"/my-memories","查看我的回忆","button outline"));
+    const personal=hasPersonalMemories?node("button","查看我的回忆","button outline"):link(base+"/my-memories","查看我的回忆","button outline");
+    if (hasPersonalMemories) {
+      personal.type="button";
+      personalView=personalMemories(id,current,personal);
+    }
+    actions.append(action,personal);
     let state=initial, sending=false;
     const fields=[[text,"你记得的事",initial.limits.body,"body"],[author,"署名 · 选填",initial.limits.author,"author"]].map(([input,label,max,key])=>{
       const field=node("label",undefined,"field"), count=node("small");
@@ -404,6 +550,7 @@ if (reading) {
     });
     form.append(problem,actions,status);
     wrap.append(heading,audience,note,form);
+    if (personalView) wrap.append(personalView.panel);
     const preventLoss=event=>{event.preventDefault();event.returnValue=true;};
     const draft=()=>({text:text.value,author:author.value});
     function lengths() {
@@ -676,6 +823,7 @@ if (reading) {
   }
   function shelter() {
     if (!loaded||sheltered) return;
+    personalView?.close(personalView.contains(document.activeElement));
     const active=document.activeElement;
     sheltered={position:scrollY,focus:body.contains(active)||active===original||active===title?active:null};
     body.hidden=original.hidden=true;
@@ -690,7 +838,8 @@ if (reading) {
     body.hidden=original.hidden=false;
     chapterIndex?.sync();
     const draft=updated&&composer?.draft();
-    status.textContent=updated?(draft?.text||draft?.author?"已更新纪念空间。你写下的文字仍在。":"已更新纪念空间。"):"";
+    status.textContent=personalNotice||(updated?(draft?.text||draft?.author?"已更新纪念空间。你写下的文字仍在。":"已更新纪念空间。"):"");
+    personalNotice=undefined;
     error.hidden=retry.hidden=true;
     retry.textContent="重新打开";
     if (resume) {
@@ -732,7 +881,7 @@ if (reading) {
       body.append(chapterIndex.nav,display);
       renderDisplay(data,id,current);
       if (validComposer(data.composer)) {
-        const write=writeMemory(data.composer,id,controller,current,api+"/m/"+id);
+        const write=writeMemory(data.composer,id,controller,current,api+"/m/"+id,data.hasPersonalMemories===true);
         chapter(write.querySelector("h2"),"reading-write");
         body.append(write);
       }

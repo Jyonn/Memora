@@ -169,11 +169,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
-    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|memories|album|access))?$/);
+    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|memories|album|access|my-memories)|\/(my-memories)\/([A-Za-z\d_-]{16})\/withdraw)?$/);
     const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
     const sharing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/invites(?:\/(create)|\/([A-Za-z\d_-]{16})\/(show|revoke|renew))?$/);
     const route = sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
-      reading?[["light","memory"].includes(reading[3])?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+      reading?[["light","memory"].includes(reading[3])||reading[5]?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
@@ -494,6 +494,17 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const items = db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",id,perPage,(page-1)*perPage);
       return {items,page,pages,total};
     }
+    function personalMemories(id,requested) {
+      const perPage=12, receipt=browser && receiptFor(id,browser);
+      const total=receipt ? db.get("SELECT count(*) AS n FROM memories WHERE space=? AND receipt=?",id,receipt).n : 0;
+      const pages=Math.max(1,Math.ceil(total/perPage));
+      const page=/^[1-9]\d{0,2}$/.test(requested) ? Math.min(Number(requested),pages) : 1;
+      const items=total ? db.all("SELECT id,author,body,approved,created,moderation_revision FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",id,receipt,perPage,(page-1)*perPage) : [];
+      return {items,page,pages,total};
+    }
+    function withdrawalProof(id,item) {
+      return creationProof(secret,["reading-withdrawal-v1",id,browser,item.id,item.approved,item.moderation_revision]);
+    }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
       const publicShare = !preview && !pilot && s.visibility==="public" && method!=="POST" && code===200 ?
@@ -598,7 +609,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       }
       if (reading) {
         res.setHeader("Referrer-Policy","no-referrer");
-        const [,id,photoId,action]=reading, s=spaceById(id);
+        const [,id,photoId,readingAction,withdrawalAction,withdrawalId]=reading, action=readingAction||withdrawalAction, s=spaceById(id);
         const noAccess=()=>apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
         if (!accessible(s)) return noAccess();
         const privateReading=pilot||s.visibility==="private";
@@ -615,6 +626,32 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (action==="memories") {
           if (!privateReading) return noAccess();
           return apiReply(200,displayedMemories(id,url.searchParams.get("page")||""));
+        }
+        if (action==="my-memories") {
+          if (!privateReading) return noAccess();
+          if (!withdrawalId) {
+            const list=personalMemories(id,url.searchParams.get("page")||"");
+            return apiReply(200,{...list,items:list.items.map(item=>{
+              const {moderation_revision,...record}=item;
+              return {...record,proof:withdrawalProof(id,item)};
+            })});
+          }
+          const data=await getForm();
+          const result=db.transaction(()=>{
+            const latest=recheckRemembrance(id,Date.now());
+            if (!latest||(!pilot&&latest.visibility!=="private")) return null;
+            const receipt=browser && receiptFor(id,browser);
+            const item=receipt && db.get("SELECT id,approved,moderation_revision FROM memories WHERE id=? AND space=? AND receipt=?",withdrawalId,id,receipt);
+            if (!item) return "missing";
+            if (!equals(withdrawalProof(id,item),data.get("proof")||"")) return "changed";
+            db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",item.id,id,receipt);
+            db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+            return "withdrawn";
+          });
+          if (!result) return noAccess();
+          if (result==="missing") return apiReply(404,{memoryMissing:true});
+          if (result==="changed") return apiReply(409,{memoryChanged:true});
+          return apiReply(200,{withdrawn:true});
         }
         if (action==="light") {
           if (!privateReading||!lightMemorial(id,await getForm(),{privateOnly:true})) return noAccess();
@@ -657,7 +694,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const cover=photos.find(photo=>photo.cover);
         const memories=db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 4",id);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
-          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasMoreMemories:memories.length>3}:{}),
+          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasPersonalMemories:true,hasMoreMemories:memories.length>3}:{}),
           cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
           memories:memories.slice(0,3)});
       }
@@ -1701,12 +1738,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const base = "/m/"+id;
         if (action==="my-memories" && method!=="POST") {
           res.setHeader("Referrer-Policy","no-referrer");
-          const perPage = 12, receipt = browser && receiptFor(id,browser);
-          const total = receipt ? db.get("SELECT count(*) AS n FROM memories WHERE space=? AND receipt=?",id,receipt).n : 0;
-          const pages = Math.max(1,Math.ceil(total/perPage)), requested = url.searchParams.get("page") || "";
-          const page = /^[1-9]\d{0,2}$/.test(requested) ? Math.min(Number(requested),pages) : 1;
-          const items = total ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",id,receipt,perPage,(page-1)*perPage) : [];
-          return html("我的回忆",view.myMemories(s,{items,page,pages,status:url.searchParams.get("done")==="withdrawn"?feedback.withdrawn:""}));
+          return html("我的回忆",view.myMemories(s,{...personalMemories(id,url.searchParams.get("page")||""),status:url.searchParams.get("done")==="withdrawn"?feedback.withdrawn:""}));
         }
         const withdrawal = action?.match(/^memory\/([A-Za-z\d_-]{16})\/withdraw$/);
         if (withdrawal) {

@@ -303,6 +303,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .pages-reading .memorial-section > .receipt-pagination .page-actions { margin-block: 0; }
 .pages-reading .reading-write { margin-block: 1.5rem 2rem; padding-block: .55rem 1.15rem; }
 .pages-reading .pen-form { margin-top: .85rem; }
+.reading-receipts { margin-top: 1.35rem; padding: clamp(.85rem,3vw,1.5rem); border-block: 1px solid var(--line); background: var(--ivory); }
+.reading-receipts h3 { margin-block: 0 .45rem; font-size: clamp(1.3rem,4vw,1.75rem); }
+.reading-receipts > [role="status"]:empty { display: none; }
+.reading-receipts > div { margin-top: .65rem; }
 .reading-album { margin-top: 1.25rem; padding: clamp(.9rem,3vw,1.6rem); border: 1px solid var(--line); background: var(--ivory); }
 .reading-album h3 { margin-block: 0 .55rem; font-size: clamp(1.4rem,4vw,2rem); }
 .reading-album .photo-grid { margin-block: .65rem; grid-template-columns: repeat(auto-fill,minmax(min(100%,11rem),1fr)); }

@@ -271,6 +271,30 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await submit({...form,memory:"已经修改的文字"},cookie),409);
   assert.doesNotMatch(await (await query("",cookie)).text(),/只交给家人审阅的文字/);
   assert.match(await (await guest(read+"/my-memories")).text(),/只交给家人审阅的文字/);
+  const personal=await query("/my-memories",cookie);
+  assert.equal(personal.headers.get("cache-control"),"no-store");
+  assert.equal(personal.headers.get("referrer-policy"),"no-referrer");
+  const own=await personal.json();
+  assert.equal(own.total,1);
+  const item=own.items[0];
+  assert.deepEqual([item.body,item.approved],[form.memory,0]);
+  assert.equal(Object.hasOwn(item,"moderation_revision"),false);
+  const second=await visit(unclaimed,"accept");
+  const secondCookie=second.headers.getSetCookie()[0].split(";")[0];
+  assert.deepEqual(await (await query("/my-memories",secondCookie)).json(),{items:[],page:1,pages:1,total:0});
+  const withdraw=(proof,visitor=cookie,source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+"/my-memories/"+item.id+"/withdraw",{method:"POST",headers:{Origin:source,Cookie:visitor},body:new URLSearchParams({proof})});
+  responseCode(await withdraw(item.proof,cookie,"https://unrelated.example.org"),403);
+  responseCode(await withdraw(item.proof,secondCookie),404);
+  const approvals=openStore(dbPath);
+  try {approvals.run("UPDATE memories SET approved=1,moderation_revision=1 WHERE id=?",item.id);}
+  finally {approvals.close();}
+  const conflict=await withdraw(item.proof);
+  responseCode(conflict,409);
+  assert.deepEqual(await conflict.json(),{memoryChanged:true});
+  const freshProof=(await (await query("/my-memories",cookie)).json()).items[0].proof;
+  responseCode(await withdraw(freshProof),200);
+  assert.deepEqual(await (await withdraw(freshProof)).json(),{memoryMissing:true});
+  assert.doesNotMatch(await (await query("",cookie)).text(),/只交给家人审阅的文字/);
   const picture=await query("/photos/"+photo,cookie);
   assert.equal(picture.headers.get("content-type"),"image/webp");
   assert.equal(picture.headers.get("cache-control"),"no-store");
@@ -307,6 +331,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   try {assert.equal(lightStore.get("SELECT count(*) AS n FROM lights WHERE space=?",id).n,1);}
   finally {lightStore.close();}
   responseCode(await owner(revoke,{confirm:"yes"}),303);
+  responseCode(await query("/my-memories",cookie),404);
+  assert.deepEqual(await (await withdraw(freshProof)).json(),{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
   for (const operation of ["preview","accept","continue"]) {
     const denied=await visit(guest,operation);
     responseCode(denied,404);
@@ -605,6 +631,18 @@ test("visitor writes recheck invitation and session rights after waiting for the
   responseCode(await owner("/account/security/end-others",{confirm:"yes"}),303);
   assert.equal((await signedOut()).code,404);
   for (const table of ["memories","reports","lights"]) assert.equal(db.get("SELECT count(*) n FROM "+table+" WHERE space=?",id).n,0);
+  responseCode(await owner(base+"/visibility",{visibility:"private"}),303);
+  const last=await admit();
+  responseCode(await leaveMemory(guest,read,{memory:"撤销时仍保留的投稿"}),303);
+  const personal=await fetch(url+"/api/v1/memorials/"+id+"/my-memories",{headers:{Origin:webOrigin,Cookie:first.cookie}});
+  responseCode(personal,200);
+  const [entry]=(await personal.json()).items;
+  assert.equal(entry.body,"撤销时仍保留的投稿");
+  const lateWithdrawal=await openBody("my-memories/"+entry.id+"/withdraw",first.cookie,{proof:entry.proof},{pages:true});
+  responseCode(await owner(last.revoke,{confirm:"yes"}),303);
+  assert.equal((await lateWithdrawal()).code,404);
+  assert.equal(db.get("SELECT body FROM memories WHERE id=?",entry.id).body,entry.body);
+  db.run("DELETE FROM memories WHERE id=?",entry.id);
   responseCode(await leaveMemory(owner,read,{memory:"仍有权限的浏览器可以继续"}),303);
   assert.deepEqual({...db.get("SELECT approved,body FROM memories WHERE space=?",id)},{approved:1,body:"仍有权限的浏览器可以继续"});
 });
