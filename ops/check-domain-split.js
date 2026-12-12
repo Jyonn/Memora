@@ -59,7 +59,7 @@ export async function checkSplit({dns,fetchPage,opening=false}, report=console.l
     });
     const api=(path,options)=>fetchPage(appHost+"/api/v1/"+path,options);
     const exact=reply=>reply.headers.get("access-control-allow-origin")===origin&&reply.headers.get("access-control-allow-credentials")==="true";
-    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],["memorials/________________/access",404],["memorials/________________/photos/________________?size=full",404]]) {
+    for (const [path,code] of [["spaces/mine",401],["spaces/new",401],["memorials/________________/access",404],["memorials/________________/memories",404],["memorials/________________/photos/________________?size=full",404]]) {
       await check("Anonymous Pages request is denied: "+path,async()=>{
         const reply=await api(path,{headers:{Origin:origin}});
         return reply.status===code&&exact(reply)&&reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie")&&

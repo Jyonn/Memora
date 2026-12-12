@@ -168,7 +168,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
-    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album|access))?$/);
+    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|memories|album|access))?$/);
     const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
     const sharing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/invites(?:\/(create)|\/([A-Za-z\d_-]{16})\/(show|revoke))?$/);
     const route = sharing?[sharing[2]||sharing[4]?"POST":"GET","/api/space-invites"]:editing?[editing[2]?"POST":"GET","/api/space-story"]:
@@ -449,6 +449,14 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const nonce = token(12);
       return [expires,nonce,reportProof(id,expires,nonce,photo)].join(".");
     }
+    function displayedMemories(id,requested) {
+      const perPage = 12;
+      const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",id).n;
+      const pages = Math.max(1,Math.ceil(total/perPage));
+      const page = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
+      const items = db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",id,perPage,(page-1)*perPage);
+      return {items,page,pages,total};
+    }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
       const publicShare = !preview && !pilot && s.visibility==="public" && method!=="POST" && code===200 ?
@@ -456,14 +464,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const reportExpires = Date.now()+dayMs;
       const reportTicket = preview?"":reportFormTicket(s.id,reportExpires);
       const light=preview?null:lightStatus(s.id,now);
-      const perPage = 12;
-      const total = db.get("SELECT count(*) AS n FROM memories WHERE space=? AND approved=1",s.id).n;
-      const pages = Math.max(1,Math.ceil(total/perPage));
-      const requested = url.searchParams.get("memories") || "";
-      const memoryPage = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
+      const {items,pages,page:memoryPage}=displayedMemories(s.id,url.searchParams.get("memories")||"");
       return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
         owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
-        memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
+        memories:items,
         memoryPage,pages, submission:preview?"":token(), memoryScope:preview?null:memoryAudience(s),
         reportTicket,publicShare,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
@@ -563,6 +567,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           res.writeHead(204);
           return res.end();
         }
+        if (action==="memories") {
+          if (!privateReading) return noAccess();
+          return apiReply(200,displayedMemories(id,url.searchParams.get("page")||""));
+        }
         if (action==="light") {
           if (!privateReading||!lightMemorial(id,await getForm(),{privateOnly:true})) return noAccess();
           return apiReply(200,{lit:true});
@@ -602,10 +610,11 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
             detail:index>=0?{photo:summary(photos[index]),hasPreview:Boolean(photos[index].preview),number:index+1,previous:photos[index-1]?.id||null,next:photos[index+1]?.id||null}:null});
         }
         const cover=photos.find(photo=>photo.cover);
+        const memories=db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 4",id);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
-          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true}:{}),
+          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true,hasMoreMemories:memories.length>3}:{}),
           cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
-          memories:db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 3",id)});
+          memories:memories.slice(0,3)});
       }
       if (path==="/api/invites/visit" && api) {
         res.setHeader("Referrer-Policy","no-referrer");

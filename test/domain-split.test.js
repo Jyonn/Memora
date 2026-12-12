@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {checkSplit} from "../ops/check-domain-split.js";
 
-function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, missingWrite=false, wrongWriteOrigin=false}={}) {
+function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=false, missingPolicy=false, leakedPhoto=false, leakedMemory=false, missingWrite=false, wrongWriteOrigin=false}={}) {
   const calls=[], output=[];
   const web="https://memora.jyonn.space";
   const authority=["f1g1ns1.dnspod.net","f1g1ns2.dnspod.net"];
@@ -29,7 +29,10 @@ function setup({wrongDns=false, wrongOrigin=false, unsafeSession=false, opening=
     if (headers.Origin===web) {
       const http={"access-control-allow-origin":web,"access-control-allow-credentials":"true","cache-control":"no-store"};
       if (opening&&url.includes("/api/v1/spaces/")) return Response.json({error:"login required"},{status:401,headers:http});
-      if (opening&&url.includes("/api/v1/memorials/")) return Response.json({error:"not found"},{status:leakedPhoto&&url.includes("/photos/")?200:404,headers:http});
+      if (opening&&url.includes("/api/v1/memorials/")) {
+        const leaked=leakedPhoto&&url.includes("/photos/")||leakedMemory&&url.endsWith("/memories");
+        return Response.json({error:"not found"},{status:leaked?200:404,headers:http});
+      }
       if (unsafeSession) http["set-cookie"]="not-a-real-cookie";
       return Response.json({authenticated:false},{headers:http});
     }
@@ -56,7 +59,7 @@ test("an interactive launch checks data disclosure and CORS preflights without p
   assert.equal(await ready.run(),true);
   assert.equal(ready.calls.filter(x=>x.method==="OPTIONS").length,10);
   assert.ok(ready.calls.every(x=>x.method===undefined||x.method==="OPTIONS"));
-  for (const option of ["missingPolicy","leakedPhoto","missingWrite","wrongWriteOrigin"]) {
+  for (const option of ["missingPolicy","leakedPhoto","leakedMemory","missingWrite","wrongWriteOrigin"]) {
     const check=setup({opening:true,[option]:true});
     assert.equal(await check.run(),false,option);
     assert.equal(check.output.filter(line=>line.startsWith("PENDING")).length,1,option);

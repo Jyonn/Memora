@@ -1467,6 +1467,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
     for (const [body,approved] of [["已经审核的合成回忆",1],["不应展示的合成回忆",0]]) {
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
     }
+    for (let n=1;n<=13;n++) db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,1,?)",token(12),id,"验收亲友","可翻阅的合成回忆 "+n,now-n);
+    db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,-1,?)",token(12),id,"验收亲友","不应展示的暂停回忆",now+1);
   } finally {db.close();}
   const sharing=webOrigin+"/sharing/#"+id;
   await page.goto(webOrigin+"/spaces/");
@@ -1601,6 +1603,38 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await openAlbum.evaluate(link=>document.activeElement===link),true);
   assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
   assert.equal(outsider.url(),reading);
+  const memoryUrl=origin+"/api/v1/memorials/"+id+"/memories?page=";
+  assert.equal(observed.some(url=>url.startsWith(memoryUrl)),false);
+  await draft.fill("翻阅亲友回忆时保留这一段草稿。");
+  const memoryHeading=outsider.getByRole("heading",{name:"亲友留下的回忆",exact:true});
+  const allMemories=outsider.getByRole("button",{name:"翻阅全部回忆"});
+  await allMemories.focus();
+  await outsider.keyboard.press("Enter");
+  await outsider.getByRole("status").filter({hasText:"共 14 条回忆 · 第 1 / 2 页"}).waitFor();
+  assert.equal(await memoryHeading.evaluate(heading=>heading===document.activeElement),true);
+  const olderMemories=outsider.getByRole("button",{name:"更早的回忆"});
+  await outsider.route(memoryUrl+"2",route=>route.abort(),{times:1});
+  await olderMemories.focus();
+  await outsider.keyboard.press("Enter");
+  await outsider.getByRole("alert").filter({hasText:"没能加载这一页"}).waitFor();
+  assert.equal(await outsider.getByRole("status").filter({hasText:"第 1 / 2 页"}).isVisible(),true);
+  assert.equal(await olderMemories.evaluate(button=>button===document.activeElement),true);
+  assert.equal(await outsider.getByText("可翻阅的合成回忆 1",{exact:true}).isVisible(),true);
+  await outsider.keyboard.press("Enter");
+  await outsider.getByRole("status").filter({hasText:"第 2 / 2 页"}).waitFor();
+  await outsider.getByText("可翻阅的合成回忆 13",{exact:true}).waitFor();
+  assert.equal(await outsider.getByText("可翻阅的合成回忆 1",{exact:true}).count(),0);
+  assert.equal(await outsider.getByText("不应展示的暂停回忆",{exact:true}).count(),0);
+  assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
+  await checkLargeText(outsider,"Pages older memories");
+  await checkAccessibility(outsider);
+  await outsider.getByRole("button",{name:"较新的回忆"}).click();
+  await outsider.getByRole("status").filter({hasText:"第 1 / 2 页"}).waitFor();
+  await outsider.getByRole("button",{name:"只看最近的回忆"}).click();
+  await allMemories.waitFor();
+  assert.equal(await outsider.getByText("可翻阅的合成回忆 3",{exact:true}).count(),0);
+  assert.equal(await draft.inputValue(),"翻阅亲友回忆时保留这一段草稿。");
+  assert.equal(outsider.url(),reading);
   await draft.fill("合成访客写下的回忆。🌿");
   await author.fill("合成访客");
   const lost=dropNextPostReply("/api/v1/memorials/"+id+"/memory");
@@ -1680,8 +1714,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByText("撤销这条邀请",{exact:true}).click();
   await page.getByRole("button",{name:"确认撤销"}).click();
   await page.getByText("没有有效邀请。",{exact:true}).waitFor();
-  await submitMemory.click();
-  await outsider.getByRole("alert").filter({hasText:"现在无法提交回忆"}).waitFor();
+  await allMemories.click();
+  await outsider.getByRole("alert").filter({hasText:"现在无法翻阅回忆"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.equal(await outsider.locator(".pages-reading img").count(),0);
   assert.equal(await outsider.getByLabel("你写的回忆").inputValue(),"这段未提交的文字留给自己复制。");

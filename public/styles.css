@@ -277,6 +277,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .pages-reading .reading-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pages-reading .reading-print { padding: .35rem; border: 1px solid var(--line); background: var(--ivory); }
 .pages-reading :is(.entry-list,.photo-grid) + .button { margin-top: .85rem; }
+.pages-reading .memorial-section > [role="status"]:not(:empty) { margin-top: .7rem; }
+.pages-reading .memorial-section > .receipt-pagination:empty { display: none; }
+.pages-reading .memorial-section > .receipt-pagination .page-actions { margin-block: 0; }
 .pages-reading .reading-write { margin-block: 1.5rem 2rem; padding-block: .55rem 1.15rem; }
 .pages-reading .pen-form { margin-top: .85rem; }
 .reading-album { margin-top: 1.25rem; padding: clamp(.9rem,3vw,1.6rem); border: 1px solid var(--line); background: var(--ivory); }

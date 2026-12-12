@@ -196,6 +196,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   const invisible=await query();
   responseCode(invisible,404);
   responseCode(await query("/access"),404);
+  responseCode(await query("/memories"),404);
   assert.doesNotMatch(await invisible.text(),/不透露|允许展示/);
   responseCode(await query("/photos/"+photo),404);
   responseCode(await query("/photos/"+photo+"?size=full"),404);
@@ -226,6 +227,26 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.deepEqual(reading.cover,{id:photo,caption:"合成照片",description:""});
   assert.deepEqual(reading.photos,[reading.cover]);
   assert.deepEqual(reading.memories,[{author:"验收亲友",body:"允许展示的回忆",created:1}]);
+  assert.equal(reading.hasMoreMemories,false);
+  const more=openStore(dbPath);
+  try {
+    for (let n=1;n<=13;n++) more.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,1,?)",token(12),id,"验收亲友","可读回忆 "+n,n+1);
+    more.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,-1,?)",token(12),id,"验收亲友","不展示的暂停回忆",99);
+  } finally {more.close();}
+  const latest=await (await query("",cookie)).json();
+  assert.equal(latest.hasMoreMemories,true);
+  assert.deepEqual(latest.memories.map(item=>item.body),["可读回忆 13","可读回忆 12","可读回忆 11"]);
+  const firstMemories=await query("/memories?page=1",cookie);
+  assert.equal(firstMemories.headers.get("cache-control"),"no-store");
+  assert.equal(firstMemories.headers.get("referrer-policy"),"no-referrer");
+  const firstPage=await firstMemories.json();
+  assert.deepEqual([firstPage.page,firstPage.pages,firstPage.total],[1,2,14]);
+  assert.deepEqual(firstPage.items.map(item=>item.body),Array.from({length:12},(_,i)=>"可读回忆 "+(13-i)));
+  assert.deepEqual(Object.keys(firstPage.items[0]),["author","body","created"]);
+  const older=await (await query("/memories?page=999",cookie)).json();
+  assert.deepEqual([older.page,older.pages,older.total],[2,2,14]);
+  assert.deepEqual(older.items.map(item=>item.body),["可读回忆 1","允许展示的回忆"]);
+  responseCode(await query("/memories",cookie,"https://unrelated.example.org"),403);
   const form={memory:"只交给家人审阅的文字",author:"合成署名",submission:reading.composer.submission,memory_scope:reading.composer.proof};
   responseCode(await submit(form),404);
   responseCode(await submit(form,cookie,"https://unrelated.example.org"),403);
@@ -289,6 +310,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await query("/photos/"+photo+"?size=preview",cookie),404);
   responseCode(await query("/album?photo="+photo,cookie),404);
   responseCode(await query("/access",cookie),404);
+  responseCode(await query("/memories?page=2",cookie),404);
   responseCode(await light(cookie),404);
   responseCode(await submit({...form,submission:next.submission},cookie),404);
 });

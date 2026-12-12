@@ -459,6 +459,85 @@ if (reading) {
     composer={draft,dispose:()=>window.removeEventListener("beforeunload",preventLoss)};
     return wrap;
   }
+  function memoryReading(data,id,controller,current) {
+    const panel=section("亲友留下的回忆"), heading=panel.firstElementChild;
+    const entries=node("div"), controls=node("div",undefined,"receipt-pagination"), progress=node("p",undefined,"quiet");
+    const problem=node("p",undefined,"notice error");
+    heading.tabIndex=-1;
+    progress.setAttribute("role","status");
+    problem.setAttribute("role","alert");
+    problem.hidden=true;
+    panel.append(entries,progress,problem,controls);
+    let busy=false;
+    function display(items) {
+      if (!items.length) {entries.replaceChildren(node("p","还没有展示的回忆。","quiet"));return;}
+      const list=node("ul",undefined,"entry-list");
+      for (const memory of items) {
+        const item=node("li"), byline=node("div");
+        byline.append(node("strong",memory.author),node("span",date.format(memory.created),"quiet"));
+        item.append(byline,node("p",memory.body,"reading-prose"));
+        list.append(item);
+      }
+      entries.replaceChildren(list);
+    }
+    function action(label,page,collapse=false) {
+      const button=node("button",label,"button outline");
+      button.type="button";
+      button.addEventListener("click",()=>open(page,collapse,button));
+      return button;
+    }
+    function preview(items,hasMore) {
+      display(items);
+      progress.textContent="";
+      controls.replaceChildren();
+      if (hasMore) controls.append(action("翻阅全部回忆",1));
+    }
+    async function open(page,collapse,trigger) {
+      if (busy) return;
+      busy=true;
+      const buttons=[...controls.querySelectorAll("button")];
+      const previousPosition=progress.textContent;
+      for (const button of buttons) button.setAttribute("aria-disabled","true");
+      problem.hidden=true;
+      progress.textContent="正在加载回忆。";
+      try {
+        const response=await request(id+"/memories?page="+page,controller);
+        if (current!==revision||controller.signal.aborted) return;
+        if (response.status===404) {
+          closeRestricted("现在无法翻阅回忆。请重新打开亲友发来的邀请。");
+          return;
+        }
+        if (!response.ok) throw new Error("Memories unavailable");
+        const result=await response.json();
+        if (current!==revision||controller.signal.aborted) return;
+        if (!Array.isArray(result.items)||![result.page,result.pages,result.total].every(Number.isInteger)) throw new Error("Invalid memory page");
+        const moveFocus=document.activeElement===trigger;
+        if (collapse) {
+          preview(result.items.slice(0,3),result.total>3);
+        } else {
+          display(result.items);
+          const navigation=node("nav",undefined,"page-actions");
+          navigation.setAttribute("aria-label","翻阅亲友回忆");
+          if (result.page>1) navigation.append(action("较新的回忆",result.page-1));
+          if (result.page<result.pages) navigation.append(action("更早的回忆",result.page+1));
+          navigation.append(action("只看最近的回忆",1,true));
+          controls.replaceChildren(navigation);
+          progress.textContent=result.total?"共 "+result.total+" 条回忆 · 第 "+result.page+" / "+result.pages+" 页":"";
+        }
+        if (moveFocus) heading.focus();
+      } catch {
+        if (current!==revision||controller.signal.aborted) return;
+        progress.textContent=previousPosition;
+        problem.textContent="没能加载这一页。你可以重试，正在写的文字不会受影响。";
+        problem.hidden=false;
+      } finally {
+        busy=false;
+        for (const button of buttons) button.removeAttribute("aria-disabled");
+      }
+    }
+    preview(data.memories,data.hasMoreMemories===true);
+    return panel;
+  }
   function render(data,id,controller,current) {
     const base=api+"/m/"+id;
     title.textContent=data.name;
@@ -497,17 +576,7 @@ if (reading) {
     else album.append(node("p","这里还没有照片。","quiet"));
     body.append(album);
     if (typeof data.light?.lit==="boolean") body.append(lamp(data.light,id,controller,current,base));
-    const memories=section("亲友留下的回忆");
-    if (data.memories.length) {
-      const entries=node("ul",undefined,"entry-list");
-      for (const memory of data.memories) {
-        const item=node("li"), heading=node("div");
-        heading.append(node("strong",memory.author),node("span",date.format(memory.created),"quiet"));
-        item.append(heading,node("p",memory.body,"reading-prose"));
-        entries.append(item);
-      }
-      memories.append(entries);
-    } else memories.append(node("p","还没有展示的回忆。","quiet"));
+    const memories=memoryReading(data,id,controller,current);
     if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     body.append(memories);
     if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,base));
