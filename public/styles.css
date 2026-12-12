@@ -36,6 +36,7 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 :focus-visible { outline: 2px solid var(--forest-deep); outline-offset: 4px; }
 #main:focus { outline: none; }
 [hidden] { display: none !important; }
+.history-check { padding-block: 2rem; color: var(--muted); }
 .shell { width: min(100% - 7rem, 78rem); margin-inline: auto; }
 .skip { position: absolute; z-index: 5; padding: .65rem 1rem; inset: .4rem auto auto .4rem; background: var(--forest); color: var(--ivory); transform: translateY(-160%); }
 .skip:focus { transform: none; color: var(--ivory); }

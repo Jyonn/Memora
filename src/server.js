@@ -164,12 +164,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     res.setHeader("X-Robots-Tag","noindex, nofollow");
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
-    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false} = {}) {
+    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false, resume} = {}) {
       const allowed = index && !development && !pilot;
+      const managed = method==="POST" && path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
+      const recheck = method==="GET" && status===200 && (email || /^\/m\//.test(path) || path==="/login/code") ? "reload" :
+        resume || (managed && email && status<400 ? "/spaces/"+managed[1]+"/edit?section="+sectionFor(managed[2]) : "");
       if (localPhoto) res.setHeader("Content-Security-Policy",contentPolicy.replace("img-src 'self';","img-src 'self' blob:;"));
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal}));
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
@@ -236,7 +239,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         handover:section==="handover"?db.get("SELECT id,recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
         team:section==="team"?db.all("SELECT id,recipient,expires,accepted FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[],
         status:result,...extra,
-      }),code,{localPhoto:section==="photos"});
+      }),code,{localPhoto:section==="photos",resume:method==="POST"?"/spaces/"+s.id+"/edit?section="+section:undefined});
     }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
@@ -258,7 +261,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         lit:!preview && browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
         lightNotice:!preview && url.searchParams.get("done")==="light",
         status:preview || url.searchParams.get("done")==="light"?"":status(),...extra,
-      }),code,{index:!preview && s.visibility==="public",reading:true});
+      }),code,{index:!preview && s.visibility==="public",reading:true,resume:method==="POST"?"/m/"+s.id:undefined});
     }
     async function getForm() {
       const type = req.headers["content-type"] || "";

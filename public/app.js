@@ -1,3 +1,21 @@
+const historyPage = document.querySelector("[data-history-recheck]");
+if (historyPage) {
+  const historyMessage = document.querySelector("[data-history-message]");
+  function shelterHistory() {
+    historyPage.hidden = true;
+    historyMessage.hidden = false;
+    document.title = "念归";
+  }
+  window.addEventListener("pagehide",shelterHistory);
+  window.addEventListener("pageshow",event=>{
+    if (!event.persisted) return;
+    shelterHistory();
+    const destination = historyPage.dataset.historyRecheck;
+    if (destination==="reload") location.reload();
+    else if (/^\/(?:m|spaces)\/[A-Za-z\d_-]{16}(?:\/edit\?section=[a-z]+)?$/.test(destination)) location.replace(destination);
+  });
+}
+
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const source = document.getElementById(button.dataset.copy);

@@ -629,8 +629,22 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("heading",{name:"访问与邀请",exact:true}).waitFor();
   await family.getByRole("link",{name:"撤销这条邀请"}).click();
   await family.getByRole("heading",{name:"撤销这条邀请？"}).waitFor();
+  const historyTab = await friendContext.newPage();
+  await historyTab.goto(origin+memorial);
+  await historyTab.getByRole("heading",{name:"周静宜",exact:true}).waitFor();
+  await historyTab.goto(origin+"/privacy");
   await family.getByRole("button",{name:"确认撤销"}).click();
-  assert.equal((await friend.goto(origin+memorial)).status(),404);
+  await family.getByRole("status").filter({hasText:"邀请已撤销"}).waitFor();
+  await historyTab.goBack();
+  await historyTab.getByRole("heading",{name:"现在无法打开纪念空间。"}).waitFor();
+  await historyTab.close();
+  const rechecked = friend.waitForResponse(response=>response.request().isNavigationRequest() && new URL(response.url()).pathname===memorial);
+  await friend.evaluate(()=>{
+    window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
+    if (!document.querySelector("#main").hidden || document.title!=="念归") throw new Error("Previous memorial remained visible");
+    window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+  });
+  assert.equal((await rechecked).status(),404);
   await friend.getByRole("heading",{name:"现在无法打开纪念空间。"}).waitFor();
   assert.equal(await localDraft.count(),0);
   assert.equal(await friend.getByText("不会送出的本地文字。").count(),0);

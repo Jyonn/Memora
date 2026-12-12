@@ -354,12 +354,15 @@ test("private content and photos are protected; guests can remember and lose acc
   assert.deepEqual(previewResponse.headers.getSetCookie(),[]);
   const visitorView = await previewResponse.text();
   assert.match(visitorView,/访客预览/);
+  assert.match(visitorView,/data-history-recheck="reload"/);
   assert.match(visitorView,/春日还是会想你/);
   assert.doesNotMatch(visitorView,/待审核的回忆|data-memory-form|我的回忆|管理空间|这条留言现在会展示/);
   const previewAlbum = base+"/preview/album/"+photoId;
   const visiblePhoto = await owner(previewAlbum);
   responseCode(visiblePhoto,200);
-  assert.match(await visiblePhoto.text(),new RegExp(base+"/preview#print-"+photoId));
+  const previewMarkup = await visiblePhoto.text();
+  assert.match(previewMarkup,new RegExp(base+"/preview#print-"+photoId));
+  assert.match(previewMarkup,/data-history-recheck="reload"/);
   responseCode(await guest(base+"/preview"),404);
   responseCode(await guest(previewAlbum),404);
   responseCode(await owner(base+"/preview/memory",{memory:"不得提交"}),404);
