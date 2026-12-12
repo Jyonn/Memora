@@ -46,6 +46,8 @@ export async function recover({snapshot, current, output}) {
     }
     const live = candidate.prepare("PRAGMA policy.table_info(spaces)").all().some(column=>column.name==="deleted_at") ? "active_spaces" : "spaces";
     const photoPosition = candidate.prepare("PRAGMA policy.table_info(photos)").all().some(column=>column.name==="position") ? "current.position" : "NULL";
+    const reportDelivery = candidate.prepare("SELECT 1 FROM policy.sqlite_schema WHERE type='table' AND name='report_delivery'").get() ?
+      "INSERT INTO report_delivery SELECT current.* FROM policy.report_delivery current JOIN reports report ON report.id=current.report;" : "";
     const notInSnapshot = candidate.prepare(`
       SELECT
         (SELECT count(*) FROM policy.${live} new WHERE NOT EXISTS(SELECT 1 FROM active_spaces old WHERE old.id=new.id)) AS spaces,
@@ -86,6 +88,7 @@ export async function recover({snapshot, current, output}) {
       DELETE FROM reports;
       INSERT INTO reports SELECT current.* FROM policy.reports current JOIN spaces space ON space.id=current.space;
       INSERT INTO report_reviews SELECT current.* FROM policy.report_reviews current JOIN reports report ON report.id=current.report;
+      ${reportDelivery}
       DELETE FROM frienden_accounts;
       DELETE FROM accounts;
       INSERT INTO accounts SELECT email FROM policy.accounts;

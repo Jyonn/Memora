@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { archivePage } from "./archive.js";
+import { reportDelivery } from "./report-delivery.js";
 import { openStore, purgeDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { DeliveryError, makeMailer } from "./mail.js";
@@ -93,6 +94,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const pilot = stage==="pilot";
   if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
   const db = openStore(dbPath);
+  const deliveries = notifyReport ? reportDelivery(db,notifyReport) : null;
   try {
     db.transaction(()=>{
       const persistedStage = db.get("SELECT stage FROM installation WHERE slot=1").stage;
@@ -1090,14 +1092,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             limit("report-ip",client,10,3600000,now);
             const report = token(12);
             db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,now);
+            if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,now);
             if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
             return report;
           });
           if (!reportId) return finish();
-          if (notifyReport) {
-            try { await notifyReport(reportId,id); }
-            catch { console.error("Report notification failed:",reportId); }
-          }
+          deliveries?.kick();
           return finish();
         }
         return notFound();
@@ -1116,9 +1116,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const cleanup = setInterval(()=>{
     try { purgeDeletedSpaces(db); }
     catch (error) { console.error("Pending space cleanup failed:",error.code||error.name); }
+    deliveries?.kick();
   },purgeInterval);
   cleanup.unref();
-  return {server,close:()=>{clearInterval(cleanup);db.close();}};
+  return {server,close:()=>{clearInterval(cleanup);deliveries?.stop();db.close();}};
 }
 
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }
@@ -1143,7 +1144,7 @@ function start(env) {
   const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
     trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
-    notifyReport:production?(reportId,spaceId)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,
+    notifyReport:production?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,
   });
   app.server.listen(port,host,()=>console.log("念归："+origin));
   for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>app.server.close(()=>app.close()));

@@ -121,6 +121,12 @@ function initialize(db) {
       report TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS report_submission_expiry ON report_submissions(expires);
+    CREATE TABLE IF NOT EXISTS report_delivery (
+      report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+      attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+      first_attempt INTEGER, accepted INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS report_delivery_due ON report_delivery(next_at) WHERE accepted IS NULL;
     CREATE TABLE IF NOT EXISTS limits (
       bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires INTEGER NOT NULL
     );

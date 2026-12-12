@@ -473,7 +473,9 @@ test("operators can restrict and release sharing; an independent backup preserve
 test("a feedback retry is private and only queues a single report and notification",async t=>{
   const temp = await mkdtemp(join(tmpdir(),"memora-report-retry-"));
   const dbPath = join(temp,"memora.sqlite"), notified = [];
-  const {client,outbox} = await setup(t,{dbPath,notifyReport:id=>notified.push(id)});
+  let confirmDelivery;
+  const pendingDelivery = new Promise(resolve=>{confirmDelivery = resolve;});
+  const {client,outbox} = await setup(t,{dbPath,notifyReport:id=>{notified.push(id);return pendingDelivery;}});
   const db = openStore(dbPath);
   t.after(()=>{db.close(); return rm(temp,{recursive:true,force:true});});
   const owner = client(), guest = client(), outsider = client(), email = addresses[0];
@@ -501,6 +503,8 @@ test("a feedback retry is private and only queues a single report and notificati
   assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
   assert.equal(db.get("SELECT reason FROM reports").reason,form.reason);
   assert.equal(notified.length,1);
+  assert.deepEqual({...db.get("SELECT attempts,accepted FROM report_delivery")},{attempts:1,accepted:null});
+  confirmDelivery();
   assert.doesNotMatch(await (await owner(read)).text(),/这张照片里有不适合公开的内容/);
   const revoke = markup.match(/href="([^"]+\/revoke)"/)[1];
   responseCode(await owner(revoke,{confirm:"yes"}),303);
