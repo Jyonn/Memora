@@ -593,6 +593,8 @@ test("operators can restrict and release sharing; an independent backup preserve
   responseCode(await guest(path),200);
   await run("ops/reports.js",["restrict-report",entry.id]);
   responseCode(await guest(path),404);
+  responseCode(await owner(base+"/preview/public"),404);
+  responseCode(await owner(base+"/preview"),200);
   responseCode(await guest(invite,{}),404);
   assert.equal(JSON.parse((await run("ops/reports.js",["show",entry.id])).stdout).restricted,1);
   assert.equal(JSON.parse((await run("ops/reports.js",["list"])).stdout).length,2);
@@ -897,6 +899,68 @@ test("a public confirmation cannot approve a changed version or undo a later pri
   responseCode(await owner(action,{visibility:"private"}),303);
   responseCode(await owner(action,current),409);
   responseCode(await visitor(path),404);
+  const beforePrivateSave = await preview();
+  responseCode(await owner(action,{visibility:"private"}),303);
+  responseCode(await owner(action,beforePrivateSave),409);
+  responseCode(await visitor(path),404);
+});
+
+test("a prospective public preview shows the reviewed inventory without granting, indexing, or submitting",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner=client(), guest=client(), anonymous=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"一家人的合成纪念",years:"1950–2020",story:"会公开的故事"})).split("/edit")[0];
+  const read=base.replace("/spaces/","/m/"), action=base+"/visibility", prospective=base+"/preview/public";
+  const png=await sharp({create:{width:12,height:12,channels:3,background:"#789"}}).png().toBuffer();
+  const photo=new FormData();
+  photo.set("photo",new Blob([png]),"fixture.png");
+  photo.set("caption","会公开的照片");
+  responseCode(await owner(base+"/photos",photo),303);
+  const privateInvite = await issueInvite(owner,base,{label:"不公开的备注"});
+  const invitation=(await privateInvite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invitation,{}),303);
+  responseCode(await owner(read+"/memory",{memory:"已经展示的回忆"}),303);
+  responseCode(await guest(read+"/memory",{memory:"这一段先不公开"}),303);
+  const gate=await owner(action,{visibility:"public"});
+  const check=await gate.text();
+  assert.match(check,/1 张照片，包括说明和画面描述/);
+  assert.match(check,/已展示回忆<\/dt><dd>1 段/);
+  assert.match(check,/1 段待审核回忆不会公开/);
+  assert.doesNotMatch(check,/这一段先不公开|不公开的备注/);
+  assert.ok(check.includes('href="'+prospective+'"'));
+  const preview=await owner(prospective);
+  responseCode(preview,200);
+  assert.match(preview.headers.get("x-robots-tag"),/^noindex/);
+  assert.equal(preview.headers.get("cache-control"),"no-store");
+  assert.equal(preview.headers.get("referrer-policy"),"no-referrer");
+  assert.deepEqual(preview.headers.getSetCookie(),[]);
+  const contents=await preview.text();
+  assert.match(contents,/公开后预览/);
+  assert.match(contents,/公开纪念空间/);
+  assert.match(contents,/已经展示的回忆/);
+  assert.doesNotMatch(contents,/这一段先不公开|不公开的备注|data-memory-form|data-light-form|data-report-form/);
+  const album=contents.match(/href="([^"]+\/preview\/public\/album\/[^"]+)"/)[1];
+  assert.match(await (await owner(album)).text(),/公开后预览/);
+  for (const browser of [guest,anonymous]) {
+    responseCode(await browser(prospective),404);
+    responseCode(await browser(album),404);
+  }
+  responseCode(await owner(prospective+"/memory",{memory:"预览不可提交"}),404);
+  responseCode(await anonymous(read),404);
+  assert.ok(!(await (await anonymous("/sitemap.xml")).text()).includes(read));
+  const old=disclosureForm(check);
+  const queue=await (await owner(base+"/edit?section=moderation")).text();
+  const approve=queue.match(/action="([^"]+\/approve)"/)[1];
+  responseCode(await owner(approve,{review_scope:"private"}),303);
+  responseCode(await owner(action,old),409);
+  responseCode(await anonymous(read),404);
+  const current=await (await owner(action,{visibility:"public"})).text();
+  assert.match(current,/已展示回忆<\/dt><dd>2 段/);
+  responseCode(await owner(action,disclosureForm(current)),303);
+  const live=await anonymous(read);
+  assert.match(live.headers.get("x-robots-tag"),/^index/);
+  assert.match(await live.text(),/这一段先不公开/);
 });
 
 test("album batches are atomic and ordered; only the owner can edit or remove an image", async(t)=>{
@@ -1310,6 +1374,8 @@ test("closed trial organizer admission is separate from private guest access and
   const base = edit.replace(/\/edit$/,"");
   const memorial = base.replace("/spaces/","/m/");
   responseCode(await owner(base+"/visibility",{visibility:"public"}),403);
+  responseCode(await owner(base+"/preview/public"),404);
+  responseCode(await owner(base+"/preview"),200);
   assert.doesNotMatch(await (await owner(edit+"?section=sharing")).text(),/value="public"/);
   responseCode(await owner(base+"/handover",{email:addresses[1]}),400);
   const invite = await issueInvite(owner,base,{days:"7"});

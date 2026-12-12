@@ -281,6 +281,13 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .privacy-contact { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.65fr); gap: .45rem .95rem; border-block: 1px solid var(--line); margin-block: .7rem 1.7rem; padding-block: .85rem; }
 .privacy-contact dt { color: var(--muted); }
 .privacy-contact dd { margin: 0; overflow-wrap: anywhere; }
+.public-review { border-block: 1px solid var(--line); padding-block: .85rem; margin-block: 1.35rem 1.05rem; }
+.public-review h2 { font-size: 1.55rem; }
+.public-review dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .38rem 1rem; margin: .55rem 0 .9rem; }
+.public-review dl > div { border-bottom: 1px solid var(--line); padding-block: .38rem; }
+.public-review dt { color: var(--muted); font-size: .87rem; }
+.public-review dd { margin: .18rem 0 0; overflow-wrap: anywhere; }
+.public-review .button { margin-top: .78rem; }
 .light-panel { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); color: #fff2dc; background: #202b34; border: 1px solid #47515a; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
 .light-photo { position: relative; min-height: 12.5rem; background: #252d35; }
 .light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 50%; opacity: .67; }

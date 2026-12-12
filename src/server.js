@@ -74,7 +74,7 @@ const choose = (form) => ({
 });
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 const inviteDays = new Set(["1","7","30"]);
-const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
+const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["publication-review-v2",s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
 const collaborationApproval = (secret,request,session,expires) =>
@@ -735,14 +735,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!stillAuthorized()) throw new InputError("管理权限已改变，请返回我的空间。",403);
           return data;
         }
-        function deletionCounts() {
+        function disclosureCounts() {
           return db.get(`SELECT (SELECT count(*) FROM photos WHERE space=?) AS photos,
             (SELECT count(*) FROM memories WHERE space=? AND approved=1) AS published,
             (SELECT count(*) FROM memories WHERE space=? AND approved=0) AS pending`,id,id,id);
         }
         function confirmDeletion(error,code = 200) {
           const expires = String(Date.now()+600000);
-          const counts = deletionCounts();
+          const counts = disclosureCounts();
           return html("确认删除空间",view.confirmSpaceDeletion(s,counts,policy,expires,deletionApproval(secret,s,session,expires,counts),error),code);
         }
         function confirmVisitorClosure(message,code = 200) {
@@ -753,14 +753,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action==="delete") return confirmDeletion();
-          if (action==="preview" || /^preview\/album\/[A-Za-z\d_-]{16}$/.test(action)) {
+          const previewPath = action.match(/^preview(\/public)?(?:\/album\/([A-Za-z\d_-]{16}))?$/);
+          if (previewPath) {
+            const publish = Boolean(previewPath[1]);
+            if (publish && (pilot || db.get("SELECT 1 FROM restrictions WHERE space=?",id))) return notFound();
             res.setHeader("Referrer-Policy","no-referrer");
-            const preview = "/spaces/"+id+"/preview";
-            if (action==="preview") return remembrance(s,{preview});
+            const preview = "/spaces/"+id+"/preview"+(publish?"/public":"");
+            if (!previewPath[2]) return remembrance(publish?{...s,visibility:"public"}:s,{preview,publish});
             const photos = listPhotos(id);
-            const index = photos.findIndex(photo=>photo.id===action.split("/").at(-1));
+            const index = photos.findIndex(photo=>photo.id===previewPath[2]);
             if (index<0) return html("照片无法打开",view.albumUnavailable(s,preview),404);
-            return html("访客预览 · 相册",view.album(s,photos,index,{preview}));
+            return html((publish?"公开后预览":"访客预览")+" · 相册",view.album(s,photos,index,{preview,publish}));
           }
           if (action==="visitors/close") return confirmVisitorClosure();
           if (removeTeam || (action==="team/leave" && role==="collaborator")) {
@@ -859,14 +862,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
           if (pilot && value==="public") throw new InputError("封闭试用期间，空间仅能通过邀请访问。",403);
           const outcome = db.transaction(()=>{
-            s = spaceById(id);
-            if (!s || s.owner!==email) return "gone";
+            if (!stillAuthorized() || s.owner!==email) return "gone";
             if (value==="public" && db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
-            if (value===s.visibility) return "saved";
+            if (value===s.visibility && (value==="public" || pilot)) return "saved";
             if (value==="public") {
               const expires = data.get("confirmation_until") || "";
               const proof = data.get("confirmation_proof") || "";
-              if (!expires && !proof) return "confirm";
+              if (!expires && !proof) {
+                const until = String(Date.now()+600000);
+                return {counts:disclosureCounts(),until,proof:disclosureProof(secret,s,session,until)};
+              }
               if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() ||
                   !/^[a-f0-9]{64}$/.test(proof) || !equals(proof,disclosureProof(secret,s,session,expires))) return "stale";
             }
@@ -877,10 +882,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (outcome==="stale") {
             return html("公开确认已失效",view.retryPublic(s),409);
           }
-          if (outcome==="confirm") {
-            const expires = String(Date.now()+600000);
-            return html("确认公开",view.confirmPublic(s,expires,disclosureProof(secret,s,session,expires)));
-          }
+          if (typeof outcome==="object") return html("确认公开",view.confirmPublic(s,outcome.counts,outcome.until,outcome.proof));
           return after("access");
         }
         if (action==="invites") {
@@ -1076,7 +1078,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const result = db.transaction(()=>{
             if (!stillAuthorized() || s.owner!==email) return "gone";
             if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(approval) ||
-                !equals(approval,deletionApproval(secret,s,session,expires,deletionCounts()))) return "stale";
+                !equals(approval,deletionApproval(secret,s,session,expires,disclosureCounts()))) return "stale";
             if (data.get("confirm")?.trim()!==s.name) return "name";
             const changed = db.run("UPDATE spaces SET deleted_at=?,visibility='private',revision=revision+1,scope_revision=scope_revision+1 WHERE id=? AND owner=? AND name=? AND deleted_at IS NULL",Date.now(),id,email,s.name).changes;
             if (changed) db.run("DELETE FROM story_drafts WHERE scope=?",id);

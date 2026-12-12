@@ -205,12 +205,12 @@ export function confirmPhotoRemoval(s, photo) {
     form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function album(s, photos, index, {example=false,preview} = {}) {
+export function album(s, photos, index, {example=false,preview,publish} = {}) {
   const base = example ? "/example" : "/m/"+s.id, navigation = preview || base, photo = photos[index];
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
     '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
-  return (preview?previewBar(s):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
+  return (preview?previewBar(s,publish):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
     '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(navigation+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
@@ -224,14 +224,24 @@ export function albumUnavailable(s,preview) {
   return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link((preview||"/m/"+s.id)+"#album","返回相册","outline","back"),"narrow");
 }
 
-function previewBar(s) {
-  return '<aside class="visitor-preview" aria-label="访客预览"><div class="shell preview-inner"><div><strong>访客预览</strong><p>这里只展示访客可见的内容，不会改变访问权限。</p></div>'+link("/spaces/"+s.id+"/edit?section=sharing","返回访问与邀请","outline","back")+'</div></aside>';
+function previewBar(s,publish) {
+  const title = publish?"公开后预览":"访客预览";
+  return '<aside class="visitor-preview" aria-label="'+title+'"><div class="shell preview-inner"><div><strong>'+title+'</strong><p>'+
+    (publish?"这里只模拟公开后的页面。预览本身不会公开、分享或被收录。":"这里只展示访客可见的内容，不会改变访问权限。")+
+    '</p></div>'+link("/spaces/"+s.id+"/edit?section=sharing","返回访问与邀请","outline","back")+'</div></aside>';
 }
 
-export function confirmPublic(s, expires, proof) {
+export function confirmPublic(s, counts, expires, proof) {
   const base = "/spaces/"+s.id;
-  return page("确认可见范围","公开纪念空间？","公开后，不需要邀请就能打开这个空间。当前的照片、故事和已通过审核的留言都可能被搜索引擎收录。",
-    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p><a class="text-link" href="'+base+'/preview" target="_blank" rel="noopener">在新标签页预览访客视角</a>'+
+  return page("确认可见范围","公开纪念空间？","任何人都能打开公开空间，不需要邀请。页面可能被搜索引擎收录，也可能被他人转发或保存。",
+    '<section class="public-review" aria-labelledby="public-review-title"><h2 id="public-review-title">本次会公开</h2><dl>'+
+    '<div><dt>纪念的人</dt><dd>'+h(s.name)+(s.years?' <span class="quiet">（'+h(s.years)+'）</span>':"")+'</dd></div>'+
+    '<div><dt>生平故事</dt><dd>'+(s.story?"目前已保存的全文":"尚未填写")+'</dd></div>'+
+    '<div><dt>相册</dt><dd>'+counts.photos+' 张照片'+(counts.photos?"，包括说明和画面描述":"")+'</dd></div>'+
+    '<div><dt>已展示回忆</dt><dd>'+counts.published+' 段</dd></div></dl>'+
+    '<p class="quiet">私人草稿、邀请备注'+(counts.pending?"及 "+counts.pending+" 段待审核回忆":"及待审核回忆")+'不会公开。此后新保存的照片、故事和通过审核的回忆也会对外展示，直到你改回私密。</p>'+
+    '<a class="button outline" href="'+base+'/preview/public" target="_blank" rel="noopener">预览公开后的页面（新标签页）</a></section>'+
+    '<p class="quiet">之后仍可改回私密，但念归无法收回他人已经保存的内容，或让搜索引擎立即删除已有记录。</p>'+
     form(base+'/visibility',hidden("visibility","public")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认公开","primary")+link(base+'/edit?section=sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
 }
 
@@ -456,7 +466,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, preview, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket}) {
+export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -470,7 +480,7 @@ export function memorial(s, {owner, manager, example = false, preview, photos, m
     (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
     '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
-  return (preview?previewBar(s):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
+  return (preview?previewBar(s,publish):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+

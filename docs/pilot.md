@@ -50,3 +50,5 @@
 在有原生 HEIC 解码能力的 macOS WebKit 环境下，可运行 `BROWSER_ENGINE=webkit MEMORA_TEST_HEIC=1 npm run test:browser`，同时检查上传数据和重试。测试图 `test/fixtures/synthetic-family-table.heic` 由自带的虚构示例图 `public/assets/archive-table.webp` 转制，不属于发布包。
 
 - 试用结果尚未取得。Chrome 自动化验证是回归证据，不是可用性测试结果，也不能替代真机、实际邮件和正式 OAuth 回调。
+
+公开场景另用隔离的公开模式和合成空间验收，不切换封闭试用库。让负责人先核对公开清单并取消一次，再公开并用未登录浏览器核对访问，最后改回私密。比较预览与实际可见的正文、照片、已展示和待审核回忆，观察参与者是否明白「改回私密」不会收回外部副本。
