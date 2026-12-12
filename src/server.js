@@ -1,13 +1,13 @@
 import { createServer } from "node:http";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { openStore } from "./store.js";
 import { authorizationUrl, friendenIdentity } from "./frienden.js";
 import { photoLimits, preparePhotos } from "./photos.js";
-import { releaseConfig } from "./release.js";
+import { privateDatabaseFile, runtimeConfig } from "./runtime.js";
 import { currentDraft, saveDraft, discardDraft } from "./story-drafts.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
 import * as view from "./views.js";
@@ -892,25 +892,9 @@ function exportText(space, photos, memories) {
 }
 
 function start(env) {
-  const production = env.NODE_ENV==="production";
-  const port = Number(env.PORT || 4173);
-  const host = env.HOST || "127.0.0.1";
-  const origin = env.APP_ORIGIN || "http://localhost:"+port;
-  const canonical = new URL(origin);
-  if (canonical.origin!==origin) throw new Error("APP_ORIGIN must be an origin without a trailing slash.");
-  const release = releaseConfig(env,canonical);
-  if (production && (canonical.protocol!=="https:" || (env.APP_SECRET||"").length<32 || !env.MAIL_API_KEY || !env.MAIL_FROM || !env.SUPPORT_EMAIL)) {
-    throw new Error("Production requires HTTPS APP_ORIGIN, APP_SECRET, MAIL_API_KEY, MAIL_FROM and SUPPORT_EMAIL.");
-  }
-  if (!production && !["127.0.0.1","::1","localhost"].includes(host)) throw new Error("Development server must only be available on loopback.");
-  const frienden = env.FRIENDEN_CLIENT_ID ? {
-    clientId:env.FRIENDEN_CLIENT_ID,
-    authorize:"https://frienden.jyonn.space/oauth/authorize",
-    api:"https://api.sermo.jyonn.space",
-  } : undefined;
-  if (frienden && !/^[a-z0-9][a-z0-9_-]{1,63}$/.test(frienden.clientId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
-  const dbPath = resolve(env.DATABASE_PATH || "data/memora.sqlite");
+  const {production,port,host,origin,release,frienden,support,dbPath,trustProxy} = runtimeConfig(env);
   process.umask(0o077);
+  if (production) privateDatabaseFile(dbPath);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
   async function mail(to, subject, text) {
     const result = await fetch("https://api.resend.com/emails",{
@@ -921,10 +905,10 @@ function start(env) {
     });
     if (!result.ok) throw new Error("Mail delivery refused");
   }
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support:env.SUPPORT_EMAIL,frienden,...release,
-    trustProxy:production && env.TRUST_PROXY==="1",
+  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,frienden,...release,
+    trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
-    notifyReport:production?(reportId,spaceId)=>mail(env.SUPPORT_EMAIL,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,
+    notifyReport:production?(reportId,spaceId)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。"):undefined,
   });
   app.server.listen(port,host,()=>console.log("念归："+origin));
   for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>app.server.close(()=>app.close()));

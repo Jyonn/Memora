@@ -1,0 +1,63 @@
+import { lstatSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { releaseConfig } from "./release.js";
+import { emailField, InputError } from "./security.js";
+
+const loopback = new Set(["127.0.0.1","::1","localhost"]);
+
+export function privateDatabaseFile(path) {
+  try {
+    const info = lstatSync(path);
+    if (!info.isFile()) throw new Error("DATABASE_PATH must be a regular file, not a link.");
+    if ((info.mode & 0o077)!==0) throw new Error("Database permissions must not allow group or other access.");
+    if (process.getuid && info.uid!==process.getuid()) throw new Error("The database must belong to the service user.");
+    return true;
+  } catch (error) {
+    if (error.code==="ENOENT") return false;
+    throw error;
+  }
+}
+
+function mailAddress(value,label) {
+  if (typeof value!=="string" || /[\r\n]/.test(value)) throw new Error(label+" must be a valid email address.");
+  try { return emailField(new URLSearchParams({email:value})); }
+  catch (err) {
+    if (err instanceof InputError) throw new Error(label+" must be a valid email address.");
+    throw err;
+  }
+}
+
+export function runtimeConfig(env) {
+  const production = env.NODE_ENV==="production";
+  const rawPort = env.PORT || "4173";
+  const port = Number(rawPort);
+  if (!/^\d{1,5}$/.test(rawPort) || !(port>0 && port<=65535)) throw new Error("PORT must be between 1 and 65535.");
+  const host = env.HOST || "127.0.0.1";
+  if (!loopback.has(host)) throw new Error("HOST must be loopback. Expose production only through its HTTPS reverse proxy.");
+  const origin = env.APP_ORIGIN || "http://localhost:"+port;
+  let canonical;
+  try { canonical = new URL(origin); }
+  catch { throw new Error("APP_ORIGIN must be a canonical origin."); }
+  if (canonical.origin!==origin || !["https:","http:"].includes(canonical.protocol)) throw new Error("APP_ORIGIN must be a canonical origin with no path.");
+  const release = releaseConfig(env,canonical);
+  const friendenId = env.FRIENDEN_CLIENT_ID;
+  if (friendenId && !/^[a-z0-9][a-z0-9_-]{1,63}$/.test(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
+  const frienden = friendenId ? {
+    clientId:friendenId,
+    authorize:"https://frienden.jyonn.space/oauth/authorize",
+    api:"https://api.sermo.jyonn.space",
+  } : undefined;
+  if (env.TRUST_PROXY && !["0","1"].includes(env.TRUST_PROXY)) throw new Error("TRUST_PROXY must be 0 or 1.");
+  let support = env.SUPPORT_EMAIL || "";
+  if (production) {
+    if (!isAbsolute(env.DATABASE_PATH)) throw new Error("Production DATABASE_PATH must be absolute.");
+    if ((env.APP_SECRET||"").length<32 || /^replace[-_ ]/i.test(env.APP_SECRET)) throw new Error("Set a randomly generated APP_SECRET of at least 32 characters.");
+    if (!env.MAIL_API_KEY || /\s/.test(env.MAIL_API_KEY)) throw new Error("Set MAIL_API_KEY to the mail provider key.");
+    const from = env.MAIL_FROM || "";
+    const wrapped = from.match(/^[^<>\r\n]+<([^<>\r\n]+)>$/);
+    mailAddress(wrapped?.[1] || from,"MAIL_FROM");
+    support = mailAddress(support,"SUPPORT_EMAIL");
+  }
+  return {production,port,host,origin,release,frienden,support,
+    dbPath:resolve(env.DATABASE_PATH || "data/memora.sqlite"),trustProxy:production && env.TRUST_PROXY==="1"};
+}

@@ -14,6 +14,7 @@
     "backup": "node --env-file-if-exists=.env ops/backup.js",
     "restore": "node ops/restore.js",
     "preflight": "node ops/preflight.js",
+    "check:config": "node --env-file-if-exists=.env ops/check-config.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {

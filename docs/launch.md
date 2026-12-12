@@ -7,7 +7,7 @@
 1. 复制 .env.example 中的配置，设置 NODE_ENV 为 production，并明确设置 RELEASE_STAGE=pilot 或 RELEASE_STAGE=public。APP_ORIGIN 是用户看到的 HTTPS 源，不带尾部斜杠。为 APP_SECRET 生成至少 32 字符的随机值，不纳入 Git，每次部署保留同一正式密钥。轮换后，已发邀请在到期或撤销之前仍可用，但负责人需要明确更换才能再次复制某条旧邀请。将 DATABASE_PATH 设在持久卷，各模式各用一份数据库。
 2. 在 [Resend](https://resend.com/docs/api-reference/emails/send-email) 配置经过验证的发件域、邮件 API 密钥和 MAIL_FROM。SUPPORT_EMAIL 应由实际负责反馈的人值守。用两家邮箱供应商验证验证码的收件、重发与过期体验。
 3. 反向代理只将请求转到本机服务。仅当代理覆盖 X-Real-IP 且应用端口不能被公网绕过时，才开启 TRUST_PROXY；否则应用只使用对端地址。不要记录邀请路径、验证码、访客 Cookie 或上传内容。配置请求体与速率限制；相册一批图最多 24 MiB，代理需给表单额外留空间，随附模板为 25 MiB。
-4. 用包管理器锁定依赖，在发布环境执行 npm ci --omit=dev，再用服务管理器启动 npm start。部署后从站外对正式 HTTPS 域名运行 npm run preflight -- https://你的域名。它只读检查 HTTPS、HSTS、样式资源、登录不显示本地验证码提示，以及未知纪念页不收录、不缓存；用户流程需另用两个独立浏览器走查。
+4. 用包管理器锁定依赖，在发布环境执行 `npm ci --omit=dev`。以服务账号和目标环境变量执行 `npm run check:config`（systemd 启动前也会执行）。检查不会创建数据库、打开端口或调用外部服务；拒绝阶段不匹配、未绑定阶段或权限过宽的已有数据库，也不会显示密钥、邮箱和数据库路径。部署后从站外运行 `npm run preflight -- https://你的域名`，检查 HTTPS、HSTS、样式资源、正式登录不显示本地验证码提示，以及未知纪念页不收录、不缓存；邮件、友间登录和用户流程需另行验收。
 
 ## 备份和恢复
 

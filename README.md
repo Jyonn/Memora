@@ -20,7 +20,7 @@
 
 ## 发布前
 
-参阅 [上线与运维](docs/launch.md)、[腾讯云和友间登录](docs/tencent-frienden.md) 和 [产品与设计基线](docs/design.md)。不能把本地预览直接开到公网；正式配置强制使用 HTTPS 和真实邮件设置。
+参阅 [上线与运维](docs/launch.md)、[腾讯云和友间登录](docs/tencent-frienden.md) 和 [产品与设计基线](docs/design.md)。不能把本地预览直接开到公网；正式配置强制使用 HTTPS 和真实邮件设置，可先运行 `npm run check:config` 做离线检查。
 
 ## 首页素材
 
