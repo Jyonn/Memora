@@ -43,7 +43,7 @@ async function launchNginx(t, {dir, port, upstream, key, crt}) {
     .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/fullchain.pem",`"${crt}"`)
     .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/privkey.pem",`"${key}"`)
     .replaceAll("MEMORA_DOMAIN","127.0.0.1")
-    .replace("127.0.0.1:4173",`127.0.0.1:${upstream}`)
+    .replaceAll("127.0.0.1:4173",`127.0.0.1:${upstream}`)
     .replace("/var/www/acme",`"${dir}"`)
     .replace("/var/log/nginx/memora-error.log",`"${join(dir,"site-error.log")}"`);
   for (const sub of ["body","proxy","fastcgi","uwsgi","scgi"]) await mkdir(join(dir,sub));
