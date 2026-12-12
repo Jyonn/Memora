@@ -124,6 +124,14 @@ const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
   const {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
+  await familyContext.addInitScript(()=>{
+    const actions = window.memoraShareTest = {copies:[],shares:[],rejectCopy:false};
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async value=>{
+      if (actions.rejectCopy) throw new Error("Clipboard unavailable in this test.");
+      actions.copies.push(value);
+    }}});
+    Object.defineProperty(navigator,"share",{configurable:true,value:async options=>{actions.shares.push(options);}});
+  });
   const family = await familyContext.newPage();
   const friendContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const friend = await friendContext.newPage();
@@ -276,12 +284,48 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByRole("button",{name:"确认公开",exact:true}).click();
   await family.getByRole("status").filter({hasText:"访问设置已更新"}).waitFor();
-  const published = await friend.goto(origin+memorial);
+  const publicRegion = family.getByRole("region",{name:"公开地址",exact:true});
+  const publicLink = await publicRegion.getByLabel("纪念空间的公开链接").inputValue();
+  assert.equal(publicLink,origin+memorial);
+  assert.equal(await publicRegion.getByRole("link",{name:"打开公开页（新标签页）"}).getAttribute("href"),publicLink);
+  await family.getByLabel("邀请备注 · 仅你可见").fill("公开时发的合成邀请");
+  await family.getByRole("button",{name:"生成邀请链接"}).click();
+  const inviteLink = await family.getByLabel("复制这条邀请链接").inputValue();
+  assert.notEqual(inviteLink,publicLink);
+  const inviteTools = family.locator(".share-ready [data-share-tools]");
+  await family.waitForLoadState("domcontentloaded");
+  await publicRegion.getByRole("button",{name:"复制公开链接"}).click();
+  await publicRegion.getByRole("status").filter({hasText:"公开链接已复制"}).waitFor();
+  assert.equal(await inviteTools.getByRole("status").textContent(),"");
+  await inviteTools.getByRole("button",{name:"复制链接",exact:true}).click();
+  await inviteTools.getByRole("status").filter({hasText:"邀请链接已复制"}).waitFor();
+  await publicRegion.getByRole("button",{name:"分享公开链接"}).click();
+  await inviteTools.getByRole("button",{name:"发给亲友"}).click();
+  assert.deepEqual(await family.evaluate(()=>window.memoraShareTest.copies),[publicLink,inviteLink]);
+  assert.deepEqual(await family.evaluate(()=>window.memoraShareTest.shares),[
+    {title:"念归 · 公开纪念空间",url:publicLink},{title:"念归 · 亲友邀请",url:inviteLink},
+  ]);
+  await family.evaluate(()=>{window.memoraShareTest.rejectCopy=true;});
+  await publicRegion.getByRole("button",{name:"复制公开链接"}).click();
+  await publicRegion.getByRole("status").filter({hasText:"请手动复制"}).waitFor();
+  assert.equal(await family.evaluate(()=>document.activeElement.id),"public-address");
+  await checkLargeText(family,"Public link with active invitation");
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"sharing-public-mobile.png"),fullPage:true});
+  const published = await friend.goto(publicLink);
   assert.match(await published.headerValue("x-robots-tag"),/^index/);
   await family.getByRole("radio",{name:/^私密/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByText("私密空间",{exact:true}).waitFor();
-  assert.equal((await friend.goto(origin+memorial)).status(),404);
+  assert.equal(await publicRegion.count(),0);
+  assert.equal((await friend.goto(publicLink)).status(),404);
+  await narrow.goto(inviteLink);
+  await narrow.getByRole("button",{name:"打开纪念空间"}).click();
+  await narrow.getByText("私密纪念空间",{exact:true}).waitFor();
+  await family.getByRole("link",{name:"核对并停止访客访问"}).click();
+  await family.getByRole("button",{name:"确认停止访客访问"}).click();
+  await family.getByRole("status").filter({hasText:"已停止访客访问"}).waitFor();
+  assert.equal((await narrow.goto(inviteLink)).status(),404);
   await sections.getByRole("link",{name:"相册",exact:true}).click();
   await family.setViewportSize({width:390,height:844});
   const table = testHeic

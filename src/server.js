@@ -265,6 +265,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       return html("管理「"+s.name+"」",view.manage(s,{
         section,totals,pilot,role,stored,loaded,policy,inviteTicket,fresh,
+        publicAddress:section==="sharing" && !pilot && !restricted && s.visibility==="public" ? origin+"/m/"+s.id : "",
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         expiredInvites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires<=? AND expires>? ORDER BY expires DESC,id LIMIT 20",s.id,now,now-expiredInviteRetention):[],

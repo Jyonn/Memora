@@ -19,7 +19,7 @@ if (historyPage) {
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const source = document.getElementById(button.dataset.copy);
-    const status = document.querySelector("[data-copy-status]");
+    const status = (button.closest("[data-share-tools], .invite-result") || button.parentElement).querySelector("[data-copy-status]");
     try {
       await navigator.clipboard.writeText(source.value);
       status.textContent = button.dataset.copied || "链接已复制";
@@ -53,7 +53,7 @@ for (const button of document.querySelectorAll("[data-share]")) {
   button.addEventListener("click", async () => {
     const address = document.getElementById(button.dataset.share);
     const status = button.parentElement.querySelector("[data-copy-status]");
-    try { await navigator.share({title:"念归 · 亲友邀请",url:address.value}); }
+    try { await navigator.share({title:button.dataset.shareTitle,url:address.value}); }
     catch (err) {
       if (err.name==="AbortError") return;
       address.focus();

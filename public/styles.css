@@ -164,6 +164,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invite-result [data-copy-status] { margin-left: .5rem; }
 .invite-result > p:first-of-type { margin-bottom: .7rem; }
 .share-ready { margin-block: 0 1.4rem; }
+.public-share { border-block: 1px solid var(--line); padding-block: .65rem 1rem; margin-bottom: 1.35rem; }
+.public-share .field { max-width: 36rem; margin-block: .75rem; }
 .invite-form .notice { margin: 0; }
 .invite-duration { max-width: 12rem; }
 .invite-list-title { padding-top: .9rem; }

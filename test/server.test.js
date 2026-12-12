@@ -958,9 +958,24 @@ test("a prospective public preview shows the reviewed inventory without granting
   const current=await (await owner(action,{visibility:"public"})).text();
   assert.match(current,/已展示回忆<\/dt><dd>2 段/);
   responseCode(await owner(action,disclosureForm(current)),303);
+  const sharing=base+"/edit?section=sharing";
+  const publicTools=await (await owner(sharing)).text();
+  assert.ok(publicTools.includes('href="'+origin+read+'"'));
+  assert.match(publicTools,/纪念空间的公开链接/);
+  assert.match(publicTools,/改回私密会关闭无邀请访问，但不会撤销有效邀请/);
+  responseCode(await guest(sharing),404);
   const live=await anonymous(read);
   assert.match(live.headers.get("x-robots-tag"),/^index/);
   assert.match(await live.text(),/这一段先不公开/);
+  responseCode(await owner(action,{visibility:"private"}),303);
+  assert.doesNotMatch(await (await owner(sharing)).text(),/id="public-address"/);
+  responseCode(await anonymous(read),404);
+  responseCode(await guest(read),200);
+  responseCode(await guest(invitation,{}),303);
+  const close=base+"/visitors/close";
+  responseCode(await owner(close,confirmationForm(await (await owner(close)).text())),303);
+  responseCode(await guest(invitation),404);
+  responseCode(await guest(read),404);
 });
 
 test("album batches are atomic and ordered; only the owner can edit or remove an image", async(t)=>{
@@ -1377,6 +1392,7 @@ test("closed trial organizer admission is separate from private guest access and
   responseCode(await owner(base+"/preview/public"),404);
   responseCode(await owner(base+"/preview"),200);
   assert.doesNotMatch(await (await owner(edit+"?section=sharing")).text(),/value="public"/);
+  assert.doesNotMatch(await (await owner(edit+"?section=sharing")).text(),/id="public-address"/);
   responseCode(await owner(base+"/handover",{email:addresses[1]}),400);
   const invite = await issueInvite(owner,base,{days:"7"});
   const invitePath = (await invite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];

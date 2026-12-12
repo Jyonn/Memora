@@ -285,12 +285,27 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
 
 const inviteDuration = days => '<label class="field invite-duration"><span>邀请有效期</span><select name="days">'+[1,7,30].map(value=>'<option value="'+value+'"'+(value===days?' selected':"")+'>'+value+' 天</option>').join("")+'</select></label>';
 
-function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTicket,inviteLabel,inviteDays,pilot}, base) {
+function shareTools(id,{copy,confirmation,share,title}) {
+  return '<button type="button" class="button outline" data-copy="'+id+'" data-copied="'+confirmation+'">'+copy+'</button>'+
+    '<button type="button" class="button outline" data-share="'+id+'" data-share-title="'+title+'" hidden>'+share+'</button>'+
+    '<span class="quiet" role="status" data-copy-status></span>';
+}
+
+function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTicket,inviteLabel,inviteDays,pilot,publicAddress}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
   const scope = pilot ? '<p class="quiet">封闭试用期间，空间保持私密，只能通过邀请访问，不会被搜索引擎收录。</p>' : form(base+'/visibility',
-    '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
-  const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
-  return share+'<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。'+(s.visibility==="public"&&!pilot?"公开空间仍可通过公开地址访问。":"")+'</p>'+
+    '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>负责人、协管和持有效邀请的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+
+    (publicAddress?'<p class="quiet">改回私密会关闭无邀请访问，但不会撤销有效邀请。如需一并撤销，请用下方的「停止访客访问」。</p>':"")+
+    button("保存访问设置","outline"),'class="stack"');
+  const publicShare = publicAddress ? '<section class="public-share" aria-labelledby="public-share-title"><h3 id="public-share-title">公开地址</h3>'+
+    '<p class="quiet" id="public-link-help">任何人打开这个地址都能看到纪念空间，不需要邀请。改回私密后，未获授权的访客不能通过它访问。</p>'+
+    '<label class="field"><span>纪念空间的公开链接</span><input id="public-address" aria-describedby="public-link-help" readonly value="'+h(publicAddress)+'"></label>'+
+    '<div class="page-actions" data-share-tools>'+shareTools("public-address",{copy:"复制公开链接",confirmation:"公开链接已复制",share:"分享公开链接",title:"念归 · 公开纪念空间"})+
+    '<a class="text-link" href="'+h(publicAddress)+'" target="_blank" rel="noopener">打开公开页（新标签页）</a></div></section>':"";
+  const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions" data-share-tools>'+
+    shareTools("invite-address",{copy:"复制链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+
+    '</div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
+  return share+publicShare+'<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。'+(publicAddress?"受邀亲友在链接有效期内，改回私密后仍可凭这份邀请进入。":"")+'</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',hidden("invite_ticket",inviteTicket)+input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
       inviteDuration(inviteDays===undefined?30:Number(inviteDays))+
@@ -429,7 +444,7 @@ export function manage(s, options) {
   return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
     '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(s.visibility==="public"?"globe":"lock")+' '+scope+'</p></div>'+
     '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
-    (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),"邀请亲友","primary","plus"):"")+'</div></header>'+
+    (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),s.visibility==="public"&&!options.pilot?"分享空间":"邀请亲友","primary","plus"):"")+'</div></header>'+
     '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p><ul>'+workspaceTabs.filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key)).map(([id,label],i)=>
       '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+(i+1)+'</span><span>'+label+'</span>'+
       (id==="moderation"&&totals.pending?'<span class="workspace-count" aria-label="'+totals.pending+' 条待审核">'+totals.pending+'</span>':"")+'</a></li>').join("")+'</ul></nav>'+
