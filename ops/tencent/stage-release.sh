@@ -16,10 +16,11 @@ cleanup() {
 }
 trap cleanup EXIT
 tee "$work/release.tar" >/dev/null
-printf '%s  %s\n' "$sha256" "$work/release.tar" | sha256sum --check --status || {
+calculated=$(sha256sum < "$work/release.tar")
+if [[ ${calculated%% *} != "$sha256" ]]; then
   printf 'Release digest did not match; nothing was installed.\n' >&2
   exit 1
-}
+fi
 if [[ $(git get-tar-commit-id < "$work/release.tar") != "$commit" ]]; then
   printf 'Release archive is not from the requested commit.\n' >&2
   exit 1
