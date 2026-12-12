@@ -140,7 +140,10 @@ export function pagesSharing(api) {
     shareTools("pages-share-address",{copy:"复制邀请链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+'</div></section>'+
     '<form method="post" class="stack" data-invite-compose>'+input("邀请备注 · 仅你可见","label","",'maxlength="40" placeholder="例如：家人群"')+inviteDuration(7)+
     '<div class="page-actions">'+button("生成邀请链接","primary","plus")+'<button type="button" class="button quiet-button" data-refresh-invites>刷新列表</button></div></form>'+
-    '<section class="subsection"><h3>有效邀请</h3><div data-invite-list></div></section></section>'+
+    '<section class="subsection"><h3>有效邀请</h3><div data-invite-list></div></section>'+
+    '<details class="manage-fold" hidden data-expired-invites><summary>最近到期的邀请 <span data-expired-count></span></summary>'+
+    '<p class="quiet">最多展示最近 30 天内到期的 20 条邀请。旧邀请不能再打开。</p><div data-expired-list></div></details>'+
+    '<template data-renew-expiry>'+inviteDuration(7)+'</template></section>'+
     '<div class="page-actions"><a class="button outline" hidden data-share-settings>打开完整权限管理</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>',"narrow");
 }
 

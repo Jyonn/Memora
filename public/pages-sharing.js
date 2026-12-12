@@ -5,6 +5,8 @@ if (workspace) {
   const list=workspace.querySelector("[data-invite-list]"), ready=workspace.querySelector("[data-share-result]");
   const address=ready.querySelector("input"), fallback=workspace.querySelector("[data-share-settings]");
   const title=workspace.querySelector("[data-share-name]"), publicHint=workspace.querySelector("[data-public-hint]");
+  const expired=workspace.querySelector("[data-expired-invites]"), expiredList=expired.querySelector("[data-expired-list]");
+  const renewal=workspace.querySelector("[data-renew-expiry]");
   const expiry=new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"});
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   let id,ticket,active,shown,controller,counter=0;
@@ -35,6 +37,9 @@ if (workspace) {
     main.hidden=fallback.hidden=true;
     fallback.removeAttribute("href");
     list.replaceChildren();
+    expired.hidden=true;
+    expired.open=false;
+    expiredList.replaceChildren();
     title.textContent="";
     form.reset();
     setBusy(false);
@@ -62,8 +67,9 @@ if (workspace) {
     ready.hidden=false;
     ready.querySelector("h3").focus();
   }
-  function draw(invites) {
+  function draw({invites,expired:old=[]}) {
     list.replaceChildren();
+    drawExpired(old);
     if (shown&&!invites.some(item=>item.id===shown)) hideLink();
     if (!invites.length) {list.append(node("p","没有有效邀请。","quiet"));return;}
     const group=node("ul",undefined,"invite-list");
@@ -81,7 +87,7 @@ if (workspace) {
       confirm.append(node("summary","撤销这条邀请"),wording,button("确认撤销",()=>run("正在撤销邀请。",async current=>{
         const data=await request("/"+invite.id+"/revoke",new URLSearchParams({confirm:"yes"}));
         if (current!==counter) return;
-        draw(data.invites);
+        draw(data);
         status.textContent="已撤销这条邀请。";
         status.tabIndex=-1;
         status.focus();
@@ -91,6 +97,43 @@ if (workspace) {
       group.append(item);
     }
     list.append(group);
+  }
+  function drawExpired(invites) {
+    expiredList.replaceChildren();
+    expired.hidden=!invites.length;
+    if (expired.hidden) {expired.open=false;return;}
+    expired.querySelector("[data-expired-count]").textContent="（"+invites.length+"）";
+    const group=node("ul",undefined,"invite-list");
+    for (const invite of invites) {
+      if (!idPattern.test(invite.id)) continue;
+      const label=invite.label||"未命名邀请", item=node("li"), caption=node("span"), confirm=node("details",undefined,"manage-fold");
+      const summary=node("summary","续发邀请"), form=node("form",undefined,"stack");
+      summary.setAttribute("aria-label","续发邀请："+label);
+      form.method="post";
+      const actions=node("div",undefined,"page-actions"), submit=node("button","生成新邀请","button primary");
+      submit.type="submit";
+      actions.append(submit,button("暂不续发",()=>{confirm.open=false;summary.focus();},"quiet-button"));
+      const select=renewal.content.cloneNode(true);
+      form.append(node("p","新链接保留原备注，有效期从现在开始。旧链接和原访问权限不会恢复。生成后，请把新链接发给亲友。","quiet"),select,actions);
+      form.addEventListener("submit",event=>{
+        event.preventDefault();
+        const payload=new URLSearchParams(new FormData(form));
+        payload.set("confirm","yes");
+        payload.set("invite_ticket",ticket);
+        run("正在续发邀请。",async current=>{
+          const data=await request("/"+invite.id+"/renew",payload);
+          if (current!==counter) return;
+          draw(data);
+          show(data.invite);
+          status.textContent="新邀请已就绪。旧链接仍然无效。";
+        });
+      });
+      confirm.append(summary,form);
+      caption.append(node("strong",label),node("small","到期于 "+expiry.format(invite.expires)+"（北京时间）","quiet"));
+      item.append(caption,confirm);
+      group.append(item);
+    }
+    expiredList.append(group);
   }
   async function request(path,body) {
     const response=await fetch(api+"/api/v1/spaces/"+id+"/invites"+path,{credentials:"include",cache:"no-store",referrerPolicy:"no-referrer",redirect:"error",
@@ -127,7 +170,7 @@ if (workspace) {
       ticket=data.ticket;
       title.textContent=data.name;
       publicHint.hidden=!data.public;
-      draw(data.invites);
+      draw(data);
       status.textContent="";
       main.hidden=false;
     });
@@ -141,7 +184,7 @@ if (workspace) {
       const data=await request("/create",body);
       if (current!==counter) return;
       ticket=data.ticket;
-      draw(data.invites);
+      draw(data);
       show(data.invite);
       form.elements.label.value="";
       status.textContent="邀请链接已就绪。";

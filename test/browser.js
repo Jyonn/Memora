@@ -1422,7 +1422,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
     if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
     return Response.json({email:"pages-frienden@example.org",email_verified:true,sub:"sermo:1:81"});
   }};
-  const {browser,origin,outbox,dbPath,dropNextPostReply}=await open(t,{webOrigin,webInviteReading:true,frienden});
+  const {browser,origin,outbox,dbPath,dropNextPostReply,expireInvite}=await open(t,{webOrigin,webInviteReading:true,frienden});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1477,7 +1477,35 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByLabel("邀请备注 · 仅你可见").fill("合成双域邀请");
   await page.getByRole("button",{name:"生成邀请链接"}).click();
   await page.getByLabel("邀请链接",{exact:true}).waitFor();
+  const oldInvitation=await page.getByLabel("邀请链接",{exact:true}).inputValue();
+  const visitorWithOldLink=await visitorContext.newPage();
+  await visitorWithOldLink.goto(oldInvitation);
+  await visitorWithOldLink.getByRole("button",{name:"打开纪念空间"}).click();
+  await visitorWithOldLink.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  expireInvite(id,"合成双域邀请");
+  await visitorWithOldLink.reload();
+  await visitorWithOldLink.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
+  await visitorWithOldLink.close();
+  await page.getByRole("button",{name:"刷新列表"}).click();
+  await page.getByText(/最近到期的邀请/).click();
+  await page.getByLabel("续发邀请：合成双域邀请").click();
+  const generateAgain=page.getByRole("button",{name:"生成新邀请",exact:true});
+  await generateAgain.waitFor();
+  await checkLargeText(page,"Pages expired invitation confirmation");
+  await checkAccessibility(page);
+  const renewalStore=openStore(dbPath);
+  let oldId;
+  try {oldId=renewalStore.get("SELECT id FROM invites WHERE space=? AND label=?",id,"合成双域邀请").id;}
+  finally {renewalStore.close();}
+  const noRenewalReply=dropNextPostReply("/api/v1/spaces/"+id+"/invites/"+oldId+"/renew");
+  await generateAgain.click();
+  assert.equal(await noRenewalReply,200);
+  await page.getByRole("alert").filter({hasText:"没收到确认"}).waitFor();
+  await generateAgain.click();
+  await page.getByRole("status").filter({hasText:"旧链接仍然无效"}).waitFor();
   const invitation=await page.getByLabel("邀请链接",{exact:true}).inputValue();
+  assert.notEqual(invitation,oldInvitation);
+  assert.equal((await outsider.goto(oldInvitation)).status(),404);
   assert.equal(new URL(invitation).origin,origin);
   await page.reload();
   await page.getByRole("button",{name:"再次分享"}).click();

@@ -195,6 +195,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invite-list li > span { min-width: 0; overflow-wrap: anywhere; }
 .invite-list li small { display: block; }
 .invite-list li > .page-actions { gap: .25rem .5rem; }
+[data-expired-list] .invite-list li { display: block; }
+[data-expired-list] .manage-fold { margin-top: .55rem; }
 .photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,13rem),1fr)); gap: 1.2rem; }
 .photo-grid a { display: block; }
 .photo-grid img { width: 100%; aspect-ratio: 1.35; object-fit: contain; background: var(--soft); }

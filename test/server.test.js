@@ -148,7 +148,7 @@ test("Pages invitation management never lists secrets and can safely recover and
   responseCode(await guest("/m/"+id),200);
   responseCode(await query(manage+"/revoke",{}),400);
   responseCode(await guest("/m/"+id),200);
-  assert.deepEqual(await (await query(manage+"/revoke",{confirm:"yes"})).json(),{revoked:true,invites:[]});
+  assert.deepEqual(await (await query(manage+"/revoke",{confirm:"yes"})).json(),{revoked:true,invites:[],expired:[]});
   responseCode(await guest("/m/"+id),404);
   responseCode(await guest(invitation),404);
   responseCode(await query(manage+"/show",{}),404);
@@ -2356,6 +2356,56 @@ test("expired invitation renewal preserves the label but never revives the old g
   responseCode(await guest(read),200);
   responseCode(await owner(base+"/invites/"+fresh.id+"/revoke",{confirm:"yes"}),303);
   responseCode(await owner(base+"/invites/"+fresh.id+"/renew"),404);
+});
+
+test("Pages renews an expired invite once and can recover a lost receipt without exposing other links",async t=>{
+  const temp=await mkdtemp(join(tmpdir(),"memora-pages-renew-")), dbPath=join(temp,"app.sqlite");
+  const webOrigin="https://www.example.org";
+  const {client,outbox,url}=await setup(t,{dbPath,webOrigin});
+  const owner=client(), other=client(), guest=client(), email=addresses[0];
+  async function sign(viewer,email) {
+    await viewer("/login/send",{email});
+    return (await viewer("/login/verify",{email,code:outbox.get(email)})).headers.getSetCookie()[0].split(";")[0];
+  }
+  const cookie=await sign(owner,email), second=await sign(other,email);
+  const id=location(await owner("/spaces",{name:"合成邀请家庭"})).split("/")[2];
+  const base="/spaces/"+id, memorial="/m/"+id, db=openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{force:true,recursive:true});});
+  const original=(await (await issueInvite(owner,base,{label:"家中长辈"})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(original,{}),303);
+  const previous=db.get("SELECT id FROM invites WHERE space=?",id).id, endpoint="/"+previous+"/renew";
+  const query=(path="",body,visitor=cookie,source=webOrigin)=>fetch(url+"/api/v1/spaces/"+id+"/invites"+path,{headers:{Origin:source,Cookie:visitor},
+    ...(body?{method:"POST",body:new URLSearchParams(body)}:{})});
+  const fields={confirm:"yes",days:"7",invite_ticket:(await (await query()).json()).ticket};
+  responseCode(await query(endpoint,fields),409);
+  const expired=Date.now()-1000;
+  db.run("UPDATE invites SET expires=? WHERE id=?",expired,previous);
+  const snapshot=await (await query()).json();
+  assert.deepEqual(snapshot.expired,[{id:previous,label:"家中长辈",expires:expired}]);
+  assert.deepEqual(snapshot.invites,[]);
+  assert.doesNotMatch(JSON.stringify(snapshot),/\/i\//);
+  responseCode(await query(endpoint,fields,""),401);
+  responseCode(await query(endpoint,fields,cookie,"https://unrelated.example.org"),403);
+  responseCode(await query(endpoint,{days:"7"}),400);
+  db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+  responseCode(await query(endpoint,fields),409);
+  assert.equal(db.get("SELECT count(*) n FROM invites WHERE space=? AND id=?",id,previous).n,1);
+  fields.invite_ticket=(await (await query()).json()).ticket;
+  const renewed=await (await query(endpoint,fields)).json();
+  assert.equal(renewed.invite.label,"家中长辈");
+  assert.notEqual(new URL(renewed.invite.address).pathname,original);
+  assert.deepEqual(renewed.expired,[]);
+  assert.deepEqual(await (await query(endpoint,fields)).json(),renewed);
+  responseCode(await query(endpoint,{...fields,days:"30"}),409);
+  responseCode(await query(endpoint,{...fields,invite_ticket:(await (await query("",null,second)).json()).ticket},second),409);
+  assert.equal(db.get("SELECT count(*) n FROM invites WHERE space=?",id).n,1);
+  responseCode(await guest(original,{}),404);
+  responseCode(await guest(memorial),404);
+  responseCode(await guest(new URL(renewed.invite.address).pathname,{}),303);
+  responseCode(await guest(memorial),200);
+  responseCode(await query("/"+renewed.invite.id+"/revoke",{confirm:"yes"}),200);
+  responseCode(await query(endpoint,fields),409);
+  responseCode(await guest(memorial),404);
 });
 
 test("closing visitor access ends public entry and every invite without deleting family content",async t=>{
