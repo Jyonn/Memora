@@ -29,6 +29,7 @@
     "check:mail": "node --env-file-if-exists=.env ops/check-mail.js",
     "package:release": "node ops/package-release.js",
     "stage:tencent": "node ops/stage-tencent.js",
+    "check:tencent-launch": "node ops/check-tencent-launch.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {

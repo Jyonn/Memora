@@ -23,7 +23,7 @@ test("the release archive is pinned, reproducible, limited to regular runtime fi
   assert.equal(paths.length,release.files);
   for (const path of ["package-lock.json","src/server.js","src/archive.js","ops/tencent/memora.service","public/assets/windowsill-small.webp",
     "ops/check-deletions.js","ops/tencent/memora-deletion-check.service","ops/tencent/memora-deletion-check.timer"]) assert.ok(paths.includes(path));
-  assert.ok(paths.every(path=>!/(^|\/)(?:\.env(?:\.|$)|\.git|data\/|test\/|node_modules\/|docs\/)|rehearse\.js|package-release\.js|stage-release\.sh|stage-tencent\.js/.test(path)));
+  assert.ok(paths.every(path=>!/(^|\/)(?:\.env(?:\.|$)|\.git|data\/|test\/|node_modules\/|docs\/)|rehearse\.js|package-release\.js|stage-release\.sh|stage-tencent\.js|check-launch\.sh|check-tencent-launch\.js/.test(path)));
   await assert.rejects(packageRelease({output}),{code:"EEXIST"});
   await assert.rejects(packageRelease({output,revision:"--all"}),/full commit hash/);
   assert.equal(createHash("sha256").update(await readFile(output)).digest("hex"),release.sha256);
@@ -31,6 +31,12 @@ test("the release archive is pinned, reproducible, limited to regular runtime fi
 
 test("production-only startup rejects a missing production mode before touching the database",async()=>{
   await assert.rejects(exec(process.execPath,["src/server.js","--production-only"],{env:{},timeout:3000}),{stderr:/requires NODE_ENV=production/});
+});
+
+test("Tencent launch inventory accepts no remote command arguments",async()=>{
+  await exec("bash",["-n","ops/tencent/check-launch.sh"]);
+  await assert.rejects(exec("bash",["ops/tencent/check-launch.sh","--start"]),{code:2,stderr:/Usage:/});
+  await assert.rejects(exec(process.execPath,["ops/check-tencent-launch.js","--start"]),{code:2,stderr:/Usage:/});
 });
 
 test("Tencent staging rejects malformed input, damaged archives, and mismatched commits",async t=>{
