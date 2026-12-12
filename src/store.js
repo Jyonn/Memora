@@ -78,10 +78,12 @@ function initialize(db) {
       label TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS invite_space ON invites(space);
+    CREATE INDEX IF NOT EXISTS invite_expiry ON invites(expires);
     CREATE TABLE IF NOT EXISTS grants (
       visitor TEXT NOT NULL, invite TEXT NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
       PRIMARY KEY (visitor, invite)
     );
+    CREATE INDEX IF NOT EXISTS grants_invite ON grants(invite);
     CREATE TABLE IF NOT EXISTS memories (
       id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
       author TEXT NOT NULL, body TEXT NOT NULL, approved INTEGER NOT NULL, created INTEGER NOT NULL,

@@ -11,6 +11,7 @@ import axe from "axe-core";
 import sharp from "sharp";
 import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
+import { openStore } from "../src/store.js";
 
 async function open(t) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
@@ -22,7 +23,9 @@ async function open(t) {
   }
   const origin = "http://127.0.0.1:"+port;
   const outbox = new Map();
-  const app = createApp({origin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
+  const dbPath = resolve(tempDir,"app.sqlite");
+  const app = createApp({dbPath,origin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{
@@ -30,6 +33,7 @@ async function open(t) {
     app.server.closeAllConnections();
     await finished;
     app.close();
+    await rm(tempDir,{recursive:true,force:true});
   });
   const useWebkit = process.env.BROWSER_ENGINE==="webkit";
   const browser = useWebkit
@@ -65,7 +69,12 @@ async function open(t) {
       app.server.prependListener("request",intercept);
     });
   }
-  return {browser,origin,outbox,dropNextPostReply,readNextPost};
+  function expireInvite(space,label) {
+    const state = openStore(dbPath);
+    try { assert.equal(state.run("UPDATE invites SET expires=? WHERE space=? AND label=?",Date.now()-1000,space,label).changes,1); }
+    finally { state.close(); }
+  }
+  return {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite};
 }
 
 async function checkLayout(page) {
@@ -113,7 +122,7 @@ const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
-  const {browser,origin,outbox,dropNextPostReply,readNextPost} = await open(t);
+  const {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   const family = await familyContext.newPage();
   const friendContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
@@ -376,7 +385,21 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByLabel("邀请备注 · 仅你可见").fill("亲友群");
   await family.getByLabel("邀请有效期").selectOption("7");
   await family.getByRole("button",{name:"生成邀请链接"}).click();
+  const originalInvitation = await family.getByLabel("复制这条邀请链接").inputValue();
+  expireInvite(memorial.split("/").at(-1),"亲友群");
+  assert.equal((await narrow.goto(originalInvitation)).status(),404);
+  await family.goto(management+"?section=sharing");
+  await family.getByText("最近到期的邀请",{exact:true}).click();
+  await family.getByRole("link",{name:"续发邀请",exact:true}).click();
+  await family.getByRole("heading",{name:"续发这条邀请？"}).waitFor();
+  await family.setViewportSize({width:320,height:760});
+  await checkLargeText(family,"Expired invitation renewal");
+  await checkAccessibility(family);
+  await family.getByRole("button",{name:"生成新邀请"}).click();
   const invitation = await family.getByLabel("复制这条邀请链接").inputValue();
+  assert.notEqual(invitation,originalInvitation);
+  assert.equal((await narrow.goto(originalInvitation)).status(),404);
+  await family.setViewportSize({width:1440,height:1000});
   await sections.getByRole("link",{name:"空间概览",exact:true}).click();
   await family.getByRole("link",{name:"邀请亲友",exact:true}).click();
   await family.getByRole("button",{name:"再次分享",exact:true}).click();

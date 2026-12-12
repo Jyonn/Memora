@@ -259,7 +259,9 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
       'class="stack" data-guard-draft'+(draft?' data-unsaved':""));
 }
 
-function workspaceSharing(s, {invites,fresh,restricted,inviteLabel,pilot}, base) {
+const inviteDuration = days => '<label class="field invite-duration"><span>邀请有效期</span><select name="days">'+[1,7,30].map(value=>'<option value="'+value+'"'+(value===days?' selected':"")+'>'+value+' 天</option>').join("")+'</select></label>';
+
+function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteLabel,pilot}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
   const scope = pilot ? '<p class="quiet">封闭试用期间，空间保持私密，只能通过邀请访问，不会被搜索引擎收录。</p>' : form(base+'/visibility',
     '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
@@ -267,11 +269,13 @@ function workspaceSharing(s, {invites,fresh,restricted,inviteLabel,pilot}, base)
   return '<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。公开空间仍可通过公开地址访问。</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
-    '<label class="field invite-duration"><span>邀请有效期</span><select name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option></select></label>'+
+    inviteDuration(30)+
       button("生成邀请链接","primary","plus"),'class="stack"')+share+
     (invites.length?'<h3 class="invite-list-title">有效邀请</h3><ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(i.expires)+'</small></span><div class="page-actions">'+
       (i.reusable?form(base+'/invites/'+i.id+'/show',button("再次分享","outline")):link(base+'/invites/'+i.id+'/replace',"更换旧链接","outline"))+
       link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
+    (expiredInvites.length?'<details class="manage-fold"><summary>最近到期的邀请</summary><p class="quiet">展示最近 30 天内到期的最多 20 条邀请。续发会保留备注，但旧链接不会恢复。</p><ul class="invite-list">'+expiredInvites.map(i=>
+      '<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">到期于 '+preciseDate(i.expires)+'</small></span>'+link(base+'/invites/'+i.id+'/renew',"续发邀请","outline")+'</li>').join("")+'</ul></details>':"")+
     '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>'+
     (invites.length || s.visibility==="public"?'<div class="subsection"><h3>停止访客访问</h3><p>如果链接被误转，可一次撤销所有邀请；如果空间是公开的，也会同时改为私密。</p>'+link(base+'/visitors/close',"核对并停止访客访问","outline")+'</div>':"");
 }
@@ -283,6 +287,11 @@ function preciseDate(value) {
 export function confirmInviteChange(s,invite,operation) {
   const replacing = operation==="replace";
   const base = "/spaces/"+s.id;
+  if (operation==="renew") return page("访问与邀请","续发这条邀请？",
+    '邀请「'+h(invite.label||"未命名邀请")+'」已于 '+preciseDate(invite.expires)+' 到期。',
+    '<p class="quiet">新链接保留原备注，有效期从现在开始。旧链接和旧访问权限不会恢复，请把新链接发给亲友。</p>'+
+    form(base+'/invites/'+invite.id+'/renew',hidden("confirm","yes")+inviteDuration(7)+'<div class="page-actions">'+
+      button("生成新邀请","primary","plus")+link(base+'/edit?section=sharing',"暂不续发","outline")+'</div>','class="stack"'),"narrow");
   return page("访问与邀请",replacing?"更换这条邀请？":"撤销这条邀请？",
     '邀请「'+h(invite.label||"未命名邀请")+'」，原有效期至 '+preciseDate(invite.expires)+'。',
     '<p class="quiet">原链接和通过它进入的访客权限会立即失效。其他邀请不受影响。'+(replacing?"新链接保留原有效期，请重新发给亲友。":"已经保存到其他设备上的副本不会随之删除。")+'</p>'+

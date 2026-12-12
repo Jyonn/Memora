@@ -976,6 +976,52 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   responseCode(await old(path),200);
 });
 
+test("expired invitation renewal preserves the label but never revives the old grant",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-renewal-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{force:true,recursive:true});});
+  const owner=client(), guest=client(), stranger=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  await owner("/login/verify",{email,code:outbox.get(email)});
+  const edit = location(await owner("/spaces",{name:"亲友邀请续发"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,""), read = base.replace("/spaces/","/m/"), id = base.split("/").at(-1);
+  const grab = body=>body.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const issued = await (await owner(base+"/invites",{label:"家中长辈"})).text();
+  const original = grab(issued);
+  responseCode(await guest(original,{}),303);
+  const prior = db.get("SELECT id FROM invites WHERE space=?",id).id;
+  const renew = base+"/invites/"+prior+"/renew";
+  responseCode(await owner(renew),404);
+  db.run("UPDATE invites SET expires=? WHERE id=?",Date.now()-1000,prior);
+  responseCode(await guest(read),404);
+  responseCode(await guest(original,{}),404);
+  responseCode(await stranger(renew),404);
+  const sharing = await (await owner(edit+"?section=sharing")).text();
+  assert.match(sharing,/最近到期的邀请/);
+  assert.match(sharing,/家中长辈/);
+  assert.ok(!sharing.includes(original));
+  responseCode(await owner(renew,{days:"7"}),404);
+  responseCode(await owner(renew,{confirm:"yes",days:"60"}),400);
+  const result = await owner(renew,{confirm:"yes",days:"7"});
+  responseCode(result,201);
+  const replacement = grab(await result.text());
+  const fresh = db.get("SELECT id,label,expires FROM invites WHERE space=?",id);
+  assert.notEqual(fresh.id,prior);
+  assert.notEqual(replacement,original);
+  assert.equal(fresh.label,"家中长辈");
+  assert.ok(fresh.expires>=Date.now()+7*86400000-5000);
+  responseCode(await owner(renew,{confirm:"yes",days:"7"}),404);
+  assert.equal(db.get("SELECT count(*) n FROM grants WHERE invite=?",prior).n,0);
+  responseCode(await guest(original,{}),404);
+  responseCode(await guest(read),404);
+  responseCode(await guest(replacement,{}),303);
+  responseCode(await guest(read),200);
+  responseCode(await owner(base+"/invites/"+fresh.id+"/revoke",{confirm:"yes"}),303);
+  responseCode(await owner(base+"/invites/"+fresh.id+"/renew"),404);
+});
+
 test("closing visitor access ends public entry and every invite without deleting family content",async t=>{
   const temp = await mkdtemp(join(tmpdir(),"memora-visitor-close-"));
   const dbPath = join(temp,"memora.sqlite");

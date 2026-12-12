@@ -16,6 +16,7 @@ import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, re
 import * as view from "./views.js";
 
 const dayMs = 24 * 60 * 60 * 1000;
+const expiredInviteRetention = 30*dayMs;
 const purgeInterval = 60 * 1000;
 const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const publicDir = new URL("../public/", import.meta.url);
@@ -226,6 +227,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         section,totals,pilot,role,stored,loaded,policy,
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
+        expiredInvites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires<=? AND expires>? ORDER BY expires DESC,id LIMIT 20",s.id,now,now-expiredInviteRetention):[],
         photos:section==="photos"?listPhotos(s.id):[],
         uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
         cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
@@ -272,7 +274,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
-        for (const table of ["codes","login_flows","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        for (const table of ["codes","login_flows","sessions","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
+        db.run("DELETE FROM grants WHERE invite IN (SELECT id FROM invites WHERE expires<=?)",now);
+        db.run("DELETE FROM invites WHERE expires<=?",now-expiredInviteRetention);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
         for (const table of ["memory_submissions","photo_uploads","space_creations","report_submissions"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
@@ -641,7 +645,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const after = (done) => go(edit+"?section="+section+"&done="+done);
         const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete|move)$/);
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
-        const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke)$/);
+        const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
         function newInvite(label,expires) {
           const inviteId = token(12);
@@ -650,7 +654,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return {address:origin+"/i/"+raw,label,expires};
         }
         function selectedInvite() {
-          return db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteAction[1],id,Date.now());
+          const time = Date.now();
+          return inviteAction[2]==="renew" ? db.get("SELECT id,label,expires FROM invites WHERE id=? AND space=? AND expires<=? AND expires>?",inviteAction[1],id,time,time-expiredInviteRetention) :
+            db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteAction[1],id,time);
         }
         const upload = action==="photos" || action==="photos/upload";
         const uploadJson = upload && req.headers.accept==="application/json";
@@ -701,6 +707,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return html("协管权限",view.confirmTeamRemoval(s,member));
           }
           if (inviteAction && inviteAction[2]!=="show") {
+            if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) return notFound();
             const current = selectedInvite();
             if (!current) return notFound();
             return html("管理邀请",view.confirmInviteChange(s,current,inviteAction[2]));
@@ -837,6 +844,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               return {address:origin+"/i/"+inviteToken(invite.id,id),label:invite.label,expires:invite.expires};
             }
             if (data.get("confirm")!=="yes") return null;
+            if (operation==="renew") {
+              const days = data.get("days") || "";
+              if (!inviteDays.has(days)) throw new InputError("请选择新邀请的有效期。");
+              const time = Date.now();
+              if (db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,time).n>=20) throw new InputError("已有 20 条有效邀请。请先撤销不需要的链接，再续发。");
+              db.run("DELETE FROM invites WHERE id=? AND space=?",invite.id,id);
+              return newInvite(invite.label,time+Number(days)*dayMs);
+            }
             db.run("DELETE FROM invites WHERE id=? AND space=?",invite.id,id);
             if (operation==="revoke") return "revoked";
             return newInvite(invite.label,invite.expires);
