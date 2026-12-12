@@ -320,14 +320,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const pages = Math.max(1,Math.ceil(total/perPage));
       const requested = url.searchParams.get("memories") || "";
       const memoryPage = /^\d{1,3}$/.test(requested) ? Math.max(1,Math.min(Number(requested),pages)) : 1;
-      const mine = !preview && browser ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC",s.id,receiptFor(s.id,browser)) : [];
       return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
         owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
         memoryPage,pages, submission:preview?"":token(), memoryScope:preview?null:memoryAudience(s),
         reportTicket,publicShare,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
-        mine,
         lit:!preview && lightBrowser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,digest(lightBrowser),chinaDay(now)),
         lightTicket,
         lightNotice:!preview && url.searchParams.get("done")==="light",
@@ -1365,6 +1363,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return notFound();
         }
         const base = "/m/"+id;
+        if (action==="my-memories" && method!=="POST") {
+          res.setHeader("Referrer-Policy","no-referrer");
+          const perPage = 12, receipt = browser && receiptFor(id,browser);
+          const total = receipt ? db.get("SELECT count(*) AS n FROM memories WHERE space=? AND receipt=?",id,receipt).n : 0;
+          const pages = Math.max(1,Math.ceil(total/perPage)), requested = url.searchParams.get("page") || "";
+          const page = /^[1-9]\d{0,2}$/.test(requested) ? Math.min(Number(requested),pages) : 1;
+          const items = total ? db.all("SELECT id,author,body,approved,created FROM memories WHERE space=? AND receipt=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",id,receipt,perPage,(page-1)*perPage) : [];
+          return html("我的回忆",view.myMemories(s,{items,page,pages,status:url.searchParams.get("done")==="withdrawn"?feedback.withdrawn:""}));
+        }
         const withdrawal = action?.match(/^memory\/([A-Za-z\d_-]{16})\/withdraw$/);
         if (withdrawal) {
           const authored = browser && db.get("SELECT id,body,approved FROM memories WHERE id=? AND space=? AND receipt=?",withdrawal[1],id,receiptFor(id,browser));
@@ -1374,7 +1381,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",authored.id,id,receiptFor(id,browser));
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
-          return go(base+"?done=withdrawn#my-memories");
+          return go(base+"/my-memories?done=withdrawn");
         }
         const photoReport = action?.match(/^album\/([A-Za-z\d_-]{16})\/report$/)?.[1];
         const reportPath = photoReport ? base+"/album/"+photoReport+"/report" : base+"/report";

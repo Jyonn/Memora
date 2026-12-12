@@ -186,6 +186,7 @@ test("leaving a shared browser clears its server grants without revoking the sha
   const old=admitted.headers.getSetCookie()[0].split(";")[0];
   responseCode(await other(invite,{}),303);
   responseCode(await leaveMemory(guest,memorial,{memory:"留下的合成回忆"}),303);
+  assert.match(await (await guest(memorial+"/my-memories")).text(),/留下的合成回忆/);
   const confirmation=await guest("/shared-device");
   assert.match(await confirmation.text(),/不会撤销之前发出的邀请/);
   responseCode(await guest("/shared-device",{}),400);
@@ -198,10 +199,11 @@ test("leaving a shared browser clears its server grants without revoking the sha
   assert.ok(shut.headers.getSetCookie().every(value=>/Max-Age=0; HttpOnly; SameSite=Lax; Secure$/.test(value)));
   assert.match(await shut.text(),/已清除这个浏览器的访问权限/);
   responseCode(await fetch(url+memorial,{headers:{Cookie:old}}),404);
+  responseCode(await fetch(url+memorial+"/my-memories",{headers:{Cookie:old}}),404);
   responseCode(await guest(memorial),404);
   responseCode(await other(memorial),200);
   responseCode(await guest(invite,{}),303);
-  assert.doesNotMatch(await (await guest(memorial)).text(),/留下的合成回忆/);
+  assert.doesNotMatch(await (await guest(memorial+"/my-memories")).text(),/留下的合成回忆/);
   assert.match(await (await owner(base+"/edit?section=moderation")).text(),/留下的合成回忆/);
   responseCode(await owner("/shared-device",{confirm:"yes"}),200);
   responseCode(await owner(base+"/edit"),404);
@@ -537,7 +539,15 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await guest(path+"/light",{}),303);
   assert.match(await (await guest(path)).text(),/今天的灯已经亮了/);
   responseCode(await leaveMemory(guest,path,{author:"小满",memory:"春日还是会想你。"}),303);
-  const ownView = await (await guest(path)).text();
+  const ownIndex=path+"/my-memories";
+  const regular=await (await guest(path+"?done=memory")).text();
+  assert.match(regular,/查看我的回忆/);
+  assert.doesNotMatch(regular,/春日还是会想你。|待家人审核|\/withdraw/);
+  const response=await guest(ownIndex);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(response.headers.get("x-robots-tag"),"noindex, nofollow");
+  const ownView = await response.text();
   assert.match(ownView,/我的回忆/);
   assert.match(ownView,/待家人审核/);
   assert.match(ownView,/春日还是会想你。/);
@@ -545,6 +555,9 @@ test("private content and photos are protected; guests can remember and lose acc
   const otherGuest = client();
   responseCode(await otherGuest(invite,{}),303);
   assert.ok(!(await (await otherGuest(path)).text()).includes("春日还是会想你。"));
+  const empty=await (await otherGuest(ownIndex)).text();
+  assert.match(empty,/这个浏览器没有可查看的提交记录/);
+  assert.doesNotMatch(empty,/春日还是会想你。|\/withdraw/);
   responseCode(await otherGuest(withdraw),404);
   responseCode(await otherGuest(withdraw,{}),404);
   assert.match(await (await guest(withdraw)).text(),/撤回这条回忆/);
@@ -556,12 +569,12 @@ test("private content and photos are protected; guests can remember and lose acc
   assert.match(await (await guest(path)).text(),/春日还是会想你。/);
   assert.match(await (await otherGuest(path)).text(),/春日还是会想你。/);
   responseCode(await leaveMemory(guest,path,{author:"小满",memory:"很快会撤回的留言。"}),303);
-  const extra = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
+  const extra = (await (await guest(ownIndex)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   assert.notEqual(extra,withdraw);
   responseCode(await guest(extra,{}),303);
   assert.ok(!(await (await owner(moderation)).text()).includes("很快会撤回的留言。"));
   responseCode(await leaveMemory(guest,path,{author:"小满",memory:"已展示也可以撤回。"}),303);
-  const publishedWithdrawal = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
+  const publishedWithdrawal = (await (await guest(ownIndex)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   const approvedPath = (await (await owner(moderation)).text()).match(/action="([^"]+\/approve)"/)[1];
   responseCode(await owner(approvedPath,{review_scope:"private"}),303);
   assert.match(await (await otherGuest(path)).text(),/已展示也可以撤回。/);
@@ -572,6 +585,7 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await guest(path),404);
   responseCode(await guest(photo),404);
   responseCode(await guest(withdraw,{}),404);
+  responseCode(await guest(ownIndex),404);
 
   const confirmation = await owner(base+"/visibility",{visibility:"public"});
   responseCode(confirmation,200);
@@ -1220,7 +1234,8 @@ test("pausing a memory is reversible only after a fresh audience review and resp
   responseCode(await owner(hide,{confirm:"yes"}),409);
   responseCode(await owner(hide,firstHide),303);
   assert.doesNotMatch(await (await reader(memorial)).text(),new RegExp(body));
-  const personal=await (await author(memorial)).text();
+  assert.doesNotMatch(await (await author(memorial)).text(),new RegExp(body));
+  const personal=await (await author(memorial+"/my-memories")).text();
   assert.match(personal,new RegExp(body));
   assert.match(personal,/已暂停展示/);
   const withdraw=personal.match(/href="([^\"]+\/withdraw)"/)[1];

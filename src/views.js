@@ -614,11 +614,24 @@ function record(item, extra = "") {
   return '<li><div><strong>'+h(item.author)+'</strong><span class="quiet">'+date(item.created)+'</span></div><p>'+h(item.body)+'</p>'+extra+'</li>';
 }
 
+export function myMemories(s,{items,page:current,pages,status}) {
+  const base = "/m/"+s.id, address = base+"/my-memories";
+  const linkPage = number => address+(number>1?"?page="+number:"");
+  const list = items.length?'<ul class="entry-list">'+items.map(m=>record(m,
+    '<div class="receipt-tools"><span class="badge">'+(m.approved===1?"已展示":m.approved===-1?"已暂停展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>':
+    '<p class="quiet">这个浏览器没有可查看的提交记录。若曾用其他浏览器写过，可在原浏览器打开，或请空间负责人协助。</p>';
+  const pagination = pages>1?'<nav class="page-actions receipt-pagination" aria-label="我的回忆翻页">'+
+    (current>1?link(linkPage(current-1),"上一页","outline","back"):"")+'<span class="quiet">第 '+current+' / '+pages+' 页</span>'+
+    (current<pages?link(linkPage(current+1),"下一页","outline","arrow"):"")+'</nav>':"";
+  return page("投稿记录","我的回忆","这里只显示你用当前浏览器提交、仍然保留的回忆。共用这台设备的人也可能打开此页，离开前请清除访问权限。",
+    notice(status)+list+pagination+'<div class="page-actions">'+link(base+'#my-memories',"返回纪念页","outline","back")+link("/shared-device","清除本浏览器的访问权限","quiet-button")+'</div>',"narrow");
+}
+
 export function withdrawMemory(s, item) {
   const base = "/m/"+s.id;
   return page("我的回忆","撤回这条回忆？",item.approved===1?"撤回后，亲友将无法再在纪念空间里看到这条回忆。":item.approved===-1?"这条回忆目前没有展示。撤回后，家人不能再恢复展示，你也不能再从「我的回忆」查看。":"撤回后，这条回忆将从家人的待审核列表中移除。",
     '<blockquote class="memory-preview">'+h(item.body)+'</blockquote><p class="quiet">撤回不可恢复。如果愿意，以后可以重新写一段。</p>'+
-    form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
+    form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'/my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
 export function memoryAudience({owner,scope}) {
@@ -631,7 +644,7 @@ export function memorySubmit(owner,reviewed) {
   return reviewed ? (owner?"核对范围后发布":"核对范围后提交") : (owner?"发布留言":"提交给家人");
 }
 
-export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
+export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const media = cover ? (cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id) : "";
@@ -639,8 +652,6 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
     (cover.coverImage&&cover.preview?'<source media="(max-width: 560px)" srcset="'+media+'?size=preview 1x, '+media+'?size=cover 2x">':'')+
     '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
-  const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
-    '<div class="receipt-tools"><span class="badge">'+(m.approved===1?"已展示":m.approved===-1?"已暂停展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
   const reported = status==="反馈已提交给念归，不会展示在纪念空间。";
   const memoryHref = page => (preview||base)+(page>1?"?memories="+page:"")+"#memories";
@@ -674,7 +685,7 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
     (preview?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">亲友可在这里写回忆，审核通过后才会展示。预览中不会提交或暂存文字。</p></div>':!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet" id="memory-audience" data-memory-audience>'+memoryAudience(memoryScope)+'</p><p class="quiet">'+(s.visibility==="private"&&!owner?"负责人以后可能调整可见范围。":"")+'请勿写下联系方式等私人信息；未提交的文字默认不保存。</p>'+(panel==="memory"?notice(error,"error"):"")+
     form(base+'/memory',hidden("submission",submission)+hidden("memory_scope",memoryScope.proof)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off" aria-describedby="memory-audience"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(memorySubmit(owner,memoryAudienceChanged),"primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>'+
     (localDraft?'<div class="memory-draft" hidden data-local-draft="'+h(localDraft)+'"><label><input type="checkbox" aria-describedby="memory-draft-note"> 暂存在此标签页</label><p class="quiet" id="memory-draft-note">两小时内可在此标签页刷新后找回。草稿留在浏览器里，不会上传。共享设备上请勿开启。</p><p class="quiet" role="status" data-local-draft-status></p></div>':""),'class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
-    '<div id="my-memories" class="own-memories">'+(reported?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
+    '<div id="my-memories" class="own-memories">'+(reported?"":notice(status))+'<div class="page-actions">'+link(base+'/my-memories',"查看我的回忆","outline","arrow")+'</div></div>':"")+'</section>'+
     (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || reported?" open":"")+'><summary>反馈此空间的问题</summary>'+
       (reported?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
       '<p class="quiet">反馈交给念归处理，不会显示给空间负责人或其他访客。请说明是哪张照片、哪段内容或什么权限出了问题，不必提供身份证件或联系方式。</p>'+

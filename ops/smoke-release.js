@@ -40,7 +40,8 @@ async function assertUpgrade(get, database, fixture, origin) {
   assert.doesNotMatch(await check(path,{},404),/旧库保存的故事/);
   const known = await check(path,visitor,200);
   assert.match(known,/旧库保存的故事/);
-  assert.match(known,/这段旧回忆仍待家人审核/);
+  assert.doesNotMatch(known,/这段旧回忆仍待家人审核/);
+  assert.match(await check(path+"/my-memories",visitor,200),/这段旧回忆仍待家人审核/);
   assert.doesNotMatch(await check(path,owner,200),/这段旧回忆仍待家人审核/);
   const queue = "/spaces/"+fixture.space+"/edit?section=moderation";
   const pending = await check(queue,owner,200);
@@ -58,11 +59,12 @@ async function assertUpgrade(get, database, fixture, origin) {
   }
   assert.equal((await post(hide,fields)).status,303);
   assert.doesNotMatch(await check(path,owner,200),/这段旧回忆仍待家人审核/);
-  assert.match(await check(path,visitor,200),/已暂停展示/);
+  assert.match(await check(path+"/my-memories",visitor,200),/已暂停展示/);
   assert.match(await check(queue+"&queue=hidden",owner,200),/这段旧回忆仍待家人审核/);
   await check("/i/"+fixture.invite,{},200);
   await check("/i/"+fixture.revoked,{},404);
   await check(path,{Cookie:"__Host-memora_visitor="+fixture.revokedVisitor},404);
+  await check(path+"/my-memories",{Cookie:"__Host-memora_visitor="+fixture.revokedVisitor},404);
   const photo = await get(path+"/photo/oldFixturePhoto1?size=preview",{headers:visitor});
   assert.equal(photo.status,200);
   assert.equal(photo.headers.get("content-type"),"image/webp");
