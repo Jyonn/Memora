@@ -397,10 +397,12 @@ export function confirmInviteChange(s,invite,operation) {
       link(base+'/edit?section=sharing',"先保留原邀请","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function confirmVisitorClosure(s,count,expires,proof,error) {
+export function confirmVisitorClosure(s,invites,expires,proof,error) {
   const base = "/spaces/"+s.id;
   return page("访问与邀请","停止访客访问？","「"+h(s.name)+"」将保持或改为私密。确认时，所有仍有效的邀请都会失效。",
-    notice(error,"error")+'<p>目前有 <strong>'+count+' 条有效邀请</strong>。通过旧邀请进入的亲友也会失去访问权限。</p>'+
+    notice(error,"error")+'<p>目前有 <strong>'+invites.length+' 条有效邀请</strong>。通过旧邀请进入的亲友也会失去访问权限。</p>'+
+    (invites.length?'<details class="manage-fold"'+(error?' open':'')+'><summary>核对将失效的邀请</summary><ul class="invite-list">'+invites.map(invite=>
+      '<li><span><strong>'+h(invite.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(invite.expires)+'</small></span></li>').join("")+'</ul></details>':'')+
     '<p class="quiet">照片、故事、回忆和已加入的协管不变。此前已被打开或另存的内容无法收回。之后仍可创建新邀请。</p>'+
     form(base+'/visitors/close',hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+
       button("确认停止访客访问","danger-button")+link(base+'/edit?section=sharing',"先不停止","outline")+'</div>','class="stack"'),"narrow");

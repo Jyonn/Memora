@@ -76,7 +76,7 @@ const choose = (form) => ({
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["publication-review-v2",s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
-const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
+const visitorClosureProof = (secret,s,session,expires,invites) => creationProof(secret,["visitor-closure-v2",s.id,s.scope_revision,session,expires,invites.map(({id,expires})=>[id,expires])]);
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
 const collaborationApproval = (secret,request,session,expires) =>
   creationProof(secret,["collaboration-approval-v1",request.id,request.space,request.proof,request.revision,session,expires]);
@@ -786,8 +786,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         function confirmVisitorClosure(message,code = 200) {
           const expires = String(Date.now()+600000);
-          const activeInvites = db.get("SELECT count(*) AS n FROM invites WHERE space=? AND expires>?",id,Date.now()).n;
-          return html("停止访客访问",view.confirmVisitorClosure(s,activeInvites,expires,visitorClosureProof(secret,s,session,expires),message),code);
+          const invites = activeClosureInvites();
+          return html("停止访客访问",view.confirmVisitorClosure(s,invites,expires,visitorClosureProof(secret,s,session,expires,invites),message),code);
+        }
+        function activeClosureInvites() {
+          return db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires,id",id,Date.now());
         }
         function photoForRemoval(photoId) {
           const item = db.get("SELECT id,caption,description,cover FROM photos WHERE id=? AND space=?",photoId,id);
@@ -954,12 +957,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const result = db.transaction(()=>{
             if (!stillAuthorized() || s.owner!==email) return "gone";
             if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(proof) ||
-                !equals(proof,visitorClosureProof(secret,s,session,expires))) return "stale";
+                !equals(proof,visitorClosureProof(secret,s,session,expires,activeClosureInvites()))) return "stale";
             db.run("DELETE FROM invites WHERE space=?",id);
             db.run("UPDATE spaces SET visibility='private',scope_revision=scope_revision+1 WHERE id=?",id);
             return "closed";
           });
-          if (result==="stale") return confirmVisitorClosure("上次确认已失效，访问设置没有改变。请核对后再确认。",409);
+          if (result==="stale") return confirmVisitorClosure("邀请或访问设置可能已有变化。没有停止访问，请重新核对。",409);
           return result==="closed" ? after("visitorsClosed") : notFound();
         }
         if (action==="visibility") {

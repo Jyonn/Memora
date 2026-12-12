@@ -1735,8 +1735,8 @@ test("closing visitor access ends public entry and every invite without deleting
   const close = base+"/visitors/close";
   const now = Date.now();
   db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),id,addresses[0],addresses[1],now,now+86400000,"test-proof",now);
-  const makeInvite = async()=> (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
-  const a = await makeInvite(), b = await makeInvite();
+  const makeInvite = async(label)=> (await (await issueInvite(owner,base,{label:label||""})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const a = await makeInvite("第一份合成邀请"), b = await makeInvite("第二份合成邀请");
   responseCode(await first(a,{}),303);
   responseCode(await second(b,{}),303);
   responseCode(await leaveMemory(first,read,{memory:"这段回忆保留。"}),303);
@@ -1755,7 +1755,24 @@ test("closing visitor access ends public entry and every invite without deleting
   responseCode(await helper(close,fields),404);
   responseCode(await owner(close,{}),409);
   responseCode(await outsider(read),200);
-  const done = await owner(close,fields);
+  const later = await issueInvite(owner,base,{label:"核对后发出的邀请"});
+  const laterLink = (await later.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const changed = await owner(close,fields);
+  responseCode(changed,409);
+  const changedMarkup = await changed.text();
+  assert.match(changedMarkup,/3 条有效邀请/);
+  assert.match(changedMarkup,/核对后发出的邀请/);
+  assert.ok(!changedMarkup.includes(laterLink));
+  responseCode(await outsider(laterLink),200);
+  responseCode(await outsider(read),200);
+  const original = db.get("SELECT id FROM invites WHERE space=? AND label=?",id,"第一份合成邀请");
+  const removal = base+"/invites/"+original.id+"/revoke";
+  responseCode(await owner(removal,{confirm:"yes"}),303);
+  const sameCount = await owner(close,fields);
+  responseCode(sameCount,409);
+  const finalReview = await sameCount.text();
+  assert.match(finalReview,/2 条有效邀请/);
+  const done = await owner(close,confirmationForm(finalReview));
   responseCode(done,303);
   assert.match(location(done),/done=visitorsClosed/);
   for (const client of [first,second,outsider]) {
@@ -1764,6 +1781,7 @@ test("closing visitor access ends public entry and every invite without deleting
   }
   responseCode(await first(a),404);
   responseCode(await second(b),404);
+  responseCode(await outsider(laterLink),404);
   assert.doesNotMatch(await (await outsider("/sitemap.xml")).text(),new RegExp(read));
   responseCode(await helper(read+"/photo/"+photo),200);
   assert.match(await (await helper(edit+"?section=moderation")).text(),/这段回忆保留/);
