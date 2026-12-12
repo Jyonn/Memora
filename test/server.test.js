@@ -37,7 +37,7 @@ test("the separate web origin can sign in and create a private space with the ex
   assert.equal((await web("/login/send",{email:addresses[0]},{source:webOrigin})).status,403);
   assert.equal((await web("/api/v1/session")).status,403);
   assert.equal((await fetch(url+"/api/v1/session",{headers:{Origin:webOrigin}})).status,200);
-  // The browser client sends Origin on cross-origin GET; the fixture adds it on POST only.
+  // Cross-origin browser requests include Origin, unlike the raw GET above.
   assert.equal((await api(another,"spaces",{name:"未登录不创建"})).status,401);
   const sent=await api(web,"login/send",{email:addresses[0],next:"create"});
   assert.equal(sent.status,200);
@@ -359,10 +359,10 @@ export async function setup(t, options = {}) {
   t.after(async ()=>{ await new Promise((done)=>app.server.close(done)); app.close(); });
   function client() {
     const cookies = new Map();
-    return async (path, body, {source = options.origin || origin, method = body === undefined ? "GET" : "POST", accept} = {}) => {
+    return async (path, body, {source, method = body === undefined ? "GET" : "POST", accept} = {}) => {
       const headers = {};
       if (cookies.size) headers.Cookie = [...cookies.entries()].map((pair)=>pair.join("=")).join("; ");
-      if (method==="POST" || path.startsWith("/api/v1/")) headers.Origin = source;
+      if (method==="POST" || source) headers.Origin = source || options.origin || origin;
       if (accept) headers.Accept = accept;
       const payload = body instanceof FormData ? body : body!==undefined ? new URLSearchParams(body) : undefined;
       const response = await fetch(url+path,{method,body:payload,headers,redirect:"manual"});
