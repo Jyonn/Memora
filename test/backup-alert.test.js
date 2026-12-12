@@ -34,8 +34,11 @@ test("only known unit names trigger a message; an explicit test does not claim a
   assert.equal(messages.length,0);
   await sendBackupAlert({job:"--test-alert",config,send});
   await sendBackupAlert({job:"--test-alert",config,send});
+  await sendBackupAlert({job:"memora-deletion-check.service",config,send});
   assert.match(messages[0][2],/不表示备份失败/);
   assert.notEqual(messages[0][3].idempotencyKey,messages[1][3].idempotencyKey);
+  assert.match(messages[2][1],/删除清理检查/);
+  assert.doesNotMatch(messages[2][2],/\.sqlite|@example.org|synthetic-key/);
   assert.throws(()=>alertConfig({...env,BACKUP_ALERT_FROM:"Name\n<sender@example.org>"}),/BACKUP_ALERT_FROM/);
   assert.throws(()=>alertConfig({...env,BACKUP_ALERT_TO:"one@example.org,two@example.org"}),/on-call mailbox/);
 });

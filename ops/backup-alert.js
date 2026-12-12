@@ -7,6 +7,7 @@ const jobs = new Map([
   ["memora-backup.service",["加密备份","核对本地最新归档、磁盘空间和加密配置。"]],
   ["memora-backup-prune.service",["归档到期清理","核对保留期限和目录权限。不要人工删除尚未核对的归档。"]],
   ["memora-backup-audit.service",["归档健康检查","核对最近备份时间、独立备份日期、过期归档和异地副本。"]],
+  ["memora-deletion-check.service",["删除清理检查","核对空间清理队列、念归服务和数据库日志。不要手动移除 SQLite 日志文件。"]],
   ["--test-alert",["值守通知演练","这是发件演练，不表示备份失败。请在收件箱确认。"]],
 ]);
 

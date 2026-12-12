@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export const databaseVersion = 3;
+export const databaseVersion = 4;
 
 export function verifyDatabaseVersion(db) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
@@ -39,6 +39,9 @@ function initialize(db) {
       scope_revision INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS cleanup_checkpoint (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), pending_since INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS space_creations (
       digest TEXT PRIMARY KEY, content_proof TEXT NOT NULL,
       space TEXT REFERENCES spaces(id) ON DELETE SET NULL, expires INTEGER NOT NULL
@@ -193,10 +196,37 @@ export function openStore(path) {
       try { const result = work(); db.exec("COMMIT"); return result; }
       catch (err) { db.exec("ROLLBACK"); throw err; }
     },
+    truncateJournal() {
+      db.exec("PRAGMA busy_timeout=0");
+      try { return db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy===0; }
+      finally { db.exec("PRAGMA busy_timeout=5000"); }
+    },
     close: () => db.close(),
   };
 }
 
 export function purgeDeletedSpaces(db, limit = 2) {
-  return db.run("DELETE FROM spaces WHERE id IN (SELECT id FROM spaces WHERE deleted_at IS NOT NULL ORDER BY deleted_at LIMIT ?)",limit).changes;
+  return db.transaction(()=>{
+    const oldest = db.get("SELECT deleted_at FROM spaces WHERE deleted_at IS NOT NULL ORDER BY deleted_at LIMIT 1");
+    if (!oldest) return 0;
+    db.run("INSERT INTO cleanup_checkpoint VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET pending_since=min(pending_since,excluded.pending_since)",oldest.deleted_at);
+    return db.run("DELETE FROM spaces WHERE id IN (SELECT id FROM spaces WHERE deleted_at IS NOT NULL ORDER BY deleted_at,id LIMIT ?)",limit).changes;
+  });
+}
+
+export function cleanDeletedSpaces(db) {
+  const purged = purgeDeletedSpaces(db);
+  if (!db.get("SELECT 1 FROM cleanup_checkpoint WHERE slot=1")) return {purged,journalPending:false};
+  if (!db.truncateJournal()) return {purged,journalPending:true};
+  db.run("DELETE FROM cleanup_checkpoint WHERE slot=1");
+  return {purged,journalPending:false};
+}
+
+export function deletionCleanupStatus(db, now = Date.now()) {
+  const {pending,oldest,journal} = db.get(`SELECT count(*) AS pending,min(deleted_at) AS oldest,
+    (SELECT pending_since FROM cleanup_checkpoint WHERE slot=1) AS journal
+    FROM spaces WHERE deleted_at IS NOT NULL`);
+  const age = time => time===null ? null : Math.max(0,Math.floor((now-time)/60000));
+  const oldestMinutes = age(oldest), journalMinutes = age(journal);
+  return {healthy:(oldestMinutes??0)<60 && (journalMinutes??0)<60,pending,oldestMinutes,journalMinutes};
 }

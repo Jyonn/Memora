@@ -24,6 +24,7 @@
     "restore:sealed": "node ops/restore-sealed.js",
     "preflight": "node ops/preflight.js",
     "check:config": "node --env-file-if-exists=.env ops/check-config.js",
+    "check:deletions": "node ops/check-deletions.js",
     "check:frienden": "node ops/check-frienden.js",
     "check:mail": "node --env-file-if-exists=.env ops/check-mail.js",
     "package:release": "node ops/package-release.js",

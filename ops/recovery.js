@@ -37,7 +37,7 @@ export async function recover({snapshot, current, output}) {
     const schema = openStore(stagedPath);
     schema.close();
     candidate = new DatabaseSync(stagedPath);
-    candidate.exec("PRAGMA foreign_keys=ON;");
+    candidate.exec("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
     const authorityUri = pathToFileURL(sources[1]);
     authorityUri.searchParams.set("mode","ro");
     candidate.prepare("ATTACH DATABASE ? AS policy").run(authorityUri.href);
@@ -72,6 +72,7 @@ export async function recover({snapshot, current, output}) {
       DELETE FROM report_submissions;
       DELETE FROM limits;
       DELETE FROM lights;
+      DELETE FROM cleanup_checkpoint;
       DELETE FROM spaces WHERE deleted_at IS NOT NULL OR NOT EXISTS(SELECT 1 FROM policy.${live} current WHERE current.id=spaces.id);
       UPDATE spaces AS space SET
         owner=current.owner,name=current.name,years=current.years,story=current.story,visibility='private',

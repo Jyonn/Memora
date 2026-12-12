@@ -15,12 +15,13 @@ const files = [
   "public/assets/windowsill-small.webp", "public/assets/windowsill.webp",
   "src/archive.js", "src/frienden.js", "src/mail.js", "src/photos.js", "src/release.js", "src/report-delivery.js", "src/runtime.js", "src/security.js",
   "src/server.js", "src/store.js", "src/story-drafts.js", "src/views.js",
-  "ops/audit-backups.js", "ops/backup-alert.js", "ops/backup-sealed.js", "ops/check-config.js", "ops/check-frienden.js",
+  "ops/audit-backups.js", "ops/backup-alert.js", "ops/backup-sealed.js", "ops/check-config.js", "ops/check-deletions.js", "ops/check-frienden.js",
   "ops/check-mail.js", "ops/preflight.js", "ops/prune-backups.js", "ops/recovery.js", "ops/reports.js",
   "ops/restore-sealed.js", "ops/sealed.js",
   "ops/tencent/memora.service", "ops/tencent/memora.nginx.conf", "ops/tencent/memora-backup-alert@.service",
   "ops/tencent/memora-backup-audit.service", "ops/tencent/memora-backup-audit.timer", "ops/tencent/memora-backup-prune.service",
   "ops/tencent/memora-backup-prune.timer", "ops/tencent/memora-backup.service", "ops/tencent/memora-backup.timer",
+  "ops/tencent/memora-deletion-check.service", "ops/tencent/memora-deletion-check.timer",
 ];
 
 export async function packageRelease({output, revision = "HEAD", cwd}) {

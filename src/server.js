@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { archivePage } from "./archive.js";
 import { reportDelivery } from "./report-delivery.js";
-import { openStore, purgeDeletedSpaces } from "./store.js";
+import { openStore, cleanDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { DeliveryError, makeMailer } from "./mail.js";
 import { checkPhotoTicket, photoLimits, photoProof, photoQueue, photoTicket, preparePhotos } from "./photos.js";
@@ -1335,13 +1335,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return html("暂时无法打开",view.problem("暂时无法打开","服务遇到了一点问题。请稍后再试。"),500);
     }
   });
-  const cleanup = setInterval(()=>{
-    try { purgeDeletedSpaces(db); }
+  function cleanupSpaces() {
+    try { cleanDeletedSpaces(db); }
     catch (error) { console.error("Pending space cleanup failed:",error.code||error.name); }
+  }
+  const startupCleanup = setImmediate(cleanupSpaces);
+  const cleanup = setInterval(()=>{
+    cleanupSpaces();
     deliveries?.kick();
   },purgeInterval);
   cleanup.unref();
-  return {server,close:()=>{clearInterval(cleanup);deliveries?.stop();db.close();}};
+  return {server,close:()=>{clearImmediate(startupCleanup);clearInterval(cleanup);deliveries?.stop();db.close();}};
 }
 
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }

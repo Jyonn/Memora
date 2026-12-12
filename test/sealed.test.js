@@ -140,6 +140,7 @@ test("age archives recover privately and tampering never publishes plaintext",{
   assert.equal((await readdir(destination)).length,3);
   assert.deepEqual(await readdir(scratch),[]);
   db.run("UPDATE spaces SET deleted_at=? WHERE id='remove'",Date.now());
+  db.run("INSERT INTO cleanup_checkpoint VALUES(1,?)",Date.now());
   db.run("UPDATE spaces SET story='Latest story' WHERE id='keep'");
   const latest = await seal({...settings,now:timestamp+1});
   assert.equal(latest.expired,1);
@@ -148,6 +149,7 @@ test("age archives recover privately and tampering never publishes plaintext",{
   const {stdout:clear} = await exec(binary,["--decrypt","--identity",identity,current],{encoding:"buffer"});
   assert.ok(!clear.includes(Buffer.from("Second story")));
   assert.ok(db.get("SELECT 1 FROM spaces WHERE id='remove'"));
+  assert.ok(db.get("SELECT 1 FROM cleanup_checkpoint"));
   const output = join(temp,"recovered.sqlite");
   const recovery = {snapshot:historical,current,output,scratch,identity,stage:"pilot",binary};
   await assert.rejects(restoreSealed({...recovery,current:historical}),/same snapshot/);
@@ -168,6 +170,7 @@ test("age archives recover privately and tampering never publishes plaintext",{
   try {
     assert.deepEqual(restored.prepare("SELECT id,story,visibility FROM spaces").all().map(row=>({...row})),
       [{id:"keep",story:"Latest story",visibility:"private"}]);
+    assert.equal(restored.prepare("SELECT count(*) n FROM cleanup_checkpoint").get().n,0);
   } finally { restored.close(); }
   assert.deepEqual(await readdir(scratch),[]);
 });

@@ -21,7 +21,8 @@ test("the release archive is pinned, reproducible, limited to regular runtime fi
   const {stdout} = await exec("tar",["-tf",output]);
   const paths = stdout.trim().split("\n").filter(path=>!path.endsWith("/"));
   assert.equal(paths.length,release.files);
-  for (const path of ["package-lock.json","src/server.js","src/archive.js","ops/tencent/memora.service","public/assets/windowsill-small.webp"]) assert.ok(paths.includes(path));
+  for (const path of ["package-lock.json","src/server.js","src/archive.js","ops/tencent/memora.service","public/assets/windowsill-small.webp",
+    "ops/check-deletions.js","ops/tencent/memora-deletion-check.service","ops/tencent/memora-deletion-check.timer"]) assert.ok(paths.includes(path));
   assert.ok(paths.every(path=>!/(^|\/)(?:\.env(?:\.|$)|\.git|data\/|test\/|node_modules\/|docs\/)|rehearse\.js|package-release\.js/.test(path)));
   await assert.rejects(packageRelease({output}),{code:"EEXIST"});
   await assert.rejects(packageRelease({output,revision:"--all"}),/full commit hash/);

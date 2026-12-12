@@ -63,6 +63,9 @@ function cleanSnapshot(path) {
     if (db.prepare("PRAGMA table_info(spaces)").all().some(column=>column.name==="deleted_at")) {
       db.exec("DELETE FROM spaces WHERE deleted_at IS NOT NULL;");
     }
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='cleanup_checkpoint'").get()) {
+      db.exec("DELETE FROM cleanup_checkpoint;");
+    }
     // Never keep pre-cleanup contents from freed pages in a newly sealed archive.
     db.exec("VACUUM");
   } finally { db.close(); }

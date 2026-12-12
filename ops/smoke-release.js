@@ -144,6 +144,8 @@ async function smoke(revision,upgrade) {
     }
     if (!ready) throw new Error("The isolated release did not start: "+output);
     assert.equal((await stat(db)).mode&0o777,0o600);
+    const cleanup = await run(process.execPath,["ops/check-deletions.js"],{cwd:app,env,timeout:5000});
+    assert.deepEqual(JSON.parse(cleanup.stdout),{healthy:true,pending:0,oldestMinutes:null,journalMinutes:null});
     const home = await get("/");
     assert.equal(home.status,200);
     assert.match(home.headers.get("x-robots-tag")||"",/noindex/);
