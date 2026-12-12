@@ -13,6 +13,8 @@
 
 ## 备份和恢复
 
+家属的网页导出按照片逐个发送，不在服务端生成临时 ZIP。代理应关闭导出路由的响应缓冲与缓存（随附模板已配置），不要让中间层另存响应。一次最多同时服务两份下载；空间内容修订或负责人的会话失效时，旧下载可能中止，需重新打开导出页重试。下载到设备上的完整文件及部分接收的字节不受线上撤销保护。
+
 正式环境使用 [age](https://manpages.ubuntu.com/manpages/noble/man1/age.1.html) 加密在线备份。备份包含空间、照片、访问数据和未过期的私人草稿；仅有加密公钥的线上账号不能解密。用离线设备生成独立的恢复私钥，妥善保管并验证可用，线上只填写 `age1...` 公钥。不要使用服务器 SSH 密钥或把恢复私钥保存在腾讯云实例、仓库和聊天里。
 
 在独立的 `/etc/memora/backup.env` 设置 `DATABASE_PATH`、`RELEASE_STAGE`、`BACKUP_RECIPIENT`、`BACKUP_KEEP_DAYS`。安装受维护的 `age` 后，使用 [备份服务](../ops/tencent/memora-backup.service) 与 [定时器](../ops/tencent/memora-backup.timer)。先手动运行一次服务并核对结果，再启用定时器。它每天北京时间 04:15 起执行，在 `/run` 的私有内存目录生成并校验快照，只向 `/var/lib/memora-backups` 发布加密文件。

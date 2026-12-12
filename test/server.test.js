@@ -170,6 +170,68 @@ test("an unconfirmed email can never authenticate and a new code can be requeste
   assert.equal((await owner("/login/verify",{email,code:attempted})).status,303);
 });
 
+test("large archives stream without changing ZIP contents and an interrupted session cannot finish an old download",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"memora-large-export-"));
+  const dbPath=join(dir,"fixture.sqlite");
+  const {client,outbox}=await setup(t,{dbPath});
+  const db=openStore(dbPath);
+  t.after(()=>{db.close();return rm(dir,{recursive:true,force:true});});
+  const owner=client(), newer=client(), anonymous=client(), email=addresses[0];
+  for (const browser of [owner,newer]) {
+    await browser("/login/send",{email});
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const base=location(await owner("/spaces",{name:"合成纪念册",story:"一个离线保存的故事"})).split("/edit")[0];
+  const space=base.split("/").at(-1), action=base+"/export";
+  const image=Buffer.alloc(1024*1024,0x5a);
+  const ids=[];
+  db.transaction(()=>{
+    for (let i=0;i<24;i++) {
+      const id=token(12);
+      ids.push(id);
+      db.run("INSERT INTO photos(id,space,caption,image,created,position) VALUES(?,?,?,?,?,?)",id,space,"合成照片 "+(i+1),image,i,i);
+    }
+    db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,0,?)",
+      token(12),space,"合成家人","仍待审核的合成回忆",Date.now());
+  });
+  responseCode(await anonymous(action),404);
+  const headers=await owner(action,undefined,{method:"HEAD"});
+  responseCode(headers,200);
+  assert.equal(await headers.text(),"");
+  const stopped=await owner(action), parallel=await owner(action);
+  responseCode(stopped,200);
+  responseCode(parallel,200);
+  assert.equal(stopped.headers.get("cache-control"),"no-store");
+  assert.equal(stopped.headers.get("x-accel-buffering"),"no");
+  assert.equal(stopped.headers.get("content-length"),null);
+  assert.equal(stopped.headers.get("transfer-encoding"),"chunked");
+  const reader=stopped.body.getReader(), second=parallel.body.getReader();
+  try {
+    for (const stream of [reader,second]) {
+      const first=await stream.read();
+      assert.equal(first.done,false);
+      assert.equal(Buffer.from(first.value).subarray(0,2).toString(),"PK");
+    }
+    const busy=await newer(action);
+    responseCode(busy,503);
+    assert.equal(busy.headers.get("retry-after"),"10");
+    assert.match(await busy.text(),/重试下载/);
+    responseCode(await newer("/account/security/end-others",{confirm:"yes"}),303);
+    for (const stream of [reader,second]) await assert.rejects(async()=>{while (!(await stream.read()).done) {}});
+  } finally {
+    await Promise.allSettled([reader.cancel(),second.cancel()]);
+  }
+  responseCode(await owner(action),404);
+  const fresh=await newer(action);
+  responseCode(fresh,200);
+  const files=unzipSync(new Uint8Array(await fresh.arrayBuffer()));
+  assert.equal(Object.keys(files).length,27);
+  assert.deepEqual(JSON.parse(strFromU8(files["memorial.json"])).photos.map(photo=>photo.id),ids);
+  assert.equal(files["photos/"+ids.at(-1)+".webp"].length,image.length);
+  assert.match(strFromU8(files["index.html"]),/仍待审核的合成回忆/);
+  assert.doesNotMatch(strFromU8(files["memorial.json"]),/family@example.org|session|grant/i);
+});
+
 test("page bundles identify their exact bytes without leaving unversioned files stale", async(t)=>{
   const {client} = await setup(t);
   const request = client();

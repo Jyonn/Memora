@@ -356,6 +356,12 @@ export function confirmVisitorClosure(s,count,expires,proof,error) {
       button("确认停止访客访问","danger-button")+link(base+'/edit?section=sharing',"先不停止","outline")+'</div>','class="stack"'),"narrow");
 }
 
+export function archiveBusy(s) {
+  const base = "/spaces/"+s.id;
+  return page("导出与删除","稍后再下载空间备份","这会儿有其他备份正在下载。请稍等几秒再试，不需要重新整理资料。",
+    '<div class="page-actions">'+link(base+"/export","重试下载","primary","arrow")+link(base+"/edit?section=data","返回导出与删除","outline")+'</div>',"narrow");
+}
+
 export function confirmSpaceDeletion(s,counts,policy,expires,proof,error) {
   const base = "/spaces/"+s.id;
   return page("导出与删除","删除「"+h(s.name)+"」？","删除后，纪念页、照片链接和所有邀请立即失效。没有恢复期。",
@@ -440,7 +446,7 @@ export function manage(s, options) {
       (photos.length?'<p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
-    data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
+    data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。如果网络中断，或下载时相册、正文、已展示内容或权限发生变化，请重新下载。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
       '<div class="subsection"><h3>删除空间</h3><p class="quiet">删除没有恢复期。你可以先下载备份，再核对将要删除的内容。</p>'+link(base+'/delete',"删除这个空间","danger-button")+'</div>',
   };
   const active = workspaceTabs.find(([id])=>id===section);

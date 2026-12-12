@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { strToU8, Zip, ZipPassThrough } from "fflate";
 import { h } from "./views.js";
 
 const localDate = new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
@@ -20,6 +22,53 @@ footer{border-top:1px solid var(--rule);padding-block:.8rem 2.5rem;font-size:.9r
 @media print{body{background:white;color:#241e19}main,footer{width:auto}header{margin-top:0}nav,.skip{display:none}figure,.entries li{break-inside:avoid}h2,h3{break-after:avoid}figure img{max-height:16rem}}
 `;
 const styleHash = createHash("sha256").update(styles).digest("base64");
+
+export class ArchiveChanged extends Error {}
+
+export async function* archiveStream(space, photos, memories, now, {imageFor, verify}) {
+  const chunks = [];
+  let failure;
+  const zip = new Zip((error,chunk)=>{
+    if (error) failure = error;
+    else if (chunk.length) chunks.push(chunk);
+  });
+  function* entry(name,bytes) {
+    const file = new ZipPassThrough(name);
+    file.mtime = new Date(now);
+    zip.add(file);
+    file.push(bytes,true);
+    if (failure) throw failure;
+    yield* chunks.splice(0);
+  }
+  try {
+    for (const photo of photos) {
+      await nextTurn();
+      verify();
+      const image = imageFor(photo.id);
+      if (!image) throw new ArchiveChanged();
+      yield* entry(photo.file,image);
+    }
+    verify();
+    yield* entry("memorial.json",strToU8(JSON.stringify({version:1,space,photos,memories},null,2)));
+    yield* entry("index.html",strToU8(archivePage(space,photos,memories,now)));
+    yield* entry("readme.txt",strToU8(archiveText(space,photos,memories)));
+    verify();
+    zip.end();
+    if (failure) throw failure;
+    yield* chunks.splice(0);
+  } finally { zip.terminate(); }
+}
+
+function archiveText(space,photos,memories) {
+  const date = time => new Date(time+8*3600000).toISOString().slice(0,10);
+  return [
+    "念归离线纪念册：解压全部文件后，双击 index.html 可一起查看故事、照片和回忆。","",
+    space.name,space.years,"","生平故事",space.story || "（未填写）","",
+    "照片",...photos.flatMap(p=>[p.file+"  "+(p.caption||"无说明"),...(p.description?["画面："+p.description]:[])]),"",
+    "留言",...memories.flatMap(m=>[m.author+" · "+date(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
+    "这是一份由念归导出的空间备份。请妥善保存，不要把私密内容转发给不相关的人。",
+  ].join("\r\n");
+}
 
 function memoryList(memories) {
   return '<ol class="entries" role="list">'+memories.map(m=>'<li><article><p><strong>'+h(m.author)+'</strong> · <time datetime="'+new Date(m.created).toISOString()+'">'+localDate.format(m.created)+'</time></p><p class="prose">'+h(m.body)+'</p></article></li>').join("")+'</ol>';

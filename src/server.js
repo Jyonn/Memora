@@ -3,8 +3,8 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import { strToU8, zipSync } from "fflate";
-import { archivePage } from "./archive.js";
+import { pipeline } from "node:stream/promises";
+import { ArchiveChanged, archiveStream } from "./archive.js";
 import { reportDelivery } from "./report-delivery.js";
 import { openStore, cleanDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
@@ -152,6 +152,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const callbackUrl = origin+friendenCallback;
   let nextCleanup = 0;
   let conversions = 0;
+  let activeExports = 0;
   function limit(kind, key, max, period, now) {
     const bucket = digest(kind + ":" + key);
     const row = db.get("SELECT hits,expires FROM limits WHERE bucket=?",bucket);
@@ -791,21 +792,34 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return record ? html("移除回忆",view.confirmMemoryRemoval(s,record,{...position,mode:record.approved?"published":"pending"})) : notFound();
           }
           if (action!=="export") return notFound();
+          const headers = {"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',
+            "X-Accel-Buffering":"no"};
+          if (method==="HEAD") {
+            res.writeHead(200,headers);
+            return res.end();
+          }
+          if (activeExports>=2) {
+            res.setHeader("Retry-After","10");
+            return html("稍后下载空间备份",view.archiveBusy(s),503);
+          }
           const {owner,revision,scope_revision,deleted_at,...details} = s;
-          const entries = {};
-          const photos = db.all("SELECT id,caption,description,cover,image FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id",id)
-            .map(({image,...photo})=>{
-              const file = "photos/"+photo.id+".webp";
-              entries[file] = image;
-              return {...photo,file};
-            });
+          const photos = listPhotos(id).map(({preview,...photo})=>({...photo,file:"photos/"+photo.id+".webp"}));
           const memories = db.all("SELECT author,body,approved,created FROM memories WHERE space=? ORDER BY created,id",id);
-          entries["memorial.json"] = strToU8(JSON.stringify({version:1,space:details,photos,memories},null,2));
-          entries["index.html"] = strToU8(archivePage(details,photos,memories,now));
-          entries["readme.txt"] = strToU8(exportText(details,photos,memories));
-          const zip = zipSync(entries,{level:0});
-          res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
-          return res.end(zip);
+          const verify = ()=>{
+            if (!stillAuthorized() || s.revision!==revision || s.scope_revision!==scope_revision) throw new ArchiveChanged();
+          };
+          activeExports++;
+          try {
+            res.writeHead(200,headers);
+            res.setTimeout(60000,()=>res.destroy());
+            await pipeline(archiveStream(details,photos,memories,now,{
+              verify,
+              imageFor:photo=>db.get("SELECT image FROM photos WHERE id=? AND space=?",photo,id)?.image,
+            }),res);
+          } catch (error) {
+            if (!(error instanceof ArchiveChanged) && !["ERR_STREAM_PREMATURE_CLOSE","ECONNRESET"].includes(error.code)) throw error;
+          } finally { activeExports--; }
+          return;
         }
         renderError = (err) => {
           if (!stillAuthorized()) return notFound();
@@ -1192,7 +1206,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (method !== "POST") return html("撤回自己的回忆",view.withdrawMemory(s,authored));
           db.transaction(()=>{
             db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",authored.id,id,receiptFor(id,browser));
-            if (authored.approved) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+            db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
           return go(base+"?done=withdrawn#my-memories");
         }
@@ -1356,16 +1370,6 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
 
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }
 function receiptFor(id,browser) { return digest(id+":"+browser); }
-
-function exportText(space, photos, memories) {
-  return [
-    "念归离线纪念册：解压全部文件后，双击 index.html 可一起查看故事、照片和回忆。","",
-    space.name,space.years,"","生平故事",space.story || "（未填写）","",
-    "照片",...photos.flatMap(p=>[p.file+"  "+(p.caption||"无说明"),...(p.description?["画面："+p.description]:[])]),"",
-    "留言",...memories.flatMap(m=>[m.author+" · "+chinaDay(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
-    "这是一份由念归导出的空间备份。请妥善保存，不要把私密内容转发给不相关的人。",
-  ].join("\r\n");
-}
 
 function start(env) {
   const {production,port,host,origin,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);

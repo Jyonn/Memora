@@ -10,6 +10,7 @@ import { createServer as createHttpServer, request as forward } from "node:http"
 import { createServer, request } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
+import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
 
 const exec = promisify(execFile);
@@ -128,7 +129,10 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
         }
         const chunks=[];
         res.on("data",chunk=>chunks.push(chunk));
-        res.on("end",()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks).toString("utf8")}));
+        res.on("end",()=>{
+          const bytes=Buffer.concat(chunks);
+          resolve({status:res.statusCode,headers:res.headers,body:bytes.toString("utf8"),bytes});
+        });
         res.on("error",reject);
       });
       req.setTimeout(5000,()=>req.destroy(new Error("HTTPS request timed out")));
@@ -197,6 +201,13 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
     assert.equal(image.headers["cache-control"],"no-store");
   }
   assert.equal((await stranger(path)).status,404);
+  const zip = await owner(base+"/export");
+  assert.equal(zip.status,200);
+  assert.equal(zip.headers["cache-control"],"no-store");
+  assert.equal(zip.headers["content-type"],"application/zip");
+  assert.match(zip.headers["content-disposition"],/^attachment/);
+  assert.match(Buffer.from(unzipSync(zip.bytes)["index.html"]).toString("utf8"),/念归离线纪念册/);
+  assert.equal((await guest(base+"/export")).status,404);
   const sslEnv = {...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"};
   const check = spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
   let report = "";
