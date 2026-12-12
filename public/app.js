@@ -1063,10 +1063,11 @@ if (albumImage) {
     if (mode==="preview") {
       status.textContent = "当前显示的是预览，可重新加载大图。";
     } else if (!recovery.hidden) {
+      const restoreFocus = moveFocus && [retry,document.body].includes(document.activeElement);
       status.textContent = "大图已加载。";
       retry.hidden = true;
       status.tabIndex = -1;
-      if (moveFocus && document.activeElement===document.body) status.focus({preventScroll:true});
+      if (restoreFocus) status.focus({preventScroll:true});
     }
   });
   retry.addEventListener("click",()=>{

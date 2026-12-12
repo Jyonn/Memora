@@ -901,8 +901,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
     await checkAccessibility(friend);
     await friend.setViewportSize({width:390,height:844});
     await friend.unroute(full);
-    await friend.getByRole("button",{name:"重新加载大图"}).click();
-    await friend.getByRole("status").filter({hasText:"大图已加载"}).waitFor();
+    await friend.getByRole("button",{name:"重新加载大图"}).focus();
+    await friend.keyboard.press("Enter");
+    const loadedImageStatus = friend.getByRole("status").filter({hasText:"大图已加载"});
+    await loadedImageStatus.waitFor();
+    assert.equal(await loadedImageStatus.evaluate(status=>status===document.activeElement),true);
     assert.equal(await albumImage.evaluate(img=>img.currentSrc),full);
   }
   if (slowMobile) await friend.getByRole("link",{name:"下一张",exact:true}).click();
