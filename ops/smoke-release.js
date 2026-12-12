@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -12,6 +13,49 @@ import { packageRelease } from "./package-release.js";
 
 const run = promisify(execFile);
 const host = "127.0.0.1";
+const priorSchema = "244236e4b264718d71962fc678e6c50398cf848f";
+
+async function seedUpgrade(dir,database) {
+  const old = join(dir,"previous");
+  const archive = join(dir,"previous.tar");
+  await mkdir(old,{mode:0o700});
+  await run("git",["archive","--format=tar","--output="+archive,priorSchema,"src/store.js"],{timeout:10000});
+  await run("tar",["-xf",archive,"-C",old],{timeout:10000});
+  const {stdout} = await run(process.execPath,["test/fixtures/seed-upgrade.js",join(old,"src","store.js"),database],{timeout:5000});
+  return JSON.parse(stdout);
+}
+
+async function assertUpgrade(get, database, fixture) {
+  const path = "/m/"+fixture.space;
+  const owner = {Cookie:"__Host-memora_session="+fixture.session};
+  const visitor = {Cookie:"__Host-memora_visitor="+fixture.visitor};
+  const check = async(route,headers,status)=>{
+    const response = await get(route,{headers});
+    assert.equal(response.status,status);
+    return response.text();
+  };
+  assert.match(await check("/spaces",owner,200),/迁移纪念页/);
+  assert.doesNotMatch(await check(path,{},404),/旧库保存的故事/);
+  const known = await check(path,visitor,200);
+  assert.match(known,/旧库保存的故事/);
+  assert.match(known,/这段旧回忆仍待家人审核/);
+  assert.doesNotMatch(await check(path,owner,200),/这段旧回忆仍待家人审核/);
+  assert.match(await check("/spaces/"+fixture.space+"/edit?section=moderation",owner,200),/这段旧回忆仍待家人审核/);
+  await check("/i/"+fixture.invite,{},200);
+  await check("/i/"+fixture.revoked,{},404);
+  await check(path,{Cookie:"__Host-memora_visitor="+fixture.revokedVisitor},404);
+  const photo = await get(path+"/photo/oldFixturePhoto1?size=preview",{headers:visitor});
+  assert.equal(photo.status,200);
+  assert.equal(photo.headers.get("content-type"),"image/webp");
+  assert.equal(Buffer.from(await photo.arrayBuffer()).subarray(0,4).toString(),"RIFF");
+  await check(path+"/photo/oldFixturePhoto1?size=preview",{},404);
+  const db = new DatabaseSync(database,{readOnly:true});
+  try {
+    assert.equal(db.prepare("SELECT id FROM installation WHERE slot=1").get().id,fixture.installation);
+    assert.equal(db.prepare("SELECT count(*) n FROM active_spaces").get().n,1);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+  } finally { db.close(); }
+}
 
 async function choosePort(raw) {
   if (raw) {
@@ -25,7 +69,7 @@ async function choosePort(raw) {
   return port;
 }
 
-async function smoke(revision) {
+async function smoke(revision,upgrade) {
   const dir = await mkdtemp(join(tmpdir(),"memora-release-smoke-"));
   let child, ended;
   try {
@@ -40,13 +84,14 @@ async function smoke(revision) {
     const port = await choosePort(process.env.MEMORA_SMOKE_PORT);
     const origin = "https://memora.example.invalid";
     const db = join(dir,"smoke.sqlite");
+    const fixture = upgrade ? await seedUpgrade(dir,db) : undefined;
     const env = {NODE_ENV:"production",RELEASE_STAGE:"pilot",HOST:host,PORT:String(port),APP_ORIGIN:origin,
       DATABASE_PATH:db,APP_SECRET:randomBytes(32).toString("hex"),MAIL_API_KEY:"synthetic-not-a-provider-key",
       MAIL_FROM:"sender@example.invalid",SUPPORT_EMAIL:"support@example.invalid",PILOT_ORGANIZERS:"organizer@example.invalid",
       SERVICE_OPERATOR:"Memora release inspection",BACKUP_MAX_RETENTION_DAYS:"30"};
     const offline = await run(process.execPath,["ops/check-config.js"],{cwd:app,env,timeout:5000});
-    assert.equal(JSON.parse(offline.stdout).database,"new");
-    await assert.rejects(stat(db),{code:"ENOENT"});
+    assert.equal(JSON.parse(offline.stdout).database,upgrade?"matching":"new");
+    if (!upgrade) await assert.rejects(stat(db),{code:"ENOENT"});
     child = spawn(process.execPath,["src/server.js","--production-only"],{cwd:app,env,stdio:["ignore","pipe","pipe"]});
     ended = new Promise(resolve=>{child.once("close",resolve);child.once("error",resolve);});
     let output = "";
@@ -85,7 +130,8 @@ async function smoke(revision) {
     const denied = await get("/login/send",{method:"POST",headers:{Origin:origin},body:new URLSearchParams({email:"unenrolled@example.invalid"})});
     assert.equal(denied.status,403);
     assert.match(await denied.text(),/尚未加入试用/);
-    return {...release,productionDependencies:true,networkDeliveryTested:false,publicEndpointTested:false};
+    if (fixture) await assertUpgrade(get,db,fixture);
+    return {...release,productionDependencies:true,previousSchema:upgrade?priorSchema:null,networkDeliveryTested:false,publicEndpointTested:false};
   } finally {
     if (child) {child.kill(); await ended;}
     await rm(dir,{recursive:true,force:true});
@@ -93,8 +139,9 @@ async function smoke(revision) {
 }
 
 try {
-  if (process.argv.length>3) throw new Error("Usage: npm run test:release -- [FULL_COMMIT]");
-  console.log(JSON.stringify(await smoke(process.argv[2]||"HEAD")));
+  const [revision,mode,...extra] = process.argv.slice(2);
+  if (extra.length || (mode && mode!=="--upgrade")) throw new Error("Usage: npm run test:release -- [FULL_COMMIT] [--upgrade]");
+  console.log(JSON.stringify(await smoke(revision||"HEAD",mode==="--upgrade")));
 } catch (error) {
   console.error("Release smoke test failed:",error.message);
   process.exitCode = 1;
