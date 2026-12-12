@@ -38,6 +38,13 @@ export function openStore(path) {
       sender TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, proof TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS handover_recipient ON handovers(recipient, expires);
+    CREATE TABLE IF NOT EXISTS collaborations (
+      id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      sender TEXT NOT NULL, recipient TEXT NOT NULL, created INTEGER NOT NULL,
+      expires INTEGER NOT NULL, proof TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(space,recipient)
+    );
+    CREATE INDEX IF NOT EXISTS collaboration_recipient ON collaborations(recipient,accepted,expires);
     CREATE TABLE IF NOT EXISTS restrictions (
       space TEXT PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE, created INTEGER NOT NULL
     );

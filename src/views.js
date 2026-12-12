@@ -77,12 +77,14 @@ export function login({email, phase, next, error, sent, development, frienden}) 
     '<p class="form-help">受邀访客不用登录，请直接打开亲友发给你的邀请链接。</p>'+dev);
 }
 
-export function dashboard(items, email, message, incoming = [], frienden) {
-  return page("我的念归","我的纪念空间","这里是你管理的空间。私密空间不会被搜索引擎收录。",
+export function dashboard(items, email, message, incoming = [], frienden, {shared=[],requests=[]} = {}) {
+  return page("我的念归","我的纪念空间","这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
+    (requests.length ? '<section class="incoming"><h2>收到的协管邀请</h2><ul class="space-list">'+requests.map(item=>'<li><div><h3>家人邀请你协管</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/collaborate/"+item.id,"核对协管邀请","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span>'+
-      (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : '<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>')+
+      (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
+    (shared.length?'<section class="shared-spaces"><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link("/spaces/"+s.id+"/edit","打开协管空间","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     '<p class="quiet account-note">当前账号：'+h(email)+'</p>'+
     (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
@@ -100,6 +102,29 @@ export function handover(request,proof) {
   return page("家庭交接","接手「"+h(request.name)+"」？","确认后，你将负责照片、回忆、访客邀请和访问设置。原负责人将失去管理权限，现有邀请也会失效。",
     '<p class="quiet">照片和回忆会保留，空间的'+(request.visibility==="public"?"公开":"私密")+'设置不会改变。如果不认识这个空间，你可以婉拒。</p>'+
     '<div class="page-actions handover-actions">'+form(base+"/accept",'<input type="hidden" name="proof" value="'+h(proof)+'">'+button("确认接手","primary","arrow"))+form(base+"/decline",button("婉拒","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
+}
+
+export function collaboratorProof(request,error) {
+  const base = "/collaborate/"+request.id;
+  return page("家人协管","核对协管邀请","请向发起邀请的家人索取加入码。核对成功后，再决定是否加入。",
+    notice(error,"error")+form(base+"/verify",input("协管加入码","proof","","required maxlength=\"12\" autocapitalize=\"none\" spellcheck=\"false\"")+button("核对加入码","primary","arrow"),'class="stack"')+
+    '<div class="page-actions">'+form(base+"/decline",button("婉拒协管","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
+}
+
+export function confirmCollaboration(request,proof) {
+  const base = "/collaborate/"+request.id;
+  return page("家人协管","协管「"+h(request.name)+"」？","加入以后，你可以整理相册、审核亲友留下的回忆。你不会接手这个空间。",
+    '<p class="quiet">只有空间负责人可以管理邀请、公开范围、家庭交接、导出或删除空间。你可以随时退出协管。</p>'+
+    '<div class="page-actions handover-actions">'+form(base+"/accept",hidden("proof",proof)+button("确认协管","primary","arrow"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
+}
+
+export function confirmTeamRemoval(s,member) {
+  const base = "/spaces/"+s.id;
+  const verb = member ? "撤销协管" : "退出协管";
+  const description = member ? "将撤销 "+h(member.recipient)+" 的协管权限或待确认邀请。对方原来的管理页面也不能继续提交。" : "退出后，你将不再能整理相册或审核回忆。如果想再次加入，需要负责人重新邀请你。";
+  return page("家人协管",verb+"？",description,
+    '<p class="quiet">空间里已经保存的照片和回忆会保留。</p>'+
+    form(member ? base+"/team/"+member.id+"/remove" : base+"/team/leave",hidden("confirm","yes")+'<div class="page-actions">'+button("确认"+verb,"danger-button")+link(base+'/edit'+(member?"?section=team":""),"暂不更改","outline")+'</div>','class="stack"'),"narrow");
 }
 
 function fields(s) {
@@ -156,19 +181,20 @@ export function retryPublic(s) {
 
 const workspaceTabs = [
   ["overview","空间概览"],["details","名字与故事"],["sharing","访问与邀请"],["photos","相册"],
-  ["moderation","回忆审核"],["handover","家庭交接"],["data","导出与删除"],
+  ["moderation","回忆审核"],["team","家人协管"],["handover","家庭交接"],["data","导出与删除"],
 ];
 
-function workspaceOverview(s, {totals,cover,restricted}, memorial, href) {
+function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
   const rows = [
     ["sharing","邀请亲友",restricted?"分享已暂停":totals.invites?totals.invites+" 条邀请有效":"准备好后，再把邀请发给亲友。"],
     ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"],
     ["photos","整理相册",totals.photos?totals.photos+" 张照片":"选一张你想留下的照片。"],
     ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
-  ];
-  return '<div class="workspace-overview"><div><h2>从这里开始</h2><p class="quiet">不必一次整理完成。你可以随时回来。</p></div>'+
+  ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
+  return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
     (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
-    '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>';
+    '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>'+
+    (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
 
 function workspaceDetails(s, {draft,conflict,draftRevision}, base, href) {
@@ -230,8 +256,17 @@ function workspaceHandover({handover,handoverProof,error},base) {
     '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消后重新发起。</p>'+form(base+'/handover/cancel',button("取消交接请求","outline"))+'</div>';
 }
 
+function workspaceTeam({team,teamProof,restricted},base) {
+  return '<p>请一位家人帮忙整理相册、审核回忆。协管不能更改名字与故事、开放空间、创建链接、导出、删除或发起交接。</p>'+
+    (restricted?'<p class="quiet">分享受限时，暂停新增协管及协管访问。</p>':
+    form(base+'/team',input("家人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建协管邀请","primary","plus"),'class="stack"'))+
+    (teamProof?'<div class="invite-result"><label class="field"><span>本次协管加入码</span><input id="team-code" data-focus readonly value="'+h(teamProof)+'"></label><button class="button outline" data-copy="team-code" data-copied="加入码已复制">复制加入码</button><span role="status" data-copy-status></span><p class="quiet">请私下把加入码发给家人，请对方用指定邮箱登录，在「我的空间」核对。关闭页面后不能再次查看加入码。</p></div>':"")+
+    (team.length?'<ul class="invite-list">'+team.map(member=>'<li><span><strong>'+h(member.recipient)+'</strong><small class="quiet">'+(member.accepted?"已加入协管":"待确认 · 有效至 "+date(member.expires))+'</small></span>'+
+      link(base+'/team/'+member.id+'/remove',member.accepted?"撤销协管":"取消这份协管邀请","quiet-button")+'</li>').join("")+'</ul>':'<p class="quiet">还没有协管或待确认的邀请。</p>');
+}
+
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
@@ -246,17 +281,18 @@ export function manage(s, options) {
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
       (photos.length?photoList(photos,memorial,{base,photoDraft}):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
+    team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
       '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除后，空间、照片、回忆与邀请都会失效，无法在念归中恢复。建议先导出备份。</p>'+
       form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("永久删除空间","danger-button"),'class="stack"')+'</details>',
   };
   const active = workspaceTabs.find(([id])=>id===section);
-  const scope = restricted?"暂停分享":s.visibility==="public"?"公开空间":totals.invites?"私密 · 仅受邀亲友":"私密 · 仅你可见";
+  const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":s.visibility==="public"?"公开空间":"私密空间";
   return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
     '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(s.visibility==="public"?"globe":"lock")+' '+scope+'</p></div>'+
     '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
-    (section!=="sharing"&&!restricted?link(href("sharing"),"邀请亲友","primary","plus"):"")+'</div></header>'+
-    '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p><ul>'+workspaceTabs.map(([id,label],i)=>
+    (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),"邀请亲友","primary","plus"):"")+'</div></header>'+
+    '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p><ul>'+workspaceTabs.filter(([key])=>role==="owner"||["overview","photos","moderation"].includes(key)).map(([id,label],i)=>
       '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+(i+1)+'</span><span>'+label+'</span>'+
       (id==="moderation"&&totals.pending?'<span class="workspace-count" aria-label="'+totals.pending+' 条待审核">'+totals.pending+'</span>':"")+'</a></li>').join("")+'</ul></nav>'+
     '<section class="workspace-main" id="workspace-panel">'+notice(error,"error")+notice(status)+
@@ -280,7 +316,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft}) {
+export function memorial(s, {owner, manager, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -296,7 +332,7 @@ export function memorial(s, {owner, example = false, photos, memories, mine = []
   return '<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
-    (owner?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+
+    (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+
     '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
     '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false):'<p class="quiet">这里还没有照片。</p>')+'</section>'+

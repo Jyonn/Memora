@@ -528,3 +528,74 @@ test("closed trial organizer admission is separate from private guest access and
   responseCode(await guest(invitePath,{}),404);
   responseCode(await guest(memorial),404);
 });
+
+test("family collaborators can curate but never change sharing, ownership or data controls", async(t)=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), helper = client(), stranger = client(), visitor=client();
+  const helperEmail = addresses[1];
+  for (const [browser,email] of [[owner,addresses[0]],[helper,helperEmail],[stranger,"other@example.org"]]) {
+    responseCode(await browser("/login/send",{email}),200);
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const name = "只对家人可见";
+  const edit = location(await owner("/spaces",{name})).split("?")[0];
+  const base = edit.replace(/\/edit$/,""), memorial = base.replace("/spaces","/m");
+  const invitation = await owner(base+"/team",{email:helperEmail});
+  responseCode(invitation,201);
+  const code = (await invitation.text()).match(/id="team-code" data-focus readonly value="([^"]+)"/)[1];
+  const dashboard = await (await helper("/spaces")).text();
+  assert.doesNotMatch(dashboard,new RegExp(name));
+  const access = dashboard.match(/href="(\/collaborate\/[^"]+)"/)[1];
+  responseCode(await stranger(access+"/accept",{proof:code}),404);
+  responseCode(await helper(memorial),404);
+  responseCode(await helper(access+"/verify",{proof:"XXXXXXXXXXXX"}),400);
+  const preview = await helper(access+"/verify",{proof:code});
+  assert.match(await preview.text(),new RegExp(name));
+  responseCode(await helper(edit),404);
+  responseCode(await helper(access+"/accept",{proof:code}),303);
+  responseCode(await helper(access+"/accept",{proof:code}),404);
+  responseCode(await helper(memorial),200);
+  assert.match(await (await helper(edit)).text(),/协管 · 相册和回忆/);
+  for (const action of ["sharing","details","team","handover","data"]) responseCode(await helper(edit+"?section="+action),404);
+  responseCode(await helper(base+"/export"),404);
+  for (const action of ["edit","delete","visibility","invites","team","handover"]) responseCode(await helper(base+"/"+action,{visibility:"public",confirm:name,email:"other@example.org"}),404);
+  const data = new FormData();
+  const png = await sharp({create:{width:12,height:12,channels:3,background:"#879"}}).png().toBuffer();
+  data.append("photo",new Blob([png]),"photo.png");
+  data.append("caption","由协管添加");
+  responseCode(await helper(base+"/photos",data),303);
+  assert.match(await (await owner(memorial)).text(),/由协管添加/);
+  const guestInvite = (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await visitor(guestInvite,{}),303);
+  responseCode(await visitor(memorial+"/memory",{author:"朋友",memory:"一段等待审核的回忆"}),303);
+  const review = await (await helper(edit+"?section=moderation")).text();
+  const approve = review.match(/action="([^"]+\/approve)"/)[1];
+  responseCode(await helper(approve,{}),303);
+  assert.match(await (await visitor(memorial)).text(),/一段等待审核的回忆/);
+  const team = await (await owner(edit+"?section=team")).text();
+  const revoke = team.match(/href="([^"]+\/remove)"/)[1];
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  responseCode(await helper(edit),404);
+  responseCode(await helper(approve,{}),404);
+  responseCode(await helper(base+"/photos",data),404);
+  responseCode(await helper(memorial),404);
+  responseCode(await visitor(memorial),200);
+
+  const joinOverlap = async (browser,recipient)=>{
+    const created = await owner(base+"/team",{email:recipient});
+    responseCode(created,201);
+    const proof = (await created.text()).match(/id="team-code" data-focus readonly value="([^"]+)"/)[1];
+    const control = (await (await browser("/spaces")).text()).match(/href="(\/collaborate\/[^"]+)"/)[1];
+    responseCode(await browser(control+"/accept",{proof}),303);
+  };
+  await joinOverlap(helper,helperEmail);
+  await joinOverlap(stranger,"other@example.org");
+  const transfer = await owner(base+"/handover",{email:helperEmail});
+  const transferCode = (await transfer.text()).match(/id="handover-code" data-focus readonly value="([^"]+)"/)[1];
+  const reviewPath = (await (await helper("/spaces")).text()).match(/href="(\/handover\/[^"]+)"/)[1];
+  responseCode(await helper(reviewPath+"/accept",{proof:transferCode}),303);
+  responseCode(await helper(base+"/export"),200);
+  responseCode(await stranger(edit),404);
+  responseCode(await owner(edit),404);
+  responseCode(await visitor(memorial),404);
+});

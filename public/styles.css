@@ -96,6 +96,8 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .incoming h2 { font-size: 1.35rem; }
 .incoming .space-list { margin: 0; }
 .incoming .space-list li:last-child { border-bottom: 0; }
+.shared-spaces { margin-top: 1.75rem; }
+.shared-spaces h3 { overflow-wrap: anywhere; }
 .handover-actions { margin-top: 1.05rem; }
 .handover-card { background: var(--fern); padding: .85rem 1rem 1.1rem; }
 .handover-card h3 { margin-top: 0; }

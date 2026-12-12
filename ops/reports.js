@@ -26,6 +26,7 @@ try {
       if (!db.prepare("UPDATE spaces SET visibility='private',scope_revision=scope_revision+1 WHERE id=?").run(id).changes) throw new Error("Space not found.");
       db.prepare("INSERT OR IGNORE INTO restrictions VALUES(?,?)").run(id,Date.now());
       const {changes} = db.prepare("DELETE FROM invites WHERE space=?").run(id);
+      db.prepare("DELETE FROM collaborations WHERE space=?").run(id);
       db.exec("COMMIT");
       console.log("Space is now private; revoked invites: "+changes);
     } catch(error) { db.exec("ROLLBACK"); throw error; }
