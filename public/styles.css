@@ -235,7 +235,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .photo-selection li { grid-template-columns: minmax(0,20%) minmax(0,1fr); }
   .photo-selection li > button { grid-column: 2; justify-self: start; }
 }
-.photo-formats { font-size: .84rem; }
+.photo-upload-help { width: 100%; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem; }
+.photo-upload-help summary { min-height: 2.75rem; padding-block: .55rem; cursor: pointer; text-decoration: underline; }
+.photo-upload-help p + p { margin-top: .5rem; }
 .photo-selection li small, .managed-photos figcaption { overflow-wrap: anywhere; }
 .photo-selection > p { color: var(--forest-deep); }
 .photo-upload .button:disabled { opacity: .6; cursor: wait; }
@@ -573,6 +575,8 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 .workspace-cover .page-actions { margin-top: 1.28rem; }
 .workspace-cover .button.outline { color: #f4f4f0; border-color: #92958d; }
 .workspace-cover .button.outline:hover { background: #383a36; }
+.workspace-cover .cover-primary { color: #191a19; background: #f4f4f0; border-color: #f4f4f0; }
+.workspace-cover .cover-primary:hover { background: #d9dbd5; }
 .workspace-cover :focus-visible { outline-color: #f4f4f0; }
 .workspace-print { min-width: 0; display: grid; grid-template-rows: 1fr auto; background: #111211; border-inline-start: 1px solid #51534e; }
 .workspace-print img { width: 100%; height: clamp(20rem,44vw,35rem); align-self: center; object-fit: contain; filter: grayscale(1); }

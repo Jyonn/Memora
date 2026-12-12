@@ -317,6 +317,18 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const indexY=await mobileMenu.evaluate(el=>el.getBoundingClientRect().top+scrollY);
   assert.ok(createdY<indexY);
   await family.getByRole("region",{name:"没有有效的亲友邀请"}).getByText(/只有你和已加入的协管/).waitFor();
+  const firstCover=await familyContext.newPage();
+  await firstCover.setViewportSize({width:320,height:760});
+  await firstCover.goto(management);
+  await firstCover.getByRole("link",{name:"添加封面照片",exact:true}).click();
+  await firstCover.getByText(/第一张照片会用作封面/).waitFor();
+  await firstCover.getByLabel("选择照片").waitFor();
+  assert.equal(await firstCover.locator("#photo-formats").isVisible(),false);
+  await firstCover.getByText("照片格式与上传限制",{exact:true}).click();
+  assert.equal(await firstCover.locator("#photo-formats").isVisible(),true);
+  await checkLargeText(firstCover,"First cover upload");
+  await checkAccessibility(firstCover);
+  await firstCover.close();
   await family.getByRole("link",{name:"预览亲友看到的页面"}).click();
   await family.getByRole("complementary",{name:"访客预览"}).waitFor();
   assert.equal(await family.getByRole("button",{name:"点亮这盏灯"}).count(),0);
@@ -452,6 +464,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.setViewportSize({width:1440,height:1000});
   await family.getByRole("link",{name:"邀请亲友",exact:true}).click();
   await family.getByRole("heading",{name:"访问与邀请",exact:true}).waitFor();
+  await family.getByText(/即使链接是别人转发的.*生成邀请不会将空间设为公开/).waitFor();
+  assert.equal(await family.getByLabel("邀请有效期").inputValue(),"7");
   await family.getByRole("link",{name:"先预览访客视角"}).click();
   await family.getByRole("complementary",{name:"访客预览"}).waitFor();
   assert.equal(await family.locator("[data-memory-form]").count(),0);
@@ -709,6 +723,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await coverEditor.getByRole("status").filter({hasText:"封面已更新"}).waitFor({timeout:8000});
   await coverEditor.goto(management);
   const familyPrint=coverEditor.locator(".workspace-print img");
+  assert.equal(await coverEditor.getByRole("link",{name:"添加封面照片",exact:true}).count(),0);
   assert.equal(await familyPrint.getAttribute("alt"),picture);
   assert.equal(await familyPrint.evaluate(img=>img.decode().then(()=>getComputedStyle(img).objectFit)),"contain");
   await checkLayout(coverEditor);

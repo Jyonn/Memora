@@ -150,7 +150,7 @@ export function pagesStory(api) {
 }
 
 export function pagesSharing(api) {
-  return page("亲友邀请","邀请亲友","准备好了，就把这份邀请发给信任的亲友。受邀的人不用注册。",
+  return page("亲友邀请","邀请亲友","生成邀请不会将空间设为公开。拿到有效链接的人无需注册，即使链接是别人转发的，也能打开。请只发给信任的亲友。",
     '<div data-pages-sharing data-api="'+h(api)+'"><p class="quiet" role="status" data-invite-progress></p><p class="notice error" role="alert" tabindex="-1" hidden data-invite-problem></p>'+
     '<button class="button outline" type="button" hidden data-recheck-invites>重新核对邀请</button>'+
     '<section hidden data-share-space><h2 data-share-name></h2><section class="sharing-review" aria-labelledby="sharing-review-title">'+
@@ -481,8 +481,8 @@ function workspaceAccess(s,{totals,restricted,pilot},base,href) {
     active?"目前有 "+active+" 条有效邀请。除你和协管外，只有受邀亲友可以打开纪念页。":"目前只有你和已加入的协管可以访问。照片和故事可以慢慢补，准备好再分享。";
   return '<section class="workspace-access" aria-labelledby="workspace-access-title"><span class="eyebrow">'+
     icon(isPublic?"globe":"lock")+' 当前访问范围</span><h2 id="workspace-access-title">'+title+'</h2><p>'+detail+'</p>'+
-    (restricted?'':'<div class="page-actions">'+link(base+"/preview/overview","预览亲友看到的页面","outline","arrow")+
-      link(href("sharing"),isPublic?"管理公开地址":active?"管理邀请":"邀请亲友","quiet-button")+'</div>')+'</section>';
+    (restricted?'':'<div class="page-actions">'+link(href("sharing"),isPublic?"管理公开地址":active?"管理邀请":"邀请亲友","primary","arrow")+
+      link(base+"/preview/overview","预览亲友看到的页面","quiet-button")+'</div>')+'</section>';
 }
 
 function workspaceOverview(s, {totals,role}, href) {
@@ -554,10 +554,11 @@ function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTick
   const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions" data-share-tools>'+
     shareTools("invite-address",{copy:"复制链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+
     link(base+'/invites/'+fresh.id+'/scan',"当面扫码","outline")+'</div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p>'+invitationMessage(fresh.address)+'</div>' : "";
-  return share+publicShare+'<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。'+(publicAddress?"受邀亲友在链接有效期内，改回私密后仍可凭这份邀请进入。":"")+'</p>'+
+  return share+publicShare+'<h3>邀请亲友</h3><p>拿到有效链接的人无需注册，即使链接是别人转发的，也能打开。请只发给信任的亲友。'+
+    (publicAddress?"改回私密后，亲友仍可凭有效邀请进入。":"生成邀请不会将空间设为公开。")+'</p><p class="quiet">有效期从生成时计算；复制或再次发送不会延长。</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',hidden("invite_ticket",inviteTicket)+input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
-      inviteDuration(inviteDays===undefined?30:Number(inviteDays))+
+      inviteDuration(inviteDays===undefined?7:Number(inviteDays))+
       '<p class="notice error" tabindex="-1" data-invite-error role="alert" hidden></p>'+
       '<div class="page-actions">'+button("生成邀请链接","primary","plus")+
       '<a class="button outline" href="'+base+'/edit?section=sharing#active-invites" target="_blank" rel="noopener" hidden data-invite-review>在新标签页核对邀请</a>'+
@@ -712,21 +713,23 @@ export function manage(s, options) {
   const contents = {
     overview:()=>workspaceOverview(s,options,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,options.restricted?"restricted":options.pilot?"private":s.visibility),
-    photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
+    photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div>'+
+      (!photos.length?'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>':'')+
       (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<p class="quiet" id="photo-audience" data-photo-audience>'+
-      photoAudience(s.visibility,restricted)+'</p><label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-audience photo-formats"></label>'+
-      '<p class="quiet photo-formats" id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p>'+
+      photoAudience(s.visibility,restricted)+'</p><label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-audience"></label>'+
       '<p class="notice error" hidden tabindex="-1" data-upload-error role="alert"></p>'+
       '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><small class="quiet">可分次选择。预览只留在本机，点击上传后才会保存。</small><ol role="list" data-selection-list></ol></div>'+
       '<div class="single-caption">'+input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"',"此处仅用于单张上传。")+'</div>'+
       '<div class="page-actions">'+button(reviewPhotoScope?"确认范围并上传":"上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
-      '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
+      '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>'+
+      '<details class="photo-upload-help"><summary>照片格式与上传限制</summary><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
+      '<p id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p></details>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
       (photos.length?'<section class="managed-album" aria-labelledby="managed-album-title"><h3 id="managed-album-title">已入册的照片</h3><p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+
       (photos.length>1?'<p class="quiet">可逐张移动，也可直接选择目标位置。顺序改变不会更换封面。</p>'+
         '<div class="album-finder" data-album-finder hidden><label class="field"><span>查找已入册的照片</span><input type="search" autocomplete="off" placeholder="例如：饭桌、12" aria-describedby="album-finder-help"></label>'+
         '<p class="quiet" id="album-finder-help">输入说明、画面描述或照片序号，只筛选本页，不影响相册顺序。</p><p class="quiet" data-album-matches role="status"></p></div>':"")+
-      photoList(photos,memorial,{base,photoDraft,orderProof})+'</section>':'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+      photoList(photos,memorial,{base,photoDraft,orderProof})+'</section>':''),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆，包括待审核和暂停展示的回忆。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。如果网络中断，或下载时相册、正文、已展示内容或权限发生变化，请重新下载。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
@@ -750,7 +753,8 @@ export function manage(s, options) {
     '<header class="workspace-head'+(overview?' workspace-cover':'')+(print?' has-print':'')+'"><div class="workspace-identity">'+
     (overview?'':'<a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>')+
     '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1>'+years+'<p class="workspace-scope">'+icon(isPublic?"globe":"lock")+' '+scope+'</p>'+
-    (overview?'<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+'</div>':'')+'</div>'+
+    (overview?'<div class="page-actions">'+(!totals.photos?link(href("photos"),"添加封面照片","cover-primary","plus"):"")+
+      link(memorial,"查看纪念空间","outline","arrow")+'</div>':'')+'</div>'+
     (overview?print:'<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
     (role==="owner"&&section!=="sharing"&&!restricted?link(href("sharing"),isPublic?"分享空间":"邀请亲友","primary","plus"):"")+'</div>')+'</header>'+
     (status?'<div class="workspace-status">'+notice(status)+'</div>':'')+
