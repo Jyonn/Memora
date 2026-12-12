@@ -203,24 +203,31 @@ if (albumFinder) {
 const spaceSearch = document.querySelector("[data-space-search]");
 if (spaceSearch) {
   const field = spaceSearch.querySelector("input");
+  const review = document.querySelector("[data-review-filter]");
   const status = spaceSearch.querySelector("[data-space-search-status]");
   const normalize = value=>value.normalize("NFKC").toLowerCase().replace(/[\s·•\-–—]+/g,"");
   const groups = [...document.querySelectorAll("[data-space-group]")].map(group=>({group,items:[...group.querySelectorAll("[data-space-title]")]
     .map(item=>({item,words:normalize(item.dataset.spaceTitle)+" "+normalize(item.dataset.spaceYears)}))}));
   function filterSpaces() {
     const query = normalize(field.value);
+    const reviewing=review.getAttribute("aria-pressed")==="true";
     let count = 0;
     for (const {group,items} of groups) {
       let matches = 0;
       for (const {item,words} of items) {
-        item.hidden = Boolean(query) && !words.includes(query);
+        item.hidden = !words.includes(query)||(reviewing&&!item.querySelector(".dashboard-queue"));
         if (!item.hidden) matches++;
       }
       group.hidden = matches===0;
       count += matches;
     }
-    status.textContent = !query ? "" : count ? "找到 "+count+" 个空间。" : "没有找到匹配的空间。可以清除搜索或少输几个字。";
+    status.textContent = !query&&!reviewing ? "" : count ? "找到 "+count+" 个空间。" : "没有找到匹配的空间。请清除搜索或取消筛选。";
   }
+  review.hidden=!document.querySelector(".dashboard-queue");
+  review.addEventListener("click",()=>{
+    review.setAttribute("aria-pressed",String(review.getAttribute("aria-pressed")!=="true"));
+    filterSpaces();
+  });
   spaceSearch.hidden = false;
   field.addEventListener("input",filterSpaces);
   field.addEventListener("keydown",event=>{
@@ -345,6 +352,44 @@ if (createForm && typeof XMLHttpRequest==="function") {
   window.addEventListener("pageshow",event=>{ if (event.persisted) {lock(false); status.textContent = "";} });
 }
 
+const editorForm=document.querySelector("[data-story-form], [data-pages-story] form");
+if (editorForm && typeof HTMLDialogElement!=="undefined" && HTMLDialogElement.prototype.showModal) {
+  const preview=document.createElement("button"), dialog=document.createElement("dialog");
+  preview.type="button";
+  preview.className="button quiet-button";
+  preview.textContent="预览文字";
+  preview.setAttribute("aria-haspopup","dialog");
+  dialog.className="story-proof";
+  dialog.setAttribute("aria-label","纪念文字预览");
+  editorForm.querySelector("button[type=submit]").parentElement.append(preview);
+  editorForm.append(dialog);
+  function clearProof() {
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+  preview.addEventListener("click",()=>{
+    const line=(tag,text)=>{
+      const el=document.createElement(tag);
+      el.textContent=text;
+      dialog.append(el);
+      return el;
+    };
+    const back=line("button","返回编辑");
+    back.className="button outline";
+    back.type="button";
+    back.addEventListener("click",clearProof);
+    line("p","仅在此设备预览，不会保存或发布。").className="quiet";
+    const {name,years,story}=editorForm.elements;
+    line("h2",name.value.trim()||"尚未填写名字");
+    if (years.value.trim()) line("p",years.value.trim()).className="years";
+    line("p",story.value.trim()||"尚未填写故事").className="story";
+    dialog.showModal();
+  });
+  dialog.addEventListener("cancel",clearProof);
+  editorForm.addEventListener("reset",clearProof);
+  window.addEventListener("pagehide",clearProof);
+  document.addEventListener("memora-browser-cleared",clearProof);
+}
 const storyForm = document.querySelector("[data-story-form]");
 if (storyForm && typeof XMLHttpRequest==="function") {
   const actions = [...storyForm.querySelectorAll("button[type=submit]")];
@@ -640,6 +685,7 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     uploadError.hidden = true;
     picker.required = !currentFiles.length;
     selection.hidden = !currentFiles.length;
+    submit.hidden = !currentFiles.length;
     oneCaption.hidden = true;
     for (const [index,entry] of currentFiles.entries()) {
       const {file} = entry;
@@ -690,9 +736,9 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     }
   };
   oneCaption.hidden = true;
-  picker.addEventListener("change", () => {
-    const picked = Array.from(picker.files);
-    picker.value = "";
+  submit.hidden = true;
+  function stagePhotos(picked) {
+    if (active || confirmationPending || picker.disabled) return;
     if (!picked.length) return;
     const invalid = picked.findIndex(file=>!file.size || file.size>fileLimit);
     const total = picked.reduce((sum,file)=>sum+file.size,currentFiles.reduce((sum,entry)=>sum+entry.file.size,0));
@@ -707,6 +753,30 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     }
     currentFiles.push(...picked.map(file=>({file,caption:"",preview:previewFor(file)})));
     renderSelection();
+  }
+  picker.addEventListener("change", () => {
+    const picked = Array.from(picker.files);
+    picker.value = "";
+    stagePhotos(picked);
+  });
+  const zone=photoForm.querySelector(".photo-picker");
+  const hint=document.createElement("small");
+  hint.textContent="或拖入照片，最多 "+batchLimit+" 张";
+  hint.setAttribute("aria-hidden","true");
+  zone.append(hint);
+  photoForm.addEventListener("dragover",event=>{
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    zone.classList.toggle("dragging",!picker.disabled);
+  });
+  photoForm.addEventListener("dragleave",event=>{
+    if (!photoForm.contains(event.relatedTarget)) zone.classList.remove("dragging");
+  });
+  photoForm.addEventListener("drop",event=>{
+    zone.classList.remove("dragging");
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    stagePhotos(Array.from(event.dataTransfer.files));
   });
   function lockSelection(disabled) {
     for (const input of details.querySelectorAll("input")) input.readOnly = disabled;

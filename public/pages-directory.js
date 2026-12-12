@@ -4,6 +4,7 @@ if (directory) {
   const content=directory.querySelector("[data-directory-content]"), actions=directory.querySelector("[data-directory-actions]");
   const search=directory.querySelector("[data-directory-search]"), field=search.querySelector("input"), matches=directory.querySelector("[data-directory-match]");
   const retry=directory.querySelector("[data-directory-retry]"), logout=directory.querySelector("[data-directory-logout]");
+  const review=directory.querySelector("[data-review-filter]");
   const status=directory.querySelector("[data-directory-status]"), error=directory.querySelector("[data-directory-error]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
   let groups=[], pending=null, epoch=0, checking;
@@ -22,17 +23,18 @@ if (directory) {
   const normalize=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[\s·•\-–—]+/g,"");
   function filter() {
     const query=normalize(field.value);
+    const reviewing=review.getAttribute("aria-pressed")==="true";
     let count=0;
     for (const {section,items} of groups) {
       let found=0;
       for (const {item,words} of items) {
-        item.hidden=Boolean(query)&&!words.includes(query);
+        item.hidden=!words.includes(query)||(reviewing&&!item.querySelector(".dashboard-queue"));
         if (!item.hidden) found++;
       }
       section.hidden=!found;
       count+=found;
     }
-    matches.textContent=query?(count?"找到 "+count+" 个空间。":"没有找到匹配的空间。可以清除搜索或少输几个字。"):"";
+    matches.textContent=query||reviewing?(count?"找到 "+count+" 个空间。":"没有找到匹配的空间。请清除搜索或取消筛选。"):"";
   }
   function group(title,records,shared) {
     const section=node("section",undefined,shared?"shared-spaces":"owned-spaces"), list=node("ul",undefined,"space-list");
@@ -44,7 +46,7 @@ if (directory) {
       information.append(node("span",shared?"协管":record.visibility==="public"?"公开":"私密","badge"),label);
       const years=typeof record.years==="string"?record.years:"";
       if (years) information.append(node("span",years,"quiet"));
-      else if (!shared&&number(record.created)&&record.created<=8640000000000000) information.append(node("span",date.format(record.created),"quiet"));
+      else if (!shared&&number(record.created)&&record.created<=8640000000000000) information.append(node("span","创建于 "+date.format(record.created),"quiet"));
       if (number(record.pending)) information.append(link(path+"?section=moderation",record.pending+" 条待审核回忆","dashboard-queue"));
       const manage=link(path,shared?"打开协管空间":"管理","button outline");
       manage.setAttribute("aria-label",(shared?"打开协管空间":"管理")+"："+record.name);
@@ -72,6 +74,8 @@ if (directory) {
     groups=[];
     content.replaceChildren();
     content.hidden=search.hidden=actions.hidden=true;
+    review.setAttribute("aria-pressed","false");
+    review.hidden=true;
     field.value="";
     matches.textContent="";
   }
@@ -90,7 +94,9 @@ if (directory) {
       empty.append(node("h2","你还没有管理纪念空间"),node("p","先写下一个名字。照片和故事，可以慢慢补上。"));
       content.append(empty);
     }
-    search.hidden=groups.reduce((total,item)=>total+item.items.length,0)<3;
+    const count=groups.reduce((total,item)=>total+item.items.length,0);
+    review.hidden=count<2||!content.querySelector(".dashboard-queue");
+    search.hidden=count<3&&review.hidden;
     actions.hidden=content.hidden=false;
   }
   async function load() {
@@ -121,6 +127,13 @@ if (directory) {
   }
   retry.addEventListener("click",load);
   field.addEventListener("input",filter);
+  field.addEventListener("keydown",event=>{
+    if (event.key==="Escape") { field.value=""; filter(); }
+  });
+  review.addEventListener("click",()=>{
+    review.setAttribute("aria-pressed",String(review.getAttribute("aria-pressed")!=="true"));
+    filter();
+  });
   logout.addEventListener("click",async()=>{
     clear();
     pending?.abort();

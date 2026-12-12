@@ -460,8 +460,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const done = url.searchParams.get("done");
       const result = done==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" :
         done==="made" && (s.visibility==="public"||role!=="owner") ? "" : status();
-      const stored = role==="owner" && section==="details" ? currentDraft(db,email,s.id) : null;
-      const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
+      const stored = role==="owner" && (section==="details" || section==="overview") ? currentDraft(db,email,s.id) : null;
+      const loaded = section==="details" && stored && url.searchParams.get("draft")==="open" ? stored : null;
       let moderation;
       if (section==="moderation") {
         const {mode,page} = moderationPosition(url.searchParams);

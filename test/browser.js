@@ -334,6 +334,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const mobileMenu = family.getByRole("navigation",{name:"空间管理"});
   assert.equal(await mobileMenu.getByRole("link",{name:"导出与删除",exact:true}).count(),0);
   assert.equal(await mobileMenu.getByRole("link",{name:"相册",exact:true}).isVisible(),true);
+  assert.ok(await mobileMenu.evaluate(el=>el.getBoundingClientRect().bottom+scrollY<innerHeight));
+  const advanced=mobileMenu.locator("summary");
+  await advanced.click();
+  await mobileMenu.getByRole("link",{name:"导出与删除"}).waitFor();
+  await checkLargeText(family,"Mobile management menu");
+  await advanced.click();
   const createdY=await family.getByRole("status").filter({hasText:"私密空间已创建"}).evaluate(el=>el.getBoundingClientRect().top+scrollY);
   const indexY=await mobileMenu.evaluate(el=>el.getBoundingClientRect().top+scrollY);
   assert.ok(createdY<indexY);
@@ -344,6 +350,20 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await firstCover.getByRole("link",{name:"添加封面照片",exact:true}).click();
   await firstCover.getByText(/第一张照片会用作封面/).waitFor();
   await firstCover.getByLabel("选择照片").waitFor();
+  assert.equal(await firstCover.getByRole("button",{name:"上传照片"}).count(),0);
+  if (process.env.BROWSER_ENGINE!=="webkit") {
+    const dropped=await firstCover.evaluate(async()=>{
+      const photo=await (await fetch("/assets/archive-table.webp")).blob();
+      const dataTransfer=new DataTransfer();
+      dataTransfer.items.add(new File([photo],"table.webp",{type:photo.type}));
+      return !document.querySelector(".photo-picker").dispatchEvent(new DragEvent("drop",{dataTransfer,bubbles:true,cancelable:true}));
+    });
+    assert.ok(dropped);
+    await firstCover.getByRole("button",{name:"上传照片"}).waitFor();
+    await firstCover.getByLabel("第 1 张说明 · 选填").waitFor();
+    await firstCover.getByRole("button",{name:/移除第 1 张照片/}).click();
+    assert.equal(await firstCover.locator("[data-selection-list] li").count(),0);
+  }
   assert.equal(await firstCover.locator("#photo-formats").isVisible(),false);
   await firstCover.getByText("照片格式与上传限制",{exact:true}).click();
   assert.equal(await firstCover.locator("#photo-formats").isVisible(),true);
@@ -396,6 +416,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const sections = family.getByRole("navigation",{name:"空间管理",exact:true});
   await sections.getByRole("link",{name:"名字与故事",exact:true}).click();
   await family.getByLabel("想留下的故事").fill("这段先保留为只有我能看到的版本。");
+  await family.getByRole("button",{name:"预览文字"}).click();
+  const proof=family.getByRole("dialog",{name:"纪念文字预览"});
+  await proof.getByText("这段先保留为只有我能看到的版本。",{exact:true}).waitFor();
+  await proof.getByRole("button",{name:"返回编辑"}).click();
+  assert.equal(await family.getByLabel("想留下的故事").inputValue(),"这段先保留为只有我能看到的版本。");
   const lostExistingDraft=dropNextPostReply(new URL(management).pathname.replace(/\/edit$/,"/draft"));
   await family.getByRole("button",{name:"保存私人草稿"}).click();
   await family.getByRole("alert").filter({hasText:"还没收到私人草稿的保存确认"}).waitFor();
@@ -1832,6 +1857,16 @@ test("static Pages signs in across origins and creates a private memorial",{time
   } finally {db.close();}
   const sharing=webOrigin+"/sharing/#"+id;
   await page.goto(webOrigin+"/spaces/");
+  const reviewsOnly=page.getByRole("button",{name:"只看待审核"});
+  await reviewsOnly.click();
+  assert.equal(await page.getByRole("heading",{name:"春日合成空间"}).count(),0);
+  const lookup=page.getByRole("searchbox",{name:"查找空间"});
+  await lookup.fill("1932");
+  await page.getByRole("status").filter({hasText:"没有找到匹配的空间"}).waitFor();
+  await lookup.press("Escape");
+  await page.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
+  await reviewsOnly.click();
+  await page.getByRole("heading",{name:"合成协管"}).waitFor();
   await page.getByRole("link",{name:"邀请亲友：Pages 合成纪念",exact:true}).click();
   assert.equal(page.url(),sharing);
   const inviteLabel=page.getByLabel("邀请备注 · 仅你可见"), inviteDays=page.locator("[data-invite-compose]").getByLabel("邀请有效期");
@@ -2664,6 +2699,10 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const textbox=page.getByLabel("想留下的故事 · 选填");
   await textbox.waitFor();
   assert.equal(page.url(),storyPage);
+  await page.getByRole("button",{name:"预览文字"}).click();
+  await page.getByRole("dialog",{name:"纪念文字预览"}).getByRole("heading",{name:"Pages 合成纪念"}).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".story-proof").textContent(),"");
   await page.getByText("还有一份仅自己可见的私人草稿。",{exact:false}).waitFor();
   assert.equal(await page.getByText("仅保存在后端的私人草稿",{exact:true}).count(),0);
   await page.getByRole("button",{name:"继续私人草稿"}).click();
