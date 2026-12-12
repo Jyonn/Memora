@@ -73,3 +73,9 @@ jobs:
           BROWSER_ENGINE: ${{ matrix.engine }}
           MEMORA_SLOW_MOBILE: ${{ matrix.slow }}
         run: npm run test:browser
+      - name: Verify host-only cookies across separate HTTPS subdomains
+        if: matrix.engine == 'chromium' && matrix.profile == 'normal'
+        env:
+          BROWSER_ENGINE: chromium
+          MEMORA_BROWSER_HTTPS: '1'
+        run: node --test --test-name-pattern='static Pages signs' test/browser.js

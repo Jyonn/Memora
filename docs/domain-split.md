@@ -25,4 +25,6 @@
 
 互动版还要求本次发布的确切提交已通过 `Memora release checks` 的全部任务。GitHub 的独立 Linux 环境用临时证书验证实际 Nginx 配置，用临时密钥与合成 SQLite 库验证 `age` 加密和还原，并用 Chromium、WebKit 和 Chromium 模拟移动弱网回归核心流程。测试不连接腾讯云，不读取线上密钥或真实家庭资料，不能代替实际异地备份恢复及手机真机验收。筹备版和只读核查不受此工作流阻塞。
 
+Chromium 另在分开的 HTTPS 测试子域 `memora.test` 和 `api.memora.test` 运行官网流程。两者只映射到本机，浏览器只接受本次生成的测试证书公钥。用实际浏览器核对登录和访客凭证为 API 独有的 Secure、HttpOnly、SameSite=Lax Cookie，官网请求不带这些凭证，退出登录和清除共享设备后凭证失效。这不验证正式 DNS、正式证书、真实收件或真实友间账号。
+
 参见 [GitHub Pages 自定义域名](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) 和 [GitHub Actions 发布来源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。

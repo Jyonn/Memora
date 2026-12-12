@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
 import { createServer } from "node:net";
-import { createServer as httpServer } from "node:http";
+import { createServer as httpServer, request as httpRequest } from "node:http";
+import { createServer as httpsServer } from "node:https";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { chromium, webkit } from "playwright-core";
 import axe from "axe-core";
 import sharp from "sharp";
@@ -25,18 +29,19 @@ async function freePort() {
   return port;
 }
 
-async function open(t,{webOrigin,webInviteReading,frienden}={}) {
+async function open(t,{webOrigin,webInviteReading,frienden,https}={}) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
   if (!port) {
     port = await freePort();
   }
-  const origin = "http://127.0.0.1:"+port;
+  const origin = https?.origin||"http://127.0.0.1:"+port;
   const outbox = new Map();
   const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
   const dbPath = resolve(tempDir,"app.sqlite");
-  const app = createApp({dbPath,origin,webOrigin,webInviteReading,frienden,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({dbPath,origin,webOrigin,webInviteReading,frienden,trustProxy:Boolean(https),secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
+  if (https) https.upstream=port;
   t.after(async()=>{
     const finished = new Promise((finish)=>app.server.close(finish));
     app.server.closeAllConnections();
@@ -47,7 +52,7 @@ async function open(t,{webOrigin,webInviteReading,frienden}={}) {
   const useWebkit = process.env.BROWSER_ENGINE==="webkit";
   const browser = useWebkit
     ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
-    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.env.BROWSER_ENGINE==="chromium"?undefined:"chrome"),args:["--no-proxy-server"],headless:true,timeout:10000});
+    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.env.BROWSER_ENGINE==="chromium"?undefined:"chrome"),args:["--no-proxy-server",...(https?.browserArgs||[])],headless:true,timeout:10000});
   t.after(()=>browser.close());
   function dropNextPostReply(path) {
     return new Promise(resolve=>{
@@ -99,6 +104,31 @@ async function open(t,{webOrigin,webInviteReading,frienden}={}) {
   return {browser,origin,outbox,dbPath,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin};
 }
 
+async function pagesOverHttps(root, webSite) {
+  const web="memora.test", api="api.memora.test";
+  const keyPath=resolve(root,"key.pem"), certPath=resolve(root,"cert.pem");
+  await promisify(execFile)(process.env.OPENSSL||"openssl",["req","-x509","-newkey","rsa:2048","-nodes","-sha256","-days","1",
+    "-subj","/CN="+web,"-addext","subjectAltName=DNS:"+web+",DNS:"+api,"-keyout",keyPath,"-out",certPath]);
+  const cert=await readFile(certPath), key=await readFile(keyPath);
+  const spki=new X509Certificate(cert).publicKey.export({type:"spki",format:"der"});
+  const pin=createHash("sha256").update(spki).digest("base64");
+  const fixture={browserArgs:["--host-resolver-rules=MAP "+web+" 127.0.0.1, MAP "+api+" 127.0.0.1","--ignore-certificate-errors-spki-list="+pin]};
+  const server=httpsServer({key,cert},(req,res)=>{
+    const host=req.headers.host?.split(":")[0];
+    if (host===web) return webSite(req,res);
+    if (host!==api||!fixture.upstream) {res.writeHead(404);return res.end();}
+    const proxy=httpRequest({hostname:"127.0.0.1",port:fixture.upstream,path:req.url,method:req.method,
+      headers:{...req.headers,"x-forwarded-proto":"https","x-real-ip":"127.0.0.1"}},reply=>{
+      res.writeHead(reply.statusCode,reply.headers);
+      reply.on("error",()=>res.destroy());
+      reply.pipe(res);
+    });
+    proxy.on("error",()=>{if(!res.headersSent) res.writeHead(502);res.end();});
+    req.pipe(proxy);
+  });
+  return {server,fixture,web,api};
+}
+
 async function checkLayout(page) {
   const issues = await page.evaluate(()=>{
     const failures = [];
@@ -142,6 +172,7 @@ async function checkLargeText(page, label) {
 
 const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 const testHeic = process.env.MEMORA_TEST_HEIC==="1";
+const dualHttps = process.env.MEMORA_BROWSER_HTTPS==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
   const {browser,origin,outbox,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin} = await open(t);
@@ -1401,6 +1432,7 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
+  const cookieNamesAtPages=new Set();
   const consentPath="/fixture/frienden";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
     "/story/":"story/index.html","/pages-story.js":"pages-story.js",
@@ -1408,8 +1440,11 @@ test("static Pages signs in across origins and creates a private memorial",{time
     "/device-cleared/":"device-cleared/index.html","/pages-device.js":"pages-device.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
-  const website=httpServer(async(req,res)=>{
+  const servePages=async(req,res)=>{
     requestsToPages.push(req.url);
+    for (const cookie of (req.headers.cookie||"").split(";")) {
+      if (cookie) cookieNamesAtPages.add(cookie.trim().split("=")[0]);
+    }
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     try {
       if (path===consentPath) {
@@ -1428,18 +1463,22 @@ test("static Pages signs in across origins and creates a private memorial",{time
       res.writeHead(200,{"Content-Type":type+"; charset=utf-8"});
       res.end(content);
     } catch {res.writeHead(500); res.end();}
-  });
+  };
+  if (dualHttps) assert.notEqual(process.env.BROWSER_ENGINE,"webkit","The hostname and certificate fixture uses Chromium.");
+  const transport=dualHttps?await pagesOverHttps(root,servePages):null;
+  const website=transport?.server||httpServer(servePages);
   website.listen(Number(process.env.BROWSER_PAGES_PORT||0),"127.0.0.1");
   await once(website,"listening");
   t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
-  const webOrigin="http://127.0.0.1:"+website.address().port;
+  const webOrigin=transport?"https://"+transport.web+":"+website.address().port:"http://127.0.0.1:"+website.address().port;
+  if (transport) transport.fixture.origin="https://"+transport.api+":"+website.address().port;
   const authURL=webOrigin+consentPath;
   const frienden={clientId:"memora-fixture",authorize:authURL,api:"https://frienden-api.example.org",async fetch(url){
     if (url.pathname.endsWith("/token")) return Response.json({access_token:"synthetic-test-token",token_type:"Bearer",scope:"email"});
     if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
     return Response.json({email:"pages-frienden@example.org",email_verified:true,sub:"sermo:1:81"});
   }};
-  const {browser,origin,outbox,dbPath,dropNextPostReply,expireInvite}=await open(t,{webOrigin,webInviteReading:true,frienden});
+  const {browser,origin,outbox,dbPath,dropNextPostReply,expireInvite}=await open(t,{webOrigin,webInviteReading:true,frienden,https:transport?.fixture});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1452,6 +1491,16 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByLabel("六位验证码").fill(outbox.get(email));
   await page.getByRole("button",{name:"登入念归"}).click();
   await page.getByLabel("纪念的人 · 必填").fill("Pages 合成纪念");
+  async function assertHostOnly(context,name) {
+    if (!dualHttps) return;
+    const cookies=await context.cookies(origin);
+    const auth=cookies.find(cookie=>cookie.name==="__Host-memora_"+name);
+    assert.ok(auth,"The API must issue a host-only "+name+" cookie.");
+    assert.deepEqual([auth.domain,auth.path,auth.secure,auth.httpOnly,auth.sameSite],[transport.api,"/",true,true,"Lax"]);
+    assert.deepEqual(await context.cookies(webOrigin),[]);
+  }
+  await assertHostOnly(page.context(),"session");
+  if (dualHttps) assert.equal(await page.evaluate(()=>document.cookie),"");
   await checkLayout(page);
   await checkLargeText(page,"Static Pages create");
   await checkAccessibility(page);
@@ -1538,6 +1587,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
   await outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   assert.equal(outsider.url(),reading);
+  await assertHostOnly(visitorContext,"visitor");
+  if (dualHttps) assert.equal(await outsider.evaluate(()=>document.cookie),"");
   assert.ok(requestsToPages.every(path=>!path.includes(invite)));
   await outsider.context().clearCookies();
   await outsider.goto(webOrigin+"/invite/#"+invite);
@@ -1773,6 +1824,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await clearTab.goto(origin+"/shared-device");
   await clearTab.getByRole("button",{name:"清除本浏览器访问权限"}).click();
   await clearTab.getByRole("heading",{name:"已清除这个浏览器的访问权限"}).waitFor();
+  if (dualHttps) assert.equal((await visitorContext.cookies(origin)).some(cookie=>cookie.name==="__Host-memora_visitor"),false);
   if (process.env.BROWSER_ENGINE!=="webkit") {
     await outsider.waitForURL(webOrigin+"/",{timeout:5000});
     await anotherReader.waitForURL(webOrigin+"/",{timeout:5000});
@@ -1877,6 +1929,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"退出登录"}).click();
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(new URL(page.url()).pathname,"/start/");
+  if (dualHttps) assert.equal((await page.context().cookies(origin)).some(cookie=>cookie.name==="__Host-memora_session"),false);
   await page.goto(webOrigin+"/spaces/");
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
@@ -1894,4 +1947,6 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("link",{name:"同意邮箱授权"}).click();
   await page.getByLabel("纪念的人 · 必填").waitFor();
   assert.equal(page.url(),start);
+  await assertHostOnly(page.context(),"session");
+  if (dualHttps) assert.deepEqual([...cookieNamesAtPages],[]);
 });
