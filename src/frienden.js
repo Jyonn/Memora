@@ -36,7 +36,8 @@ export async function verifyFriendenRegistration(config, origin) {
   if (result?.id!==config.clientId || result?.callback!==redirect || !Array.isArray(result?.scopes) || result.scopes.length!==1 || result.scopes[0]!=="email") {
     throw new Error("Frienden returned unexpected registration details.");
   }
-  if (typeof result.name!=="string" || !/^(?:念归(?:\s+Memora)?|Memora(?:\s+念归)?)$/i.test(result.name.trim())) {
+  const name=typeof result.name==="string"?result.name.trim().replace(/\s*\u00b7\s*/g," "):"";
+  if (!/^(?:念归(?:\s+Memora)?|Memora(?:\s+念归)?)$/i.test(name)) {
     throw new Error("Frienden did not identify this as a dedicated Memora application.");
   }
   return {clientId:config.clientId,callback:redirect,scope:"email",consentTested:false};

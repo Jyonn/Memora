@@ -24,9 +24,13 @@ test("Frienden verification reads only dedicated email-scope registration metada
     },
   };
   assert.deepEqual(await verifyFriendenRegistration(config,origin),{clientId,callback,scope:"email",consentTested:false});
+  reply = {...reply,name:"Memora·念归"};
+  assert.deepEqual(await verifyFriendenRegistration(config,origin),{clientId,callback,scope:"email",consentTested:false});
   reply = {...reply,name:"Different application"};
   await assert.rejects(verifyFriendenRegistration(config,origin),/dedicated Memora/);
-  reply = {...reply,scopes:["profile","email"]};
+  reply = {...reply,name:"Memora·念归",scopes:["profile","email"]};
+  await assert.rejects(verifyFriendenRegistration(config,origin),/unexpected registration/);
+  reply = {...reply,callback:origin+"/other",scopes:["email"]};
   await assert.rejects(verifyFriendenRegistration(config,origin),/unexpected registration/);
   reply = Response.json({error:"invalid_request"},{status:400});
   await assert.rejects(verifyFriendenRegistration(config,origin),/did not approve/);
