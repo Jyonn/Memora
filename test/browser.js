@@ -1768,8 +1768,26 @@ test("static Pages signs in across origins and creates a private memorial",{time
   if (dualHttps) assert.equal(await outsider.evaluate(()=>document.cookie),"");
   assert.ok(requestsToPages.every(path=>!path.includes(invite)));
   await outsider.context().clearCookies();
+  const previewEndpoint=origin+"/api/v1/invites/visit";
+  const inviteQueries=[];
+  outsider.on("request",request=>{
+    if (request.url()===previewEndpoint) inviteQueries.push(new URLSearchParams(request.postData()).get("operation"));
+  });
+  await outsider.goto(webOrigin+"/invite/#incomplete");
+  await outsider.getByRole("heading",{name:"没有找到完整的邀请。"}).waitFor();
+  await outsider.getByRole("alert").filter({hasText:"打开亲友发来的完整链接"}).waitFor();
+  assert.deepEqual(inviteQueries,[]);
+  await outsider.route(previewEndpoint,route=>route.abort("internetdisconnected"),{times:1});
   await outsider.goto(webOrigin+"/invite/#"+invite);
+  await outsider.getByRole("alert").filter({hasText:"暂时无法核对邀请"}).waitFor();
+  const invitationEntry=outsider.getByRole("button",{name:"打开纪念空间",exact:true});
+  assert.equal(await invitationEntry.isVisible(),false);
+  await checkLargeText(outsider,"Invitation preview retry");
+  await outsider.getByRole("button",{name:"重新核对邀请",exact:true}).press("Enter");
   await outsider.getByRole("status").filter({hasText:"邀请有效"}).waitFor();
+  assert.deepEqual(inviteQueries,["preview","preview"]);
+  assert.equal(await invitationEntry.evaluate(button=>document.activeElement===button),true);
+  assert.equal((await visitorContext.cookies(origin)).some(cookie=>cookie.name.endsWith("memora_visitor")),false);
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.ok(requestsToPages.includes("/invite/"));
   assert.ok(requestsToPages.every(path=>!path.includes(invite)));
@@ -2324,6 +2342,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();
   assert.equal(await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).isVisible(),false);
+  assert.equal(await outsider.getByRole("button",{name:"重新核对邀请",exact:true}).isVisible(),false);
+  assert.equal(await outsider.locator("#pages-invite-link").inputValue(),"");
   await inviteLabel.fill("核对旧表单后不再发送");
   const staleInvite=openStore(dbPath);
   try {staleInvite.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);}

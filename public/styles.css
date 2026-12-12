@@ -438,6 +438,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invitation-edition { color: var(--muted); font: .7rem/1.5 var(--editorial); letter-spacing: .17em; }
 .invitation h1 { max-width: 13em; font-size: clamp(2.05rem,6vw,3.7rem); text-wrap: balance; line-height: 1.2; letter-spacing: -.035em; margin-block: 1.35rem .9rem; }
 .invitation-lede { max-width: 27em; color: var(--muted); }
+.invitation-status:not(:empty) { margin-block-start: .7rem; }
 .invitation-action { display: flex; flex-wrap: wrap; align-items: center; gap: .62rem 1rem; margin-top: 1.35rem; }
 .invitation-action span { color: var(--muted); font-size: .84rem; }
 .invitation-browser { margin-top: 1rem; color: var(--forest-deep); }

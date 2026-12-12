@@ -749,15 +749,16 @@ export function pagesMemorial(api) {
 
 export function pagesInvitation(api) {
   return invitationPaper('想请你，<br>一起记得。',
-    '<div data-pages-invite data-api="'+h(api)+'"><p class="invitation-lede">一位亲友可能邀请你来访。确认原邀请后，就能翻看照片、读故事，或写下回忆。</p>'+
-    '<p class="quiet" role="status" data-visit-status></p><p class="notice error" role="alert" tabindex="-1" hidden data-visit-error></p>'+
-    '<div class="invitation-action"><button type="button" class="button primary" hidden data-visit-enter>打开纪念空间</button><span>不需要注册或登录</span></div>'+
+    '<div data-pages-invite data-api="'+h(api)+'"><p class="invitation-lede" data-visit-intro>持有亲友发来的邀请，就可以翻看照片、读故事，或写下回忆。</p>'+
+    '<p class="quiet invitation-status" role="status" data-visit-status></p><p class="notice error" role="alert" tabindex="-1" hidden data-visit-error></p>'+
+    '<div class="invitation-action" hidden data-visit-actions><button type="button" class="button primary" hidden data-visit-enter>打开纪念空间</button>'+
+    '<button type="button" class="button outline" hidden data-visit-recheck>重新核对邀请</button><span hidden data-visit-no-login>不需要注册或登录</span></div>'+
     '<details class="invitation-browser" hidden data-visit-copy><summary>换个浏览器打开</summary>'+
     '<p>复制下面的原邀请，在常用浏览器中打开。</p><label class="field"><span>原邀请链接</span><input id="pages-invite-link" readonly spellcheck="false" autocomplete="off"></label>'+
     '<div class="page-actions" data-share-tools><button class="button outline" type="button" data-copy="pages-invite-link" data-copied="原邀请已复制" hidden>复制原邀请</button><span class="quiet" role="status" data-copy-status></span></div></details>'+
-    '<p class="form-help" hidden data-visit-fallback><a class="text-link">改用原邀请入口</a></p>'+
+    '<p class="form-help" hidden data-visit-fallback><a class="text-link">改用原邀请入口</a></p><p class="form-help" hidden data-visit-home>'+link("/","返回念归","quiet-button","back")+'</p>'+
     '<noscript><p class="quiet">此页面需要脚本来核对邀请。若无法启用，请向亲友索取原邀请入口。</p></noscript></div>'+
-    '<footer>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
+    '<footer hidden data-visit-forward>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
 }
 
 export function invited(key,address,{recover=false,offerWeb=false}={}) {

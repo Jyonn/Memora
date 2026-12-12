@@ -3,35 +3,50 @@ if (visit) {
   const api=visit.dataset.api, enter=visit.querySelector("[data-visit-enter]");
   const copy=visit.querySelector("[data-visit-copy]"), address=copy.querySelector("input"), fallback=visit.querySelector("[data-visit-fallback]");
   const status=visit.querySelector("[data-visit-status]"), error=visit.querySelector("[data-visit-error]");
-  let revision=0;
+  const actions=visit.querySelector("[data-visit-actions]"), retry=visit.querySelector("[data-visit-recheck]"), noLogin=visit.querySelector("[data-visit-no-login]");
+  const intro=visit.querySelector("[data-visit-intro]"), home=visit.querySelector("[data-visit-home]"), forward=visit.parentElement.querySelector("[data-visit-forward]");
+  const title=document.querySelector("#invitation-title");
+  const defaultTitle=title.innerHTML;
+  let revision=0, controller;
   const readKey=()=>location.hash.match(/^#([A-Za-z\d_-]{32})$/)?.[1];
 
   async function request(invitation,operation) {
     const response=await fetch(api+"/api/v1/invites/visit",{method:"POST",credentials:"include",cache:"no-store",redirect:"error",
-      referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000),body:new URLSearchParams({invitation,operation})});
+      referrerPolicy:"no-referrer",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),body:new URLSearchParams({invitation,operation})});
     return {status:response.status,payload:await response.json()};
   }
-  function fail(message,{retry=false,copyHelp=false}={}) {
+  function fail(message,{enterAgain=false,recheck=false,copyHelp=false}={}) {
     status.textContent="";
     error.textContent=message;
     error.hidden=false;
-    enter.hidden=!retry;
-    if (retry) enter.textContent="在此浏览器重试";
+    actions.hidden=!(enterAgain||recheck);
+    enter.hidden=noLogin.hidden=!enterAgain;
+    retry.hidden=!recheck;
+    if (enterAgain) enter.textContent="在此浏览器重试";
     if (copyHelp) copy.open=true;
     error.focus();
   }
-  function unavailable() {
+  function unavailable({incomplete=false}={}) {
+    title.textContent=incomplete?"没有找到完整的邀请。":"这份邀请现在无法打开。";
+    intro.hidden=forward.hidden=true;
+    home.hidden=false;
     address.value="";
     copy.hidden=fallback.hidden=true;
     fallback.querySelector("a").removeAttribute("href");
-    fail("这份邀请现在无法打开。可能已过期或撤销，请向发邀请的亲友索取新链接。");
+    fail(incomplete?"请回到聊天或邮件，打开亲友发来的完整链接。无需注册。":"这份邀请现在无法打开。请向发邀请的亲友索取新链接，无需注册。");
   }
-  async function preview() {
+  async function preview({fromRetry=false}={}) {
     const key=readKey(), current=++revision;
-    enter.hidden=copy.hidden=fallback.hidden=error.hidden=true;
+    controller?.abort();
+    controller=new AbortController();
+    enter.hidden=enter.disabled=actions.hidden=retry.hidden=noLogin.hidden=home.hidden=copy.hidden=fallback.hidden=error.hidden=forward.hidden=true;
+    intro.hidden=false;
+    title.innerHTML=defaultTitle;
+    copy.open=false;
     address.value="";
+    copy.querySelector("[data-copy-status]").textContent="";
     fallback.querySelector("a").removeAttribute("href");
-    if (!key) {unavailable(); return;}
+    if (!key) {unavailable({incomplete:true}); return;}
     const original=new URL(location.pathname,location.origin);
     original.hash=key;
     address.value=original.href;
@@ -44,11 +59,12 @@ if (visit) {
       if (checked.status!==200 || checked.payload.available!==true) throw new Error("Invitation not confirmed");
       status.textContent="邀请有效。由你决定是否进入。";
       enter.textContent="打开纪念空间";
-      enter.hidden=copy.hidden=fallback.hidden=false;
+      actions.hidden=enter.hidden=enter.disabled=noLogin.hidden=copy.hidden=fallback.hidden=forward.hidden=false;
+      if (fromRetry) enter.focus();
     } catch {
       if (current!==revision) return;
       copy.hidden=fallback.hidden=false;
-      fail("暂时无法核对邀请。请稍后刷新，或改用原邀请入口。");
+      fail("暂时无法核对邀请。可以在这里重新核对，或改用原邀请入口。",{recheck:true});
     }
   }
   enter.addEventListener("click",async()=>{
@@ -66,7 +82,7 @@ if (visit) {
       if (current!==revision) return;
       if (next.status===404) {unavailable();return;}
       if (next.status===409) {
-        fail("这个浏览器还没有保留访问权限。可以重试，或复制原邀请到常用浏览器打开。",{retry:true,copyHelp:true});
+        fail("这个浏览器还没有保留访问权限。可以重试，或复制原邀请到常用浏览器打开。",{enterAgain:true,copyHelp:true});
         return;
       }
       const target=next.payload.location;
@@ -75,16 +91,19 @@ if (visit) {
       history.replaceState(null,"",location.pathname);
       location.replace(next.payload.privateReading?"/remember/#"+target.slice(3):api+target);
     } catch {
-      if (current===revision) fail("暂时无法打开。可在此浏览器重试，或改用原邀请入口。",{retry:true});
-    } finally {enter.disabled=false;}
+      if (current===revision) fail("暂时无法打开。可在此浏览器重试，或改用原邀请入口。",{enterAgain:true});
+    } finally {if (current===revision) enter.disabled=false;}
   });
+  retry.addEventListener("click",()=>preview({fromRetry:true}));
   window.addEventListener("hashchange",preview);
   window.addEventListener("pageshow",event=>{if(event.persisted) preview();});
   function hideInvite() {
     revision++;
+    controller?.abort();
     address.value="";
     fallback.querySelector("a").removeAttribute("href");
-    enter.hidden=copy.hidden=fallback.hidden=true;
+    actions.hidden=enter.hidden=retry.hidden=noLogin.hidden=copy.hidden=fallback.hidden=forward.hidden=true;
+    copy.querySelector("[data-copy-status]").textContent="";
   }
   window.addEventListener("pagehide",hideInvite);
   document.addEventListener("memora-browser-cleared",()=>{
