@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=[];
+  let pending, revision=0, imageUrls=[], composer;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -20,6 +20,8 @@ if (reading) {
   function clear() {
     revision++;
     pending?.abort();
+    composer?.dispose();
+    composer=undefined;
     body.replaceChildren();
     for (const url of imageUrls) URL.revokeObjectURL(url);
     imageUrls=[];
@@ -31,6 +33,28 @@ if (reading) {
     status.textContent="";
     error.textContent=message;
     error.hidden=retry.hidden=false;
+  }
+  function closeRestricted(message) {
+    const draft=composer?.draft();
+    clear();
+    fail(message);
+    if (draft && (draft.text.trim()||draft.author.trim())) {
+      retry.hidden=true;
+      const recovery=section("先带走你写下的文字");
+      recovery.append(node("p","下面只保留你在此页输入的文字，没有显示纪念空间内容。请先复制，离开此页后不会保留。","quiet"));
+      for (const [label,value] of [["你写的回忆",draft.text],["你写的署名",draft.author]]) {
+        if (!value) continue;
+        const field=node("label",undefined,"field"), input=node("textarea");
+        input.value=value;
+        input.readOnly=true;
+        input.rows=label==="你写的回忆"?5:2;
+        field.append(node("span",label),input);
+        recovery.append(field);
+      }
+      body.append(recovery);
+      body.hidden=false;
+    }
+    error.focus();
   }
   async function request(path,controller,options) {
     return fetch(api+"/api/v1/memorials/"+path,{...options,credentials:"include",cache:"no-store",redirect:"error",
@@ -50,8 +74,7 @@ if (reading) {
           const access=await request(id,controller);
           if (current!==revision) return;
           if (access.status===404) {
-            clear();
-            fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
+            closeRestricted("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
             return;
           }
         }
@@ -116,7 +139,7 @@ if (reading) {
       try {
         const response=await request(id+"/light",controller,{method:"POST",body:new URLSearchParams({light_ticket:state.ticket||""})});
         if (current!==revision) return;
-        if (response.status===404) {await load({focusError:true});return;}
+        if (response.status===404) {closeRestricted("现在无法点灯。请重新打开亲友发来的邀请。");return;}
         if (response.status===409) {
           progress.textContent="";
           problem.textContent="这次点灯已无法确认。请在完整纪念页重试。";
@@ -139,6 +162,106 @@ if (reading) {
       }
     });
     return panel;
+  }
+  const validComposer=state=>state&&/^[A-Za-z\d_-]{32}$/.test(state.submission)&&/^[a-f\d]{64}$/.test(state.proof)&&
+    typeof state.audience==="string"&&typeof state.submit==="string"&&Number.isSafeInteger(state.limits?.body)&&Number.isSafeInteger(state.limits?.author);
+  function writeMemory(initial,id,controller,current,base) {
+    const wrap=node("section",undefined,"write-panel reading-write"), form=node("form",undefined,"pen-form stack");
+    const heading=node("h2","写一段回忆","entry-title"), audience=node("p",initial.audience,"quiet");
+    audience.id="reader-memory-audience";
+    const note=node("p","请勿写下联系方式等私人信息。未提交的文字只留在这一页。","quiet");
+    const text=node("textarea"), author=node("input");
+    text.required=true;
+    text.rows=6;
+    text.name="memory";
+    author.name="author";
+    author.placeholder="留空将显示为「一位亲友」";
+    form.autocomplete="off";
+    form.method="post";
+    const problem=node("p",undefined,"notice error"), status=node("p",undefined,"quiet");
+    problem.hidden=true;
+    problem.tabIndex=-1;
+    problem.setAttribute("role","alert");
+    status.setAttribute("role","status");
+    const action=node("button",initial.submit,"button primary"), actions=node("div",undefined,"page-actions");
+    action.type="submit";
+    actions.append(action,link(base+"/my-memories","查看我的回忆","button outline"));
+    let state=initial, sending=false;
+    const fields=[[text,"你记得的事",initial.limits.body,"body"],[author,"署名 · 选填",initial.limits.author,"author"]].map(([input,label,max,key])=>{
+      const field=node("label",undefined,"field"), count=node("small");
+      count.id="reader-memory-count-"+key;
+      input.setAttribute("aria-describedby",audience.id+" "+count.id);
+      field.append(node("span",label),input,count);
+      form.append(field);
+      return {input,max,count};
+    });
+    form.append(problem,actions,status);
+    wrap.append(heading,audience,note,form);
+    const preventLoss=event=>{event.preventDefault();event.returnValue=true;};
+    const draft=()=>({text:text.value,author:author.value});
+    function lengths() {
+      let invalid;
+      for (const {input,max,count} of fields) {
+        const used=[...input.value.trim().replace(/\r\n/g,"\n")].length;
+        count.textContent=used>max?"超出 "+(used-max)+" 字 · 最多 "+max+" 字":"还可写 "+(max-used)+" 字 · 最多 "+max+" 字";
+        if (used>max) {input.setAttribute("aria-invalid","true");invalid||=input;}
+        else input.removeAttribute("aria-invalid");
+      }
+      return invalid;
+    }
+    form.addEventListener("input",()=>{
+      lengths();
+      if (text.value.trim()||author.value.trim()) window.addEventListener("beforeunload",preventLoss);
+      else window.removeEventListener("beforeunload",preventLoss);
+    });
+    function reject(message) {
+      problem.textContent=message;
+      problem.hidden=false;
+      if (form.contains(document.activeElement)||document.activeElement===document.body) problem.focus({preventScroll:true});
+    }
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      if (sending) return;
+      problem.hidden=true;
+      status.textContent="";
+      const tooLong=lengths();
+      if (tooLong) {reject("请删减超出的文字后再提交，原文仍在。");tooLong.focus();return;}
+      const payload=new URLSearchParams({memory:text.value,author:author.value,submission:state.submission,memory_scope:state.proof});
+      sending=text.readOnly=author.readOnly=true;
+      action.setAttribute("aria-disabled","true");
+      status.textContent="正在提交回忆。";
+      try {
+        const response=await request(id+"/memory",controller,{method:"POST",body:payload});
+        if (current!==revision) return;
+        if (response.status===404) {closeRestricted("现在无法提交回忆。请先复制文字，再重新打开亲友发来的邀请。");return;}
+        const reply=await response.json();
+        if (current!==revision) return;
+        if (response.status===409&&/^[a-f\d]{64}$/.test(reply.proof)&&typeof reply.audience==="string"&&typeof reply.submit==="string") {
+          state={...state,proof:reply.proof};
+          audience.textContent=reply.audience;
+          action.textContent=reply.submit;
+          reject("可见范围有变化。请核对后再提交，文字仍在。");
+        } else if (!response.ok && typeof reply.error==="string") reject(reply.error);
+        else if (response.ok&&validComposer(reply.next)&&["memory","accepted","memoryReceived"].includes(reply.result)) {
+          state=reply.next;
+          audience.textContent=state.audience;
+          action.textContent=state.submit;
+          text.value=author.value="";
+          lengths();
+          window.removeEventListener("beforeunload",preventLoss);
+          status.textContent=reply.result==="memory"?"已交给家人。审核通过后才会展示。":reply.result==="accepted"?"这段回忆已发布。":"这次提交已处理，没有重复保存。";
+        } else throw new Error("Unconfirmed memory receipt");
+      } catch {
+        if (current===revision) reject("还没收到提交确认。文字仍在，原样重试不会重复保存。");
+      } finally {
+        if (status.textContent==="正在提交回忆。") status.textContent="";
+        sending=text.readOnly=author.readOnly=false;
+        action.removeAttribute("aria-disabled");
+      }
+    });
+    lengths();
+    composer={draft,dispose:()=>window.removeEventListener("beforeunload",preventLoss)};
+    return wrap;
   }
   function render(data,id,controller,current) {
     const base=api+"/m/"+id;
@@ -174,8 +297,9 @@ if (reading) {
       }
       memories.append(entries);
     } else memories.append(node("p","还没有展示的回忆。","quiet"));
-    memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
+    if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     body.append(memories);
+    if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,base));
     body.hidden=false;
     status.textContent="";
   }

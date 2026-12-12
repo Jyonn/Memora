@@ -99,6 +99,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   } finally {db.close();}
   const query=(suffix="",cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+suffix,{headers:{Origin:source,Cookie:cookie}});
   const light=(cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+"/light",{method:"POST",headers:{Origin:source,Cookie:cookie},body:new URLSearchParams()});
+  const submit=(body,cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+"/memory",{method:"POST",headers:{Origin:source,Cookie:cookie},body:new URLSearchParams(body)});
   const visit=(viewer,operation,source=webOrigin,raw=invitation)=>viewer("/api/v1/invites/visit",{operation,invitation:raw},{source});
   responseCode(await visit(guest,"accept","https://unrelated.example.org"),403);
   const preview=await visit(guest,"preview");
@@ -131,6 +132,21 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.deepEqual(reading.cover,{id:photo,caption:"合成照片",description:""});
   assert.deepEqual(reading.photos,[reading.cover]);
   assert.deepEqual(reading.memories,[{author:"验收亲友",body:"允许展示的回忆",created:1}]);
+  const form={memory:"只交给家人审阅的文字",author:"合成署名",submission:reading.composer.submission,memory_scope:reading.composer.proof};
+  responseCode(await submit(form),404);
+  responseCode(await submit(form,cookie,"https://unrelated.example.org"),403);
+  const stale=await submit({...form,memory_scope:"old"},cookie);
+  responseCode(stale,409);
+  assert.equal((await stale.json()).proof,form.memory_scope);
+  const submitted=await submit(form,cookie);
+  responseCode(submitted,200);
+  const {result,next}=await submitted.json();
+  assert.equal(result,"memory");
+  assert.notEqual(next.submission,form.submission);
+  assert.equal((await (await submit(form,cookie)).json()).result,"memoryReceived");
+  responseCode(await submit({...form,memory:"已经修改的文字"},cookie),409);
+  assert.doesNotMatch(await (await query("",cookie)).text(),/只交给家人审阅的文字/);
+  assert.match(await (await guest(read+"/my-memories")).text(),/只交给家人审阅的文字/);
   const picture=await query("/photos/"+photo,cookie);
   assert.equal(picture.headers.get("content-type"),"image/webp");
   assert.equal(picture.headers.get("cache-control"),"no-store");
@@ -162,6 +178,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await query("",cookie),404);
   responseCode(await query("/photos/"+photo,cookie),404);
   responseCode(await light(cookie),404);
+  responseCode(await submit({...form,submission:next.submission},cookie),404);
 });
 
 export async function setup(t, options = {}) {

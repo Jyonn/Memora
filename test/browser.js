@@ -1416,7 +1416,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
     if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
     return Response.json({email:"pages-frienden@example.org",email_verified:true,sub:"sermo:1:81"});
   }};
-  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin,webInviteReading:true,frienden});
+  const {browser,origin,outbox,dbPath,dropNextPostReply}=await open(t,{webOrigin,webInviteReading:true,frienden});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1490,7 +1490,9 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
   await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===2&&
     [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
-  assert.equal(await outsider.getByRole("link",{name:"写下回忆"}).getAttribute("href"),memorial+"#write");
+  const author=outsider.getByLabel("署名 · 选填"), draft=outsider.getByLabel("你记得的事");
+  const submitMemory=outsider.getByRole("button",{name:"提交给家人"});
+  assert.equal(await outsider.getByRole("link",{name:"查看我的回忆"}).getAttribute("href"),memorial+"/my-memories");
   assert.ok(requestsToPages.every(path=>!path.includes(id)));
   await outsider.getByRole("link",{name:"跳到主要内容"}).focus();
   await outsider.keyboard.press("Enter");
@@ -1499,6 +1501,32 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(outsider);
   await checkLargeText(outsider,"Pages reading");
   await checkAccessibility(outsider);
+  await draft.fill("合成访客写下的回忆。🌿");
+  await author.fill("合成访客");
+  const lost=dropNextPostReply("/api/v1/memorials/"+id+"/memory");
+  await submitMemory.click();
+  assert.equal(await lost,200);
+  await outsider.getByRole("alert").filter({hasText:"还没收到提交确认"}).waitFor();
+  assert.equal(await draft.inputValue(),"合成访客写下的回忆。🌿");
+  await submitMemory.click();
+  await outsider.getByRole("status").filter({hasText:"没有重复保存"}).waitFor();
+  assert.equal(await draft.inputValue(),"");
+  assert.equal(outsider.url(),reading);
+  assert.equal(await outsider.getByText("合成访客写下的回忆。🌿",{exact:true}).count(),0);
+  const receipts=openStore(dbPath);
+  try {assert.equal(receipts.get("SELECT count(*) AS n FROM memories WHERE space=? AND body=? AND approved=0",id,"合成访客写下的回忆。🌿").n,1);}
+  finally {receipts.close();}
+  await page.getByRole("link",{name:/回忆审核/}).click();
+  await page.getByRole("listitem").filter({hasText:"合成访客写下的回忆。🌿"}).getByRole("button",{name:"通过并展示"}).click();
+  await outsider.reload();
+  await outsider.getByText("合成访客写下的回忆。🌿",{exact:true}).waitFor();
+  await outsider.getByRole("link",{name:"查看我的回忆"}).click();
+  await outsider.locator(".entry-list li").filter({hasText:"合成访客写下的回忆。🌿"}).getByRole("link",{name:"撤回这条回忆"}).click();
+  await outsider.getByRole("button",{name:"确认撤回"}).click();
+  await outsider.getByRole("status").filter({hasText:"你的这条回忆已撤回"}).waitFor();
+  await outsider.goto(reading);
+  await draft.waitFor();
+  assert.equal(await outsider.getByText("合成访客写下的回忆。🌿",{exact:true}).count(),0);
   const lightUrl=origin+"/api/v1/memorials/"+id+"/light";
   await outsider.route(lightUrl,route=>route.abort(),{times:1});
   const light=outsider.getByRole("button",{name:"点亮这盏灯"});
@@ -1519,13 +1547,16 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(invitation);
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
   await light.waitFor();
+  await draft.fill("这段未提交的文字留给自己复制。");
+  await page.goto(sharing);
   await page.getByRole("link",{name:"撤销这条邀请"}).click();
   await page.getByRole("button",{name:"确认撤销"}).click();
   await page.getByText("没有有效邀请。",{exact:true}).waitFor();
-  await light.click();
-  await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
+  await submitMemory.click();
+  await outsider.getByRole("alert").filter({hasText:"现在无法提交回忆"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.equal(await outsider.locator(".pages-reading img").count(),0);
+  assert.equal(await outsider.getByLabel("你写的回忆").inputValue(),"这段未提交的文字留给自己复制。");
   assert.equal((await outsider.goto(invitation)).status(),404);
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();
