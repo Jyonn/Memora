@@ -150,6 +150,8 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .saved-copy dl { margin: .3rem 0 .6rem; }
 .saved-copy dt { font-weight: 650; font-size: .85rem; }
 .saved-copy dd { margin: .2rem 0 .55rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 11rem; overflow: auto; }
+.story-form .notice { margin: 0; }
+.story-form .saved-copy { width: 100%; margin: 0; }
 .draft-note { border-block: 1px solid var(--line); padding: .7rem .25rem; margin-block: .7rem 1.05rem; }
 .draft-note .page-actions { margin-top: .35rem; }
 .subsection { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: .4rem; }

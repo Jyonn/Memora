@@ -921,7 +921,14 @@ test("saving a concurrent story edit never silently replaces the newer version",
     return content.match(/name="revision" value="(\d+)"/)[1];
   };
   const formVersion = await readForm();
-  assert.equal((await owner(edit,{name:"周静宜",story:"甲设备先保存",revision:formVersion})).status,303);
+  const json = {accept:"application/json"};
+  const first = {name:"周静宜",story:"甲设备先保存\r\n第二段",revision:formVersion};
+  const initial = await owner(edit,first,json);
+  responseCode(initial,200);
+  assert.equal((await initial.json()).location,edit+"?section=details&done=saved");
+  const savedVersion = await readForm();
+  responseCode(await owner(edit,{...first,story:first.story.replace("\r\n","\n")},json),200);
+  assert.equal(await readForm(),savedVersion);
   const invalid = await owner(edit,{name:"",story:"乙设备稍后保存",revision:formVersion});
   responseCode(invalid,400);
   assert.equal((await invalid.text()).match(/name="revision" value="(\d+)"/)[1],formVersion);
@@ -929,13 +936,19 @@ test("saving a concurrent story edit never silently replaces the newer version",
   assert.equal(clash.status,409);
   const diff = await clash.text();
   assert.match(diff,/确认保存为新版本/);
-  assert.match(diff,/<dd>甲设备先保存<\/dd>/);
+  assert.match(diff,/<dd>甲设备先保存\n第二段<\/dd>/);
   assert.match(diff,/>乙设备稍后保存<\/textarea>/);
   const memorial = edit.replace("spaces","m").replace(/\/edit$/,"");
   assert.doesNotMatch(await (await owner(memorial)).text(),/乙设备稍后保存/);
   const reviewedVersion = diff.match(/name="revision" value="(\d+)"/)[1];
   assert.notEqual(reviewedVersion,formVersion);
+  const conflict = await owner(edit,{name:"周静宜",story:"第二个版本",revision:formVersion},json);
+  responseCode(conflict,409);
+  assert.deepEqual((await conflict.json()).current,{name:"周静宜",years:"",story:"甲设备先保存\n第二段",revision:Number(savedVersion)});
+  const outsider=client();
+  responseCode(await outsider(edit,first,json),404);
   responseCode(await owner(edit,{name:"周静宜",story:"比较后保留的版本",revision:reviewedVersion}),303);
+  responseCode(await owner(edit,first,json),409);
   assert.match(await (await owner(memorial)).text(),/比较后保留的版本/);
 });
 

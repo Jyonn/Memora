@@ -128,6 +128,69 @@ if (createForm && typeof XMLHttpRequest==="function") {
   window.addEventListener("pageshow",event=>{ if (event.persisted) {lock(false); status.textContent = "";} });
 }
 
+const storyForm = document.querySelector("[data-story-form]");
+if (storyForm && typeof XMLHttpRequest==="function") {
+  const actions = [...storyForm.querySelectorAll("button[type=submit]")];
+  const fields = [...storyForm.querySelectorAll("input:not([type=hidden]),textarea")];
+  const submit = actions[0];
+  const error = storyForm.querySelector("[data-story-error]");
+  const status = storyForm.querySelector("[data-story-status]");
+  const compared = storyForm.querySelector("[data-story-current]");
+  const review = storyForm.querySelector("[data-story-review]");
+  const target = new URL(storyForm.action).pathname+"?section=details&done=saved";
+  let active = false, reviewedRevision;
+  function lock(value) {
+    active = value;
+    for (const action of actions) action.disabled = value;
+    for (const field of fields) field.readOnly = value;
+  }
+  storyForm.addEventListener("submit",event=>{
+    if (event.submitter?.hasAttribute("formaction")) return;
+    event.preventDefault();
+    if (active) return;
+    const body = new URLSearchParams(new FormData(storyForm));
+    if (reviewedRevision) body.set("revision",reviewedRevision);
+    lock(true);
+    error.hidden = true;
+    status.textContent = "正在保存修改。";
+    const request = new XMLHttpRequest();
+    function failed() {
+      lock(false);
+      status.textContent = "";
+      const data = request.response;
+      const current = data?.current;
+      if (request.status===409 && Number.isSafeInteger(current?.revision) && current.revision>0) {
+        for (const [key,value] of [["name",current.name],["years",current.years],["body",current.story]]) {
+          compared.querySelector("[data-story-"+key+"]").textContent = value || "未填写";
+        }
+        compared.hidden = false;
+        compared.open = true;
+        reviewedRevision = String(current.revision);
+        submit.textContent = "确认保存为新版本";
+      }
+      review.hidden = Boolean(data?.error) && request.status!==409;
+      error.textContent = data?.error || ([403,404].includes(request.status) ?
+        "现在无法管理这个空间。你的文字仍在，可以先复制，再回到「我的空间」核对。" :
+        "暂时无法确认修改是否已保存。文字仍在，可原样重试，或在新标签页查看已保存版本。");
+      error.hidden = false;
+      if (storyForm.contains(document.activeElement) || document.activeElement===document.body) error.focus();
+    }
+    request.open("POST",storyForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      if (request.status===200 && request.response?.location===target) {
+        storyForm.dispatchEvent(new Event("draftconfirmed"));
+        location.assign(target);
+      } else failed();
+    });
+    request.addEventListener("error",failed);
+    request.addEventListener("timeout",failed);
+    request.send(body);
+  },{capture:true});
+}
+
 const inviteForm = document.querySelector("[data-invite-form]");
 if (inviteForm && typeof XMLHttpRequest==="function") {
   const submit = inviteForm.querySelector("button[type=submit]");

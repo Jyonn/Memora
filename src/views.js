@@ -281,10 +281,15 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
     (stale?'<p class="quiet">保存草稿之后，空间正文有过变化。请核对已保存的版本，再决定如何更新正文。</p>':"")+
     saved+(draftConflict?draftComparison(draftConflict):"")+
     form(base+'/edit',hidden("revision",draftRevision??loaded?.revision??s.revision)+
-      hidden("draft_version",draftConflict?.version??values.version??"")+fields(values)+
+      hidden("draft_version",draftConflict?.version??values.version??"")+
+      '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
+      '<details class="saved-copy" hidden data-story-current><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd data-story-name></dd><dt>年份</dt><dd data-story-years></dd><dt>故事</dt><dd data-story-body></dd></dl></details>'+
+      fields(values)+
       '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict))+
-      (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+'</div>',
-      'class="stack" data-guard-draft'+(draft?' data-unsaved':""));
+      '<a class="button outline" href="'+href("details")+'" target="_blank" rel="noopener" hidden data-story-review>在新标签页核对</a>'+
+      (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+
+      '<span class="quiet" role="status" data-story-status></span></div>',
+      'class="stack story-form" data-story-form data-guard-draft'+(draft?' data-unsaved':""));
 }
 
 const inviteDuration = days => '<label class="field invite-duration"><span>邀请有效期</span><select name="days">'+[1,7,30].map(value=>'<option value="'+value+'"'+(value===days?' selected':"")+'>'+value+' 天</option>').join("")+'</select></label>';

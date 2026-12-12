@@ -726,6 +726,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const upload = action==="photos" || action==="photos/upload";
         const uploadJson = upload && req.headers.accept==="application/json";
         const inviteJson = action==="invites" && req.headers.accept==="application/json";
+        const storyJson = action==="edit" && req.headers.accept==="application/json";
         let keptInviteTicket;
         function managementReply(status,payload) {
           res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
@@ -823,7 +824,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         renderError = (err) => {
           if (!stillAuthorized()) return notFound();
-          if (uploadJson || inviteJson) return managementReply(err.status,{error:err.message});
+          if (uploadJson || inviteJson || storyJson) return managementReply(err.status,{error:err.message});
           return management(s,{section,error:err.message,status:"",
             draft:section==="details"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000),version:bounded(form,"draft_version",16)}:undefined,
             draftRevision:section==="details"?bounded(form,"revision",12):undefined,
@@ -844,20 +845,31 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (action==="edit") {
           const data = await managementForm();
-          const value = choose(data);
+          const entered = choose(data);
+          const value = {...entered,story:entered.story.replace(/\r\n?/g,"\n")};
           const rawRevision = data.get("revision") || "";
           const revision = /^\d{1,12}$/.test(rawRevision)?Number(rawRevision):0;
-          const written = db.transaction(()=>{
-            const changed = db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=? AND revision=?",value.name,value.years,value.story,id,email,revision).changes;
-            if (changed) discardDraft(db,email,id,data.get("draft_version"));
-            return changed;
+          const result = db.transaction(()=>{
+            if (!stillAuthorized()) return "gone";
+            if (revision>0 && revision<=s.revision && value.name===s.name && value.years===s.years &&
+                value.story===s.story.replace(/\r\n?/g,"\n")) {
+              if (revision===s.revision) discardDraft(db,email,id,data.get("draft_version"));
+              return "saved";
+            }
+            if (revision!==s.revision) return "conflict";
+            db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=?",value.name,value.years,value.story,id,email);
+            discardDraft(db,email,id,data.get("draft_version"));
+            return "saved";
           });
-          if (!written) {
+          if (result==="gone") return notFound();
+          if (result==="conflict") {
             if (!stillAuthorized()) return notFound();
+            const error = "这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。";
+            if (storyJson) return managementReply(409,{error,current:{name:s.name,years:s.years,story:s.story,revision:s.revision}});
             return management(s,{section,draft:{...value,version:bounded(data,"draft_version",16)},conflict:true,status:"",
-              error:"这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。"},409);
+              error},409);
           }
-          return after("saved");
+          return storyJson ? managementReply(200,{location:edit+"?section=details&done=saved"}) : after("saved");
         }
         if (action==="visitors/close") {
           const data = await managementForm();
