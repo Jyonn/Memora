@@ -393,25 +393,29 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .public-withheld dd { margin: 0; font-weight: 600; }
 .public-after { margin-block: 1rem; }
 .public-after p { color: var(--muted); margin-top: .45rem; }
-.light-panel { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); color: #fff2dc; background: #202b34; border: 1px solid #47515a; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
-.light-photo { position: relative; min-height: 12.5rem; background: #252d35; }
-.light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 50%; opacity: .67; }
-.lit .light-photo img { opacity: 1; }
-.light-content { padding: clamp(1rem,3vw,2rem); }
-.light-kicker { display: flex; align-items: center; gap: .38rem; color: #efce96; font-size: .8rem; letter-spacing: .11em; }
-.light-content :is(h2,h3) { margin: .4rem 0; font-size: clamp(1.44rem,2.8vw,2rem); line-height: 1.4; }
-.light-content :is(h2,h3):focus-visible { outline-color: #ffe0a7; }
-.light-content p { color: #f0e3d1; font-size: .92rem; }
-.light-button { margin-top: .85rem; border-radius: .18rem; color: #262229; background: #edcc94; }
-.light-button:hover { background: #ffdfaa; }
+.light-panel { display: grid; grid-template-columns: minmax(0,1.12fr) minmax(0,.88fr); color: #f5f5f3; background: #191a19; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
+.light-photo { position: relative; min-block-size: 16rem; background: #111211; }
+.light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 48%; filter: grayscale(1) brightness(.46); }
+.light-panel.lit .light-photo img { filter: grayscale(1) brightness(1.07); }
+.light-content { align-self: center; padding: clamp(1.25rem,4.2vw,3rem); }
+.light-content .light-kicker { display: flex; align-items: center; gap: .65rem; color: #d5d6ce; font: .74rem/1.5 var(--editorial); letter-spacing: .16em; }
+.light-kicker::before { content: ""; flex: 0 0 1.4em; border-top: 1px solid #92958d; }
+.light-panel .light-content :is(h2,h3) { margin: .68rem 0 .55rem; font-size: clamp(1.65rem,4vw,3.2rem); line-height: 1.2; overflow-wrap: anywhere; }
+.light-content p { color: #dedfd9; font-size: .92rem; }
+.light-button { margin-top: 1rem; color: #191a19; background: #f4f4f0; }
+.light-button:hover { background: #dbddd6; }
 .light-button[aria-disabled="true"] { cursor: wait; }
-.light-button:focus-visible { outline-color: #ffe0a7; }
-.light-state { display: inline-block; padding: .1rem .45rem; margin-top: .75rem; border: 1px solid #ad936b; color: #ffdfa7; font-size: .81rem; }
+.light-panel :focus-visible { outline-color: #f5f5f3; }
+.light-state { display: inline-block; padding-block-start: .45rem; margin-top: 1rem; border-top: 1px solid #92958d; color: #f5f5f3; font-size: .84rem; }
 .light-content .light-note { margin-top: .72rem; }
-.light-note:empty { margin: 0; }
-.light-content .light-error { border-inline-start: 2px solid #e7ac7d; padding-inline-start: .6rem; color: #ffe4c9; }
-.light-content :is(.light-error,.light-reopen):focus-visible { outline-color: #ffe0a7; }
-.light-reopen { display: inline-block; margin-top: .5rem; color: #ffdfa7; text-underline-offset: .22em; }
+.light-content .light-note:empty { margin: 0; }
+.light-panel.lit .light-note[role="status"] { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.light-content .light-error { border-inline-start: 2px solid #92958d; padding-inline-start: .6rem; color: #f5f5f3; }
+.light-reopen { display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: .4rem; color: #f5f5f3; text-underline-offset: .22em; }
+.light-reopen:hover { color: #dedfd9; }
+@media (prefers-reduced-motion: no-preference) {
+  .light-photo img { transition: filter .5s ease; }
+}
 .entry-title { font-size: 1.4rem; margin: 1.4rem 0 .4rem; }
 .pen-form { max-width: 40rem; }
 .memory-length { margin-top: .3rem; font-size: .82rem; font-variant-numeric: tabular-nums; }
@@ -666,7 +670,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 .reading-edition .folio-index p { color: var(--muted); font: .86rem/1.8 var(--body); letter-spacing: .08em; margin-block: .6rem; }
 .reading-edition .memorial-section h2 { font-size: clamp(1.85rem, 4.6vw, 4rem); line-height: 1.18; letter-spacing: -.045em; margin-block: .35rem 1.1rem; }
 .reading-edition .story { line-height: 2.05; }
-.reading-edition :is(.photo-grid,.light-photo) img { filter: grayscale(1); }
+.reading-edition .photo-grid img { filter: grayscale(1); }
 .reading-edition .photo-grid a, .reading-edition .reading-print { padding: 0; border: 0; background: transparent; }
 .reading-edition .photo-grid figcaption { border-block-end: 1px solid var(--line); padding-block: .38rem; }
 .reading-edition :is(#album, [data-reading-display] > section) > .photo-grid {
@@ -679,9 +683,7 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
 .reading-edition :is(#album, [data-reading-display] > section) > .photo-grid > li:first-child img {
   aspect-ratio: 1;
 }
-.reading-edition :is(.button, .light-button, .light-panel) { border-radius: 0; }
-.reading-edition .light-panel { background: #222421; filter: grayscale(1); }
-.reading-edition .light-panel.lit { background: #343731; }
+.reading-edition .button { border-radius: 0; }
 .reading-edition.pages-reading > :is([data-reading-content], .reading-status, .notice, .page-actions, noscript) {
   width: min(100% - clamp(2rem, 12vw, 10rem), 65rem);
   max-width: none;
@@ -839,8 +841,8 @@ body:has(.reading-edition, .invitation, .album-edition, .family-edition), .readi
   .top nav a.button { padding-inline: .45rem; gap: .3rem; }
   .workspace-head .page-actions .button { padding-inline: .66rem; gap: .35rem; }
   .memorial-print:not(.edition-image .memorial-print) img { max-height: 17rem; }
-  .light-panel { grid-template-columns: 1fr; }
-  .light-photo { min-height: 8.25rem; }
+  .light-panel { grid-template-columns: minmax(0,1fr); }
+  .light-photo { min-block-size: 0; aspect-ratio: 1.82; }
   :is(.folio, .album-sheet) .photo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,9rem),1fr)); }
   .space-list li > div { min-width: 0; }
 }

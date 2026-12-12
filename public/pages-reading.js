@@ -389,8 +389,9 @@ if (reading) {
     img.height=480;
     img.loading="lazy";
     art.append(img);
-    const content=node("div",undefined,"light-content"), label=node("p","留一盏灯","light-kicker");
-    const heading=node("h2","点一盏灯"), description=node("p","不必写下什么，也可以留下一份想念。");
+    const content=node("div",undefined,"light-content"), label=node("p","MEMORA / 03","light-kicker");
+    label.setAttribute("aria-hidden","true");
+    const heading=node("h2","点一盏灯"), description=node("p","不必写下什么。点灯状态只在自己的浏览器里显示。");
     heading.tabIndex=-1;
     const button=node("button","点亮这盏灯","button light-button"), confirmed=node("span","已点亮","light-state");
     const progress=node("p",undefined,"light-note"), problem=node("p",undefined,"light-note light-error");
@@ -402,7 +403,7 @@ if (reading) {
     problem.tabIndex=-1;
     content.append(label,heading,description,button,confirmed,progress,problem,fallback);
     panel.append(art,content);
-    let sending=false;
+    let sending=false, expired=false;
     function showLit(moveFocus=false,announce=false) {
       panel.classList.add("lit");
       heading.textContent="今天的灯已经亮了";
@@ -414,8 +415,9 @@ if (reading) {
     }
     if (state.lit) showLit();
     button.addEventListener("click",async()=>{
-      if (sending) return;
+      if (sending||expired) return;
       sending=true;
+      button.textContent="等待确认…";
       button.setAttribute("aria-disabled","true");
       problem.hidden=fallback.hidden=true;
       progress.textContent="正在点灯。";
@@ -424,6 +426,8 @@ if (reading) {
         if (current!==revision||controller.signal.aborted) return;
         if (response.status===404) {closeRestricted("现在无法点灯。请重新打开亲友发来的邀请。");return;}
         if (response.status===409) {
+          expired=true;
+          button.textContent="当前页面无法点灯";
           progress.textContent="";
           problem.textContent="这次点灯已无法确认。请在完整纪念页重试。";
           problem.hidden=fallback.hidden=false;
@@ -441,7 +445,7 @@ if (reading) {
         problem.hidden=fallback.hidden=false;
       } finally {
         sending=false;
-        button.removeAttribute("aria-disabled");
+        if (!expired) button.removeAttribute("aria-disabled");
       }
     });
     return panel;

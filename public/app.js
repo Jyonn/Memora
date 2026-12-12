@@ -722,7 +722,9 @@ if (lightForm && typeof XMLHttpRequest === "function") {
   lightForm.addEventListener("submit",event=>{
     event.preventDefault();
     if (active) return;
-    active = button.disabled = true;
+    active = true;
+    button.setAttribute("aria-disabled","true");
+    button.textContent = "等待确认…";
     error.hidden = reopen.hidden = true;
     status.textContent = "正在点灯。";
     const request = new XMLHttpRequest();
@@ -731,6 +733,7 @@ if (lightForm && typeof XMLHttpRequest === "function") {
       status.textContent = "";
       const unavailable = [403,404].includes(request.status);
       const stale = request.status===409;
+      if (!unavailable&&!stale) button.removeAttribute("aria-disabled");
       button.disabled = unavailable || stale;
       button.textContent = "再试一次";
       reopen.hidden = !button.disabled;
