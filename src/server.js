@@ -305,7 +305,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     }
     function memoryComposer(s) {
       const audience=memoryAudience(s);
-      return {submission:token(),proof:audience.proof,audience:view.memoryAudience(audience),submit:view.memorySubmit(audience.owner,false),limits:view.memoryLimits};
+      return {submission:token(),proof:audience.proof,audience:view.memoryAudience(audience),submit:view.memorySubmit(audience.owner,false),limits:view.memoryLimits,
+        draftKey:readingDraftKey(s.id)};
+    }
+    function readingDraftKey(id) {
+      const binding=email?"session:"+session:browser?"visitor:"+browser:"";
+      return binding?creationProof(secret,["website-tab-memory-v1",id,binding]):"";
     }
     function saveMemory(id,s,data,time) {
       const submission=data.get("submission");
@@ -677,7 +682,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         // Only authorized private readers receive an opaque content version.
         if (privateReading&&!photoId&&(!action||action==="access")) {
           res.setHeader("Access-Control-Expose-Headers","Memora-Reading-Version");
-          res.setHeader("Memora-Reading-Version",creationProof(secret,["reading-edition-v1",id,s.revision,s.scope_revision]));
+          res.setHeader("Memora-Reading-Version",creationProof(secret,["reading-edition-v2",id,s.revision,s.scope_revision,readingDraftKey(id)]));
         }
         if (action==="access") {
           if (!privateReading) return noAccess();

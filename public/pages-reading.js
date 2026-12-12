@@ -6,6 +6,18 @@ if (reading) {
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
   let pending, displayController, display, chapterIndex, revision=0, imageUrls=new Set(), composer, albumView, personalView, reportView, loaded, checking, sheltered, personalNotice;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
+  const proofPattern=/^[a-f\d]{64}$/;
+  const draftPrefix=id=>"memora:tab-memory:v1:website:"+id+":";
+  function discardTabDrafts(id,keep) {
+    if (!idPattern.test(id||"")) return;
+    try {
+      const prefix=draftPrefix(id);
+      for (let index=sessionStorage.length-1;index>=0;index--) {
+        const key=sessionStorage.key(index);
+        if (key?.startsWith(prefix)&&key!==keep) sessionStorage.removeItem(key);
+      }
+    } catch { /* Site data can be disabled in the browser. */ }
+  }
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
     if (text!==undefined) element.textContent=text;
@@ -55,6 +67,7 @@ if (reading) {
   function closeRestricted(message) {
     const draft=sheltered?undefined:composer?.draft();
     const reason=reportView?.draft();
+    discardTabDrafts(loaded?.id);
     clear();
     fail(message);
     if (draft?.text.trim()||draft?.author.trim()||reason?.trim()) {
@@ -723,7 +736,7 @@ if (reading) {
     const wrap=node("section",undefined,"write-panel reading-write"), form=node("form",undefined,"pen-form stack");
     const heading=node("h2","写一段回忆","entry-title"), audience=node("p",initial.audience,"quiet");
     audience.id="reader-memory-audience";
-    const note=node("p","请勿写下联系方式等私人信息。未提交的文字只留在这一页。","quiet");
+    const note=node("p","请勿写下联系方式等私人信息。未提交的文字默认不保存。","quiet");
     const text=node("textarea"), author=node("input");
     text.required=true;
     text.rows=6;
@@ -746,6 +759,16 @@ if (reading) {
     }
     actions.append(action,personal);
     let state=initial, sending=false;
+    const local=node("div",undefined,"memory-draft"), localLabel=node("label"), localSwitch=node("input");
+    const localNote=node("p","开启后，两小时内可在此标签页刷新找回。未提交的文字只留在浏览器，不会上传。共享设备上请勿开启。","quiet");
+    const localStatus=node("p",undefined,"quiet");
+    localSwitch.type="checkbox";
+    localNote.id="reader-tab-draft-note";
+    localSwitch.setAttribute("aria-describedby",localNote.id);
+    localStatus.setAttribute("role","status");
+    localLabel.append(localSwitch," 暂存在此标签页");
+    local.append(localLabel,localNote,localStatus);
+    local.hidden=true;
     const fields=[[text,"你记得的事",initial.limits.body,"body"],[author,"署名 · 选填",initial.limits.author,"author"]].map(([input,label,max,key])=>{
       const field=node("label",undefined,"field"), count=node("small");
       count.id="reader-memory-count-"+key;
@@ -754,11 +777,58 @@ if (reading) {
       form.append(field);
       return {input,max,count};
     });
-    form.append(problem,actions,status);
+    form.append(local,problem,actions,status);
     wrap.append(heading,audience,note,form);
     if (personalView) wrap.append(personalView.panel);
     const preventLoss=event=>{event.preventDefault();event.returnValue=true;};
     const draft=()=>({text:text.value,author:author.value});
+    const hasText=()=>Boolean(text.value.trim()||author.value.trim());
+    let key="", expires=0, timer;
+    function guard() {
+      if (hasText()&&!localSwitch.checked) window.addEventListener("beforeunload",preventLoss);
+      else window.removeEventListener("beforeunload",preventLoss);
+    }
+    function forget() {
+      clearTimeout(timer);
+      expires=0;
+      try {if (key) sessionStorage.removeItem(key);}
+      catch {localStatus.textContent="无法清除暂存。请关闭此标签页，或清除此站点的浏览器数据。";}
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (expires) timer=setTimeout(()=>{
+        localSwitch.checked=false;
+        localStatus.textContent="暂存已到期，当前输入仍在。";
+        forget();
+        guard();
+      },Math.max(0,expires-Date.now())+5);
+    }
+    function persist() {
+      if (!key||!localSwitch.checked) return;
+      if (!hasText()) {forget();localStatus.textContent="开始输入后才会暂存。";return;}
+      if (expires&&expires<=Date.now()) {
+        localSwitch.checked=false;
+        localStatus.textContent="暂存已到期，当前输入仍在。";
+        forget();
+        return;
+      }
+      expires ||= Date.now()+2*60*60*1000;
+      try {
+        if (text.value.length+author.value.length>90000) throw new Error("Draft exceeds local storage limit");
+        sessionStorage.setItem(key,JSON.stringify({...draft(),submission:state.submission,proof:state.proof,expires}));
+        if (localStatus.textContent!=="已暂存在此标签页。") localStatus.textContent="已暂存在此标签页。";
+        schedule();
+      } catch {
+        localSwitch.checked=false;
+        localStatus.textContent="此浏览器未能暂存，离开前可先自行复制。";
+        forget();
+      }
+    }
+    localSwitch.addEventListener("change",()=>{
+      if (localSwitch.checked) persist();
+      else {localStatus.textContent="已关闭暂存，当前输入仍在。";forget();}
+      guard();
+    });
     function lengths() {
       let invalid;
       for (const {input,max,count} of fields) {
@@ -771,8 +841,8 @@ if (reading) {
     }
     form.addEventListener("input",()=>{
       lengths();
-      if (text.value.trim()||author.value.trim()) window.addEventListener("beforeunload",preventLoss);
-      else window.removeEventListener("beforeunload",preventLoss);
+      persist();
+      guard();
     });
     function reject(message) {
       problem.textContent=message;
@@ -787,7 +857,7 @@ if (reading) {
       const tooLong=lengths();
       if (tooLong) {reject("请删减超出的文字后再提交，原文仍在。");tooLong.focus();return;}
       const payload=new URLSearchParams({memory:text.value,author:author.value,submission:state.submission,memory_scope:state.proof});
-      sending=text.readOnly=author.readOnly=true;
+      sending=text.readOnly=author.readOnly=localSwitch.disabled=true;
       action.setAttribute("aria-disabled","true");
       status.textContent="正在提交回忆。";
       try {
@@ -801,12 +871,17 @@ if (reading) {
           audience.textContent=reply.audience;
           action.textContent=reply.submit;
           reject("可见范围有变化。请核对后再提交，文字仍在。");
+          persist();
+          guard();
         } else if (!response.ok && typeof reply.error==="string") reject(reply.error);
         else if (response.ok&&validComposer(reply.next)&&["memory","accepted","memoryReceived"].includes(reply.result)) {
           state=reply.next;
           audience.textContent=state.audience;
           action.textContent=state.submit;
           text.value=author.value="";
+          localSwitch.checked=false;
+          localStatus.textContent="";
+          forget();
           lengths();
           window.removeEventListener("beforeunload",preventLoss);
           status.textContent=reply.result==="memory"?"已交给家人。审核通过后才会展示。":reply.result==="accepted"?"这段回忆已发布。":"这次提交已处理，没有重复保存。";
@@ -815,12 +890,41 @@ if (reading) {
         if (current===revision) reject("还没收到提交确认。文字仍在，原样重试不会重复保存。");
       } finally {
         if (status.textContent==="正在提交回忆。") status.textContent="";
-        sending=text.readOnly=author.readOnly=false;
+        sending=text.readOnly=author.readOnly=localSwitch.disabled=false;
         action.removeAttribute("aria-disabled");
       }
     });
+    if (proofPattern.test(initial.draftKey||"")) {
+      key=draftPrefix(id)+initial.draftKey;
+      discardTabDrafts(id,key);
+      try {
+        const raw=sessionStorage.getItem(key);
+        local.hidden=false;
+        if (raw) {
+          let saved;
+          try {saved=JSON.parse(raw);} catch { /* An invalid record is removed below. */ }
+          if (saved&&Number.isSafeInteger(saved.expires)&&saved.expires>Date.now()&&saved.expires<=Date.now()+7200000&&
+              typeof saved.text==="string"&&typeof saved.author==="string"&&saved.text.length+saved.author.length<=90000&&
+              /^[A-Za-z\d_-]{32}$/.test(saved.submission||"")&&proofPattern.test(saved.proof||"")) {
+            expires=saved.expires;
+            text.value=saved.text;
+            author.value=saved.author;
+            state={...state,submission:saved.submission,proof:saved.proof};
+            localSwitch.checked=true;
+            localStatus.textContent="已找回此标签页暂存的文字。";
+            if (saved.proof!==initial.proof) {
+              action.textContent="核对范围后提交";
+              problem.textContent="可见范围可能已变化。请按当前提示核对，文字不会自动提交。";
+              problem.hidden=false;
+            }
+            schedule();
+          } else forget();
+        }
+      } catch { /* No restoration is offered without browser storage. */ }
+    }
     lengths();
-    composer={draft,dispose:()=>window.removeEventListener("beforeunload",preventLoss)};
+    guard();
+    composer={draft,key:initial.draftKey,dispose:()=>{clearTimeout(timer);window.removeEventListener("beforeunload",preventLoss);}};
     return wrap;
   }
   function memoryReading(data,id,controller,current) {
@@ -1078,6 +1182,7 @@ if (reading) {
       const response=await request(id,controller);
       if (current!==revision) return;
       if (response.status===404) {
+        discardTabDrafts(id);
         fail("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
         focusResult(error);
         return;
@@ -1085,7 +1190,7 @@ if (reading) {
       if (!response.ok) throw new Error("Memorial not available");
       const data=await response.json();
       if (current!==revision) return;
-      if (data.visibility==="public") {location.replace(api+"/m/"+id);return;}
+      if (data.visibility==="public") {discardTabDrafts(id);location.replace(api+"/m/"+id);return;}
       loaded=readingRecord(data,id,response);
       display=node("div");
       chapterIndex=makeChapterIndex();
@@ -1116,6 +1221,7 @@ if (reading) {
     if (retrying||sheltered.focus) status.focus({preventScroll:true});
     const active=()=>current===revision&&!controller.signal.aborted&&!document.hidden;
     const endAccess=()=>{
+      discardTabDrafts(loaded.id);
       if (reportView?.draft().trim()) {closeRestricted("访问权限已结束。你可以先复制未确认的反馈说明，再联系念归。");return;}
       const moveFocus=document.activeElement===status;
       clear();
@@ -1136,6 +1242,11 @@ if (reading) {
         const data=await fresh.json();
         if (!active()) return;
         if (data.visibility==="public") {endAccess();return;}
+        if (data.composer?.draftKey!==composer?.key) {
+          discardTabDrafts(id);
+          await load();
+          return;
+        }
         const next=readingRecord(data,id,fresh);
         renderDisplay(data,id,current);
         loaded=next;

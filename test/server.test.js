@@ -233,6 +233,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.notEqual((await query("/access",cookie)).headers.get("memora-reading-version"),edition);
   const reading=await allowed.json();
   assert.equal(reading.name,"不透露的合成姓名");
+  assert.match(reading.composer.draftKey,/^[a-f\d]{64}$/);
+  assert.equal((await (await query("",cookie)).json()).composer.draftKey,reading.composer.draftKey);
   assert.equal(reading.story,"不透露的合成生平");
   assert.equal(reading.visibility,"private");
   assert.deepEqual(reading.light,{lit:false,ticket:""});
@@ -285,6 +287,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.equal(Object.hasOwn(item,"moderation_revision"),false);
   const second=await visit(unclaimed,"accept");
   const secondCookie=second.headers.getSetCookie()[0].split(";")[0];
+  assert.notEqual((await (await query("",secondCookie)).json()).composer.draftKey,reading.composer.draftKey);
+  assert.notEqual((await query("/access",secondCookie)).headers.get("memora-reading-version"),(await query("/access",cookie)).headers.get("memora-reading-version"));
   assert.deepEqual(await (await query("/my-memories",secondCookie)).json(),{items:[],page:1,pages:1,total:0});
   const withdraw=(proof,visitor=cookie,source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+"/my-memories/"+item.id+"/withdraw",{method:"POST",headers:{Origin:source,Cookie:visitor},body:new URLSearchParams({proof})});
   responseCode(await withdraw(item.proof,cookie,"https://unrelated.example.org"),403);
