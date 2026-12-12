@@ -325,6 +325,7 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   const details = photoForm.querySelector("[data-selection-list]");
   const fileStatus = photoForm.querySelector("[data-selection-status]");
   const uploadStatus = photoForm.querySelector("[data-upload-status]");
+  const audience = photoForm.querySelector("[data-photo-audience]");
   const uploadError = photoForm.querySelector("[data-upload-error]");
   const review = photoForm.querySelector("[data-upload-review]");
   const progress = photoForm.querySelector("[data-upload-progress]");
@@ -333,6 +334,7 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   const emptyAlbumHint = document.querySelector("[data-album-empty]");
   const submitLabel = submit.textContent;
   let active;
+  let reviewScope = false;
   let confirmationPending = false;
   let currentFiles = [];
   const batchLimit = Math.min(Number(photoForm.dataset.remaining),6);
@@ -492,7 +494,7 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     active = undefined;
     picker.disabled = confirmationPending;
     submit.disabled = false;
-    submit.textContent = confirmationPending ? "重试同一批照片" : submitLabel;
+    submit.textContent = confirmationPending ? "重试同一批照片" : reviewScope ? "确认范围并上传" : submitLabel;
     lockSelection(confirmationPending);
     progress.hidden = true;
     progress.removeAttribute("value");
@@ -559,6 +561,12 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
       const path = request.response?.location;
       if ([200,201].includes(request.status) && typeof path==="string" && /^\/spaces\/[A-Za-z\d_-]{16}\/edit\?section=photos&done=(?:photo|photoReceived)&added=[1-6]$/.test(path)) {
         location.assign(path);
+      } else if (request.status===409 && typeof request.response?.audience==="string" &&
+          /^\d{13}\.(private|public|restricted)\.[A-Za-z\d_-]{16}\.[a-f\d]{64}$/.test(request.response?.ticket||"")) {
+        reviewScope = true;
+        photoForm.elements.upload_ticket.value = request.response.ticket;
+        audience.textContent = request.response.audience;
+        failed(request.response.error+" "+request.response.audience+" 已选照片和说明仍在此页。",false,true);
       } else if (request.status===404 || request.status===403) {
         failed(request.response?.error || "现在不能管理此相册。如需确认上一次上传，请重新打开相册或请负责人核对。",confirmationPending,true);
       } else {

@@ -9,19 +9,20 @@ export const photoLimits = Object.freeze({
 const ticketLifetime = 24*60*60*1000;
 const sign = (secret, prefix, fields) => createHmac("sha256",secret).update(JSON.stringify([prefix,...fields])).digest("hex");
 
-export function photoTicket(secret, space, sessionKey, now) {
-  const expires = now+ticketLifetime, nonce = token(12);
-  return [expires,nonce,sign(secret,"photo-ticket-v1",[space,sessionKey,expires,nonce])].join(".");
+export function photoTicket(secret, space, sessionKey, now, visibility, earlier) {
+  const expires = earlier?.expires ?? now+ticketLifetime, nonce = earlier?.nonce ?? token(12);
+  return [expires,visibility,nonce,sign(secret,"photo-ticket-v2",[space,sessionKey,expires,visibility,nonce])].join(".");
 }
 
 export function checkPhotoTicket(raw, secret, space, sessionKey, now) {
-  const parts = typeof raw==="string" && raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f\d]{64})$/);
+  const parts = typeof raw==="string" && raw.match(/^(\d{13})\.(private|public|restricted)\.([A-Za-z\d_-]{16})\.([a-f\d]{64})$/);
   const expires = Number(parts?.[1]);
-  if (!parts || expires>now+ticketLifetime || !equals(parts[3],sign(secret,"photo-ticket-v1",[space,sessionKey,expires,parts[2]]))) {
+  if (!parts || expires>now+ticketLifetime || !equals(parts[4],sign(secret,"photo-ticket-v2",[space,sessionKey,expires,parts[2],parts[3]]))) {
     throw new InputError("这次上传标识无效，请重新打开相册。");
   }
   if (expires<=now) throw new InputError("本批上传的确认期限已过。请先查看相册，再决定是否重新上传。",409);
-  return {key:digest(raw),expires};
+  const nonce = parts[3];
+  return {key:sign(secret,"photo-upload-key-v2",[space,sessionKey,expires,nonce]),expires,nonce,visibility:parts[2]};
 }
 
 export async function photoProof(queue, secret, key) {

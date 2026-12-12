@@ -277,7 +277,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         expiredInvites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires<=? AND expires>? ORDER BY expires DESC,id LIMIT 20",s.id,now,now-expiredInviteRetention):[],
         photos:section==="photos"?listPhotos(s.id).map(photo=>({...photo,textProof:photoTextProof(secret,s.id,session,photo)})):[],
-        uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
+        uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now,restricted?"restricted":s.visibility):null,
         cover:section==="overview"?db.get(`SELECT p.id,p.caption,p.description,c.photo IS NOT NULL AS coverImage
           FROM photos p LEFT JOIN photo_covers c ON c.photo=p.id WHERE p.space=? AND p.cover=1`,s.id):null,
         moderation,
@@ -846,7 +846,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return html("稍后下载空间备份",view.archiveBusy(s),503);
           }
           const {owner,revision,scope_revision,deleted_at,...details} = s;
-          const photos = listPhotos(id).map(({preview,...photo})=>({...photo,file:"photos/"+photo.id+".webp"}));
+          const photos = listPhotos(id).map(({preview,coverImage,...photo})=>({...photo,file:"photos/"+photo.id+".webp"}));
           const memories = db.all("SELECT author,body,approved,created FROM memories WHERE space=? ORDER BY created,id",id);
           const verify = ()=>{
             if (!stillAuthorized() || s.revision!==revision || s.scope_revision!==scope_revision) throw new ArchiveChanged();
@@ -1032,13 +1032,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return uploadJson ? managementReply(replayed?200:201,{location:destination}) : go(destination);
           };
           const noAccess = () => uploadJson ? managementReply(404,{error:"现在不能管理此相册。如需确认上一次上传，请重新打开相册或请负责人核对。"}) : notFound();
+          const photoScope = () => db.get("SELECT 1 FROM restrictions WHERE space=?",id)?"restricted":s.visibility;
+          const reviewScope = () => {
+            const error = "空间的可见范围已变化，这批照片没有保存。请先核对现在谁能看，再决定是否上传。";
+            const scope = photoScope();
+            const uploadTicket = photoTicket(secret,id,digest(session),Date.now(),scope,ticket);
+            return uploadJson ? managementReply(409,{error,audience:view.photoAudience(s.visibility,scope==="restricted"),ticket:uploadTicket}) :
+              management(s,{section,status:"",error,uploadTicket,reviewPhotoScope:true,photoCaption:bounded(form,"caption",240)},409);
+          };
           const type = req.headers["content-type"] || "";
           if (!type.startsWith("multipart/form-data;")) throw new InputError("请选择照片后再上传。");
           if (conversions>=2) throw new InputError("正在处理其他照片，请稍后再试。",503);
           conversions++;
           let clean, ticket, proof;
           function earlierUpload() {
-            if (!ticket) return null;
             if (ticket.expires<=Date.now()) throw new InputError("本批上传的确认期限已过。请先查看相册，再决定是否重新上传。",409);
             const prior = db.get("SELECT content_proof,count FROM photo_uploads WHERE space=? AND digest=?",id,ticket.key);
             if (prior && !equals(prior.content_proof,proof)) throw new InputError("先前版本已保存，这次改动没有保存。请在相册中核对照片和说明。",409);
@@ -1051,15 +1058,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             catch { throw new InputError("读不到照片，请重新选择后上传。"); }
             form = new URLSearchParams({caption:String(data.get("caption")||"")});
             if (!stillAuthorized()) return noAccess();
-            const raw = data.get("upload_ticket");
-            if (raw!==null || action==="photos/upload") ticket = checkPhotoTicket(raw,secret,id,digest(session),Date.now());
+            ticket = checkPhotoTicket(data.get("upload_ticket"),secret,id,digest(session),Date.now());
             const queue = photoQueue(data);
-            if (ticket) {
-              proof = await photoProof(queue,secret,ticket.key);
-              if (!stillAuthorized()) return noAccess();
-              const prior = earlierUpload();
-              if (prior) return finish(prior.count,true);
-            }
+            proof = await photoProof(queue,secret,ticket.key);
+            if (!stillAuthorized()) return noAccess();
+            const prior = earlierUpload();
+            if (prior) return finish(prior.count,true);
+            if (ticket.visibility!==photoScope()) return reviewScope();
             limit("upload",email,30,3600000,Date.now());
             if (queue.length>photoLimits.album-nPhotos()) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
             clean = await preparePhotos(queue);
@@ -1070,6 +1075,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             if (!stillAuthorized()) throw new InputError("协管权限已失效。",403);
             const prior = earlierUpload();
             if (prior) return {count:prior.count,replayed:true};
+            if (ticket.visibility!==photoScope()) return {review:true};
             const existing = db.get("SELECT count(*) AS total, max(created) AS latest, max(coalesce(position,created)) AS last_position, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
             if (existing.total+clean.length>photoLimits.album) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
             const timestamp = Math.max(Date.now(),(existing.latest||0)+1);
@@ -1079,10 +1085,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               if (preview) db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,preview);
               if (coverImage) db.run("INSERT INTO photo_covers VALUES(?,?)",photoId,coverImage);
             }
-            if (ticket) db.run("INSERT INTO photo_uploads VALUES(?,?,?,?,?)",id,ticket.key,proof,clean.length,ticket.expires);
+            db.run("INSERT INTO photo_uploads VALUES(?,?,?,?,?)",id,ticket.key,proof,clean.length,ticket.expires);
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
             return {count:clean.length,replayed:false};
           });
+          if (result.review) return reviewScope();
           return finish(result.count,result.replayed);
         }
         if (photoAction) {

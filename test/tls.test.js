@@ -161,11 +161,12 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   const path = base.replace("/spaces/","/m/");
   assert.equal((await stranger(path)).status,404);
   {
+    const uploadTicket = (await owner(edit+"?section=photos")).body.match(/name="upload_ticket" value="([^"]+)"/)[1];
     const boundary = "memora-proxy-fixture";
     const type = "multipart/form-data; boundary="+boundary;
     const png = await sharp({create:{width:1200,height:800,channels:3,background:"#678"}}).png().toBuffer();
     const multipart = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="upload_ticket"\r\n\r\n${uploadTicket}\r\n--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n`),
       png, Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
     if (nginx) assert.equal((await owner(base+"/photos",Buffer.alloc(0),{headers:{"Content-Type":type,"Content-Length":26*1024*1024,Expect:"100-continue"}})).status,413);

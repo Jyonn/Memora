@@ -56,6 +56,7 @@ function confirmationForm(markup) {
 const disclosureForm = markup => ({visibility:"public",...confirmationForm(markup)});
 const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationForm(await (await owner(base+"/delete")).text())});
 const removalForm = async (owner,path,fields) => ({...fields,...confirmationForm(await (await owner(path)).text())});
+const photoUploadTicket = async (owner,base) => (await (await owner(base+"/edit?section=photos")).text()).match(/name="upload_ticket" value="([^"]+)"/)[1];
 const sharingPath = base => base+"/edit?section=sharing";
 const inviteForm = async (owner,base,fields) => {
   const page = await (await owner(sharingPath(base))).text();
@@ -380,6 +381,7 @@ test("private content and photos are protected; guests can remember and lose acc
     .withMetadata({orientation:3}).png().toBuffer();
   file.set("photo",new Blob([original],{type:"image/png"}),"photo.png");
   file.set("caption","窗边");
+  file.set("upload_ticket",await photoUploadTicket(owner,base));
   responseCode(await owner(base+"/photos",file),303);
   const ownerPage = await (await owner(path)).text();
   assert.ok(ownerPage.includes("&lt;script&gt;"));
@@ -669,6 +671,7 @@ test("cover and thumbnail variants obey the same invite and removal rules as the
   const png = await sharp({create:{width:1200,height:800,channels:3,background:"#987"}}).withMetadata().png().toBuffer();
   const data = new FormData();
   data.set("photo",new Blob([png],{type:"image/png"}),"large.png");
+  data.set("upload_ticket",await photoUploadTicket(owner,base));
   responseCode(await owner(base+"/photos",data),303);
   const html = await (await owner(memorial)).text();
   const path = html.match(/src="(\/m\/[^"]+\/photo\/[A-Za-z\d_-]+)\?size=preview"/)[1];
@@ -1111,6 +1114,7 @@ test("a prospective public preview shows the reviewed inventory without granting
   const photo=new FormData();
   photo.set("photo",new Blob([png]),"fixture.png");
   photo.set("caption","会公开的照片");
+  photo.set("upload_ticket",await photoUploadTicket(owner,base));
   responseCode(await owner(base+"/photos",photo),303);
   const privateInvite = await issueInvite(owner,base,{label:"不公开的备注"});
   const invitation=(await privateInvite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
@@ -1193,12 +1197,14 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   const bad = new FormData();
   bad.append("photo",goodFile,"one.png");
   bad.append("photo",new Blob(["not an image"],{type:"image/png"}),"two.png");
+  bad.set("upload_ticket",await photoUploadTicket(owner,base));
   const failure = await owner(base+"/photos",bad);
   responseCode(failure,400);
   assert.match(await failure.text(),/第 2 张.*本次没有保存任何照片。/);
   const heic = new FormData();
   heic.append("photo",goodFile,"one.png");
   heic.append("photo",new Blob(["unknown-container"],{type:"application/octet-stream"}),"camera.HEIC");
+  heic.set("upload_ticket",await photoUploadTicket(owner,base));
   const unsupported = await owner(base+"/photos",heic);
   responseCode(unsupported,400);
   assert.match(await unsupported.text(),/第 2 张.*HEIC 照片.*另存为 JPG 或 PNG.*本次没有保存任何照片/);
@@ -1208,6 +1214,10 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   batch.append("photo",goodFile,"two.png");
   batch.set("caption.0","搬来新家那天");
   batch.set("caption.1","又见到春天");
+  batch.set("upload_ticket",await photoUploadTicket(owner,base));
+  const legacy = new FormData();
+  legacy.set("photo",goodFile,"legacy.png");
+  responseCode(await owner(base+"/photos",legacy),400);
   const added = await owner(base+"/photos",batch);
   responseCode(added,303);
   assert.match(await (await owner(location(added))).text(),/已保存 2 张照片。/);
@@ -1328,7 +1338,7 @@ test("a photo batch can be confirmed again without duplicates, even when the alb
   responseCode(await guest(action,batch(),json),404);
   responseCode(await otherSession(action,batch(),json),400);
   responseCode(await owner(action,batch(""),json),400);
-  const expired = photoTicket("test-secret",space,digest(session),Date.now()-25*60*60*1000);
+  const expired = photoTicket("test-secret",space,digest(session),Date.now()-25*60*60*1000,"private");
   const stale = await owner(action,batch(expired),json);
   responseCode(stale,409);
   assert.match((await stale.json()).error,/确认期限已过/);
@@ -1354,6 +1364,65 @@ test("a photo batch can be confirmed again without duplicates, even when the alb
   responseCode(await owner(action,batch(),json),200);
   assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,23);
   assert.equal(db.get("SELECT id FROM photos WHERE id=?",original),undefined);
+});
+
+test("an album upload requires the reviewed audience and can still recover a committed receipt",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"memora-photo-audience-"));
+  const dbPath=join(dir,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db=openStore(dbPath);
+  t.after(()=>{db.close();return rm(dir,{force:true,recursive:true});});
+  const owner=client(), visitor=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"旧窗台"})).split("/edit")[0];
+  const upload=base+"/photos/upload", action=base+"/visibility", memorial=base.replace("/spaces/","/m/");
+  const png=await sharp({create:{width:20,height:16,channels:3,background:"#789"}}).png().toBuffer();
+  const batch=(ticket,caption)=>{
+    const form=new FormData();
+    form.set("upload_ticket",ticket);
+    form.set("caption",caption);
+    form.set("photo",new Blob([png],{type:"image/png"}),"fixture.png");
+    return form;
+  };
+  const privateFirst=await photoUploadTicket(owner,base), privateSecond=await photoUploadTicket(owner,base);
+  const json={accept:"application/json"};
+  responseCode(await owner(upload,batch(privateFirst,"已经保存的照片"),json),201);
+  const preview=await owner(action,{visibility:"public"});
+  responseCode(await owner(action,disclosureForm(await preview.text())),303);
+  const replay=await owner(upload,batch(privateFirst,"已经保存的照片"),json);
+  responseCode(replay,200);
+  assert.match((await replay.json()).location,/done=photoReceived/);
+  const staleHtml=await owner(upload,batch(privateSecond,"等待重新核对的照片"));
+  responseCode(staleHtml,409);
+  assert.match(await staleHtml.text(),/确认范围并上传/);
+  const stale=await owner(upload,batch(privateSecond,"等待重新核对的照片"),json);
+  responseCode(stale,409);
+  const review=await stale.json();
+  assert.match(review.audience,/任何人都能看到/);
+  assert.doesNotMatch(await (await visitor(memorial)).text(),/等待重新核对的照片/);
+  responseCode(await owner(upload,batch(privateSecond.replace(".private.",".public."),"等待重新核对的照片"),json),400);
+  responseCode(await owner(upload,batch(review.ticket,"等待重新核对的照片"),json),201);
+  const reviewedReplay = await owner(upload,batch(privateSecond,"等待重新核对的照片"),json);
+  responseCode(reviewedReplay,200);
+  assert.match((await reviewedReplay.json()).location,/done=photoReceived/);
+  const published=await (await visitor(memorial)).text();
+  assert.match(published,/等待重新核对的照片/);
+  assert.equal((published.match(/<figure/g)||[]).length,3);
+  const publicThird=await photoUploadTicket(owner,base), space=base.split("/").at(-1);
+  db.transaction(()=>{
+    db.run("UPDATE spaces SET visibility='private' WHERE id=?",space);
+    db.run("INSERT INTO restrictions VALUES(?,?)",space,Date.now());
+  });
+  const paused=await owner(upload,batch(publicThird,"暂停分享时添加"),json);
+  responseCode(paused,409);
+  const pausedReview=await paused.json();
+  assert.match(pausedReview.audience,/目前只有负责人可以访问/);
+  db.run("DELETE FROM restrictions WHERE space=?",space);
+  const unpaused=await owner(upload,batch(pausedReview.ticket,"暂停分享时添加"),json);
+  responseCode(unpaused,409);
+  assert.match((await unpaused.json()).audience,/持有效邀请的亲友/);
+  assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,2);
 });
 
 test("invite sharing preserves the same secret and expiry without expanding access", async(t)=>{
@@ -1711,6 +1780,7 @@ test("family collaborators can curate but never change sharing, ownership or dat
   const png = await sharp({create:{width:12,height:12,channels:3,background:"#879"}}).png().toBuffer();
   data.append("photo",new Blob([png]),"photo.png");
   data.append("caption","由协管添加");
+  data.set("upload_ticket",await photoUploadTicket(helper,base));
   responseCode(await helper(base+"/photos",data),303);
   assert.match(await (await owner(memorial)).text(),/由协管添加/);
   const guestInvite = (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];

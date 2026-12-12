@@ -453,20 +453,26 @@ function workspaceTeam({team,teamProof,restricted},base) {
     (team.some(member=>!member.accepted&&!member.recoverable)&&!restricted?'<p class="quiet">无法再次显示旧邀请的加入码。若原码已遗失，可取消对应邀请后重新发起。</p>':"");
 }
 
+export function photoAudience(visibility, restricted = false) {
+  return restricted ? "分享已暂停：目前只有负责人可以访问。" : visibility==="public" ? "公开空间：保存后任何人都能看到这些照片，也可能被搜索引擎收录。" :
+    "私密空间：保存后仅负责人、协管和持有效邀请的亲友能看到这些照片。";
+}
+
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket,reviewPhotoScope} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
-      (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-formats"></label>'+
+      (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<p class="quiet" id="photo-audience" data-photo-audience>'+
+      photoAudience(s.visibility,restricted)+'</p><label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-audience photo-formats"></label>'+
       '<p class="quiet photo-formats" id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p>'+
       '<p class="notice error" hidden tabindex="-1" data-upload-error role="alert"></p>'+
       '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><small class="quiet">可分次选择。预览只留在本机，点击上传后才会保存。</small><ol role="list" data-selection-list></ol></div>'+
       '<div class="single-caption">'+input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"',"此处仅用于单张上传。")+'</div>'+
-      '<div class="page-actions">'+button("上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
+      '<div class="page-actions">'+button(reviewPhotoScope?"确认范围并上传":"上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
       (photos.length?'<p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
