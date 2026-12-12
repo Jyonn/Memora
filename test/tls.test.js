@@ -73,7 +73,17 @@ http {
   child.stderr.on("data",chunk=>{ errors=(errors+chunk).slice(-4000); });
   t.after(async()=>{ if (child.exitCode===null) child.kill(); await stopped; });
   const host = acmeOnly ? "api.memora.jyonn.space" : "127.0.0.1";
-  const probe = (path, headers={host}) => fetch(`http://127.0.0.1:${http}${path}`,{headers,redirect:"manual",signal:AbortSignal.timeout(1000)});
+  const probe = (path, headers={host}) => new Promise((resolve,reject)=>{
+    // Fetch rewrites Host to the loopback URL instead of exercising this virtual host.
+    const req = forward({hostname:"127.0.0.1",port:http,path,headers,signal:AbortSignal.timeout(1000)},reply=>{
+      const chunks=[];
+      reply.on("data",chunk=>chunks.push(chunk));
+      reply.on("error",reject);
+      reply.on("end",()=>resolve(new Response(Buffer.concat(chunks),{status:reply.statusCode,headers:reply.headers})));
+    });
+    req.on("error",reject);
+    req.end();
+  });
   for (let attempt=0;attempt<50;attempt++) {
     if (child.exitCode!==null) break;
     const response = await probe("/.well-known/acme-challenge/fixture").catch(()=>null);
