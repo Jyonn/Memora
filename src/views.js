@@ -370,8 +370,8 @@ export function reviewCover(s,{photo,scope},{expires,proof,message}) {
 
 export function albumSheet(s,photos,{example=false,preview,publish}={}) {
   const base = example?"/example":"/m/"+s.id, navigation = preview||base;
-  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
-    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'的相册</h1></div>'+link(navigation+'#album',"返回纪念页","outline","back")+'</header>'+
+  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album album-edition album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
+    '<div>'+dash(example?"虚构示例 / CONTACT SHEET":"纪念相册 / CONTACT SHEET")+'<h1 id="album-title">'+h(s.name)+'的相册</h1></div>'+link(navigation+'#album',"返回纪念页","outline","back")+'</header>'+
     '<p class="quiet album-sheet-count">'+(photos.length?"共 "+photos.length+" 张照片。选择一张，便可打开大图。":"这里还没有照片。")+'</p>'+
     (photos.length?photoList(photos,base,false,preview,{fromSheet:true}):"")+'</section>';
 }
@@ -384,12 +384,12 @@ export function album(s, photos, index, {example=false,preview,publish,fromSheet
   const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
   const turn = (neighbor, label, direction, art) => neighbor ?
     '<a class="button outline album-turn" data-album-'+direction+' href="'+navigation+'/album/'+neighbor.id+trail+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
-  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
-    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(back,"返回相册","outline","back")+'</header>'+
+  return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album album-edition album-plate" aria-labelledby="album-title"><header class="contact-header">'+
+    '<div>'+dash(example?"虚构示例 / PLATE":"纪念相册 / PLATE")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(back,"返回相册","outline","back")+'</header>'+
     '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
     '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
     '<figure class="contact-print"><div class="contact-window" data-album-swipe><img src="'+image+'" alt="'+h(photo.description||photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high" data-album-image'+(photo.preview?' data-album-preview="'+image+'?size=preview"':'')+'></div>'+
-    '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
+    '<figcaption><span class="print-number" aria-hidden="true">PL. '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
     '<div class="contact-recovery" hidden data-album-recovery><p class="quiet" role="status" data-album-status></p><button type="button" class="button outline" data-album-retry>重新加载大图</button></div>'+
     (photo.description && photo.description!==photo.caption?'<details class="photo-description"><summary>画面描述</summary><p>'+h(photo.description)+'</p></details>':"")+
     (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+
@@ -739,7 +739,7 @@ export function manage(s, options) {
 }
 
 function invitationPaper(title, content, {opens = false} = {}) {
-  return '<section class="shell invitation" aria-labelledby="invitation-title"><div class="invitation-paper"><div class="invitation-envelope"><span class="invitation-label">'+icon("lock")+' '+(opens?"亲友来信":"亲友访问")+'</span><span class="invitation-edition" aria-hidden="true">MEMORA · PRIVATE</span></div><h1 id="invitation-title">'+title+'</h1>'+content+'</div></section>';
+  return '<section class="shell invitation" aria-labelledby="invitation-title"><div class="invitation-paper"><header class="invitation-cover"><div class="invitation-envelope"><span class="invitation-label">'+icon("lock")+' '+(opens?"亲友来信":"亲友访问")+'</span></div><h1 id="invitation-title">'+title+'</h1><span class="invitation-edition" aria-hidden="true">念归 / PRIVATE CORRESPONDENCE</span></header><div class="invitation-interior">'+content+'</div></div></section>';
 }
 
 export function pagesMemorial(api) {

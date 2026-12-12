@@ -76,6 +76,8 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.doesNotMatch(sharing,/\/i\/[A-Za-z\d_-]{32}|invite_ticket/);
   const invitation=await readFile(join(output,"invite/index.html"),"utf8");
   assert.match(invitation,/data-pages-invite/);
+  assert.match(invitation,/invitation-cover/);
+  assert.doesNotMatch(invitation,/zhou-portrait|<img\b/);
   assert.match(invitation,/<meta name="referrer" content="no-referrer">/);
   assert.match(invitation,/name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(invitation,/\/i\/[A-Za-z\d_-]{32}|href="\/m\//);

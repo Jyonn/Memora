@@ -527,7 +527,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .auth-choice .quiet { margin-block: .65rem; }
 
 /* The portrait is the first plate in the memorial, not a card or a backdrop for controls. */
-body:has(.reading-edition), .reading-edition, .cover-sample.edition-cover {
+body:has(.reading-edition, .invitation, .album-edition), .reading-edition, .cover-sample.edition-cover {
   --paper: #f5f5f3;
   --ivory: #fafaf8;
   --ink: #191a19;
@@ -641,6 +641,75 @@ body:has(.reading-edition), .reading-edition, .cover-sample.edition-cover {
 .reading-edition.pages-reading .reading-status:not(:empty) { margin-block: 1rem; }
 .reading-edition.pages-reading .edition-cover.has-cover + .reading-status:empty { display: none; }
 .reading-edition .reading-index { margin-block: clamp(1rem, 4vw, 2.6rem) clamp(1.2rem, 4vw, 2.75rem); background: var(--paper); border-top-color: var(--ink); }
+.invitation { padding-block: clamp(1.25rem, 7vw, 6rem); }
+.invitation-paper {
+  display: grid;
+  width: min(100%, 63rem);
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  padding: 0;
+  background: var(--ivory);
+  border-color: var(--control);
+  box-shadow: none;
+}
+.invitation-cover {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  min-width: 0;
+  color: #f5f5f3;
+  background: #1a1b1a;
+  padding: clamp(1.2rem, 4.6vw, 3.6rem);
+}
+.invitation-cover .invitation-envelope { align-self: start; border-color: #666862; }
+.invitation-cover .invitation-label, .invitation-cover .invitation-edition { color: #d9dcd3; }
+.invitation-cover h1 {
+  font-size: clamp(2.55rem, 6vw, 5.15rem);
+  line-height: 1.07;
+  margin-block: clamp(1.65rem, 5vw, 4rem);
+  overflow-wrap: anywhere;
+}
+.invitation-interior {
+  min-width: 0;
+  align-content: center;
+  padding: clamp(1.3rem, 4.4vw, 3.6rem);
+}
+.invitation-interior .button { border-radius: 0; }
+.invitation-interior .invitation-lede { font: 1.08rem/1.85 var(--body); }
+.invitation-interior .notice.error { background: #e7e8e3; color: var(--ink); }
+.invitation-interior .invitation-status, .invitation-interior .invitation-browser { margin-block-start: 1rem; }
+.invitation-interior footer { margin-top: clamp(1.1rem, 3vw, 2.2rem); }
+.album-edition.contact-album { max-width: 74rem; }
+.album-edition .contact-header {
+  border-top: 1px solid var(--ink);
+  padding-block: clamp(.8rem, 3vw, 1.6rem);
+}
+.album-edition .contact-header h1 { font-size: clamp(2.1rem, 5vw, 5.2rem); letter-spacing: -.055em; }
+.album-edition .button { border-radius: 0; }
+.album-edition .contact-print { padding: 0; border: 0; gap: 0; background: transparent; }
+.album-edition .contact-window {
+  background: #202120;
+  color: #e7e8e2;
+  padding: clamp(.55rem, 2.5vw, 1.75rem);
+}
+.album-edition .contact-window .quiet { color: inherit; }
+.album-edition .contact-window img { max-height: min(70svh, 55rem); filter: none; }
+.album-edition .contact-print figcaption {
+  gap: .5rem 1.05rem;
+  border-bottom: 1px solid var(--line);
+  padding-block: .65rem;
+}
+.album-edition .contact-print figcaption .print-number { color: var(--ink); }
+.album-edition.album-sheet .photo-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: 1.55rem 1.05rem; }
+.album-edition.album-sheet .photo-grid a { padding: 0; border: none; background: transparent; }
+.album-edition.album-sheet .photo-grid a:hover { text-decoration: underline; }
+.album-edition.album-sheet .photo-grid figcaption { border-bottom: 1px solid var(--line); padding: .35rem 0; }
+.reading-edition .reading-album.album-edition { padding: 0 0 1rem; border: 0; border-block: 1px solid var(--line); background: var(--paper); }
+.reading-edition .reading-album.album-edition > h3 { margin-top: .85rem; }
+@media (max-width: 44rem) {
+  .invitation-paper { grid-template-columns: 1fr; }
+  .invitation-cover h1 { margin-block: 1.15rem; }
+  .album-edition.album-sheet .photo-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+}
 .cover-review .edition-cover.has-cover { grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr); }
 .cover-review .edition-cover { background: var(--plate-ink); color: var(--plate-paper); }
 .cover-review .edition-cover .memorial-identity { padding: 1.25rem; }

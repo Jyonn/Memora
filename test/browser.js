@@ -1906,6 +1906,8 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const print=outsider.locator(".reading-album .contact-print"), printImage=print.getByRole("img",{name:described});
   await print.getByRole("status").filter({hasText:"当前显示的是预览"}).waitFor();
   assert.equal(await printImage.evaluate(image=>image.naturalWidth),48);
+  assert.deepEqual(await printImage.evaluate(image=>[getComputedStyle(image).objectFit,getComputedStyle(image).filter]),["contain","none"]);
+  assert.equal(await print.locator(".print-number").textContent(),"PL. 07");
   assert.equal(await print.getByText("合成相册第 7 张",{exact:true}).isVisible(),true);
   const visualDescription=print.getByText(described,{exact:true});
   assert.equal(await visualDescription.isVisible(),false);

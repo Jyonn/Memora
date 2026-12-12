@@ -116,6 +116,7 @@ if (reading) {
     const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print");
     const frame=full?node("div",undefined,"contact-window"):figure;
     const placeholder=node("span","正在加载照片。","quiet");
+    if (!full&&!cover) placeholder.setAttribute("aria-hidden","true");
     const coverDegraded=cover?node("p","当前显示的是较小的封面预览。","quiet reading-cover-quality"):null;
     const recovery=node("div",undefined,"contact-recovery"), message=node("p",undefined,"quiet");
     const reload=node("button","重新加载大图","button outline");
@@ -125,7 +126,12 @@ if (reading) {
     const release=url=>{if (urls.delete(url)) URL.revokeObjectURL(url);};
     frame.append(placeholder);
     if (full) figure.append(frame);
-    const caption=photo.caption?node("figcaption",photo.caption):null;
+    const caption=photo.caption||full?node("figcaption",full?undefined:photo.caption):null;
+    if (full&&caption) {
+      const plate=node("span",undefined,"print-number");
+      plate.setAttribute("aria-hidden","true");
+      caption.append(plate,node("span",photo.caption||"未添加照片说明"));
+    }
     if (caption) figure.append(caption);
     if (coverDegraded) {coverDegraded.hidden=true;figure.append(coverDegraded);}
     const description=full&&photo.description&&photo.description!==photo.caption?node("details",undefined,"photo-description"):null;
@@ -245,7 +251,7 @@ if (reading) {
     return result;
   }
   function privateAlbum(id,base,current) {
-    const panel=node("section",undefined,"reading-album"), heading=node("h3","完整相册");
+    const panel=node("section",undefined,"reading-album album-edition"), heading=node("h3","完整相册");
     const controls=node("div",undefined,"page-actions"), back=node("button","返回纪念页","button outline");
     const interior=node("div"), status=node("p",undefined,"quiet"), problem=node("p",undefined,"notice error");
     back.type="button";
@@ -288,6 +294,7 @@ if (reading) {
       if (trigger) source=trigger;
       reset();
       panel.hidden=false;
+      panel.classList.toggle("album-plate",Boolean(selected));
       heading.textContent=selected?"翻看照片":"完整相册";
       heading.focus();
       status.textContent="正在打开相册。";
@@ -321,6 +328,7 @@ if (reading) {
           nav.append(turn(previous,"上一张","previousPhoto"),node("p",numbering),turn(next,"下一张","nextPhoto"));
           status.textContent=numbering;
           const print=picture(photo,id,session,current,false,{full:true,hasPreview,urls});
+          print.querySelector("figcaption .print-number").textContent="PL. "+String(number).padStart(2,"0");
           const hint=node("p","在照片上左右滑动，或用上方按钮翻页。","quiet album-gesture-hint");
           hint.hidden=true;
           if ((previous||next)&&typeof bindAlbumSwipe==="function") {
