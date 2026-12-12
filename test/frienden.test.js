@@ -3,13 +3,42 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { createApp } from "../src/server.js";
+import { verifyFriendenRegistration } from "../src/frienden.js";
+
+test("Frienden verification reads only dedicated email-scope registration metadata",async()=>{
+  const origin = "https://memora.example.org", clientId = "memora";
+  const callback = origin+"/auth/frienden/callback";
+  let reply = {id:clientId,name:"念归 Memora",callback,scopes:["email"]};
+  const config = {clientId,authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
+    async fetch(url,options) {
+      assert.equal(url.origin+url.pathname,"https://frienden-api.example.org/users/oauth/metadata");
+      assert.equal(options.method,undefined);
+      assert.equal(options.headers,undefined);
+      assert.equal(options.redirect,"error");
+      for (const [key,value] of Object.entries({client_id:clientId,redirect_uri:callback,scope:"email",code_challenge_method:"S256",response_type:"code"})) {
+        assert.deepEqual(url.searchParams.getAll(key),[value]);
+      }
+      assert.match(url.searchParams.get("code_challenge"),/^[A-Za-z0-9_-]{43}$/);
+      assert.match(url.searchParams.get("state"),/^[A-Za-z0-9_-]{32}$/);
+      return reply instanceof Response ? reply : Response.json(reply);
+    },
+  };
+  assert.deepEqual(await verifyFriendenRegistration(config,origin),{clientId,callback,scope:"email",consentTested:false});
+  reply = {...reply,name:"Different application"};
+  await assert.rejects(verifyFriendenRegistration(config,origin),/dedicated Memora/);
+  reply = {...reply,scopes:["profile","email"]};
+  await assert.rejects(verifyFriendenRegistration(config,origin),/unexpected registration/);
+  reply = Response.json({error:"invalid_request"},{status:400});
+  await assert.rejects(verifyFriendenRegistration(config,origin),/did not approve/);
+  await assert.rejects(verifyFriendenRegistration(config,origin+"/"),/exact HTTPS origin/);
+});
 
 test("Frienden uses only verified email and binds explicitly without changing account ownership", async(t)=>{
   const origin = "https://memora.example.org";
   const clientId = "memora-test";
   const authorizationCode = "test_authorization_code";
   const accessToken = "test-only-bearer-token";
-  let expectedChallenge, identity, exchanged = 0, revoked = 0, code;
+  let expectedChallenge, identity, exchanged = 0, revoked = 0, fetchedIdentity = 0, code, verificationRequired = false, tokenScope = "email";
   const frienden = {
     clientId, authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
     async fetch(url,options) {
@@ -21,8 +50,9 @@ test("Frienden uses only verified email and binds explicitly without changing ac
         assert.equal(form.get("code"),authorizationCode);
         assert.equal(form.get("redirect_uri"),origin+"/auth/frienden/callback");
         assert.equal(createHash("sha256").update(form.get("code_verifier")).digest("base64url"),expectedChallenge);
+        if (verificationRequired) return Response.json({error:"verification_required"},{status:403});
         exchanged++;
-        return Response.json({access_token:accessToken,token_type:"Bearer",scope:"email"});
+        return Response.json({access_token:accessToken,token_type:"Bearer",scope:tokenScope});
       }
       assert.equal(options.headers.Authorization,"Bearer "+accessToken);
       if (url.pathname.endsWith("/revoke")) {
@@ -30,6 +60,7 @@ test("Frienden uses only verified email and binds explicitly without changing ac
         return new Response(null,{status:204});
       }
       assert.equal(url.pathname,"/users/oauth/userinfo");
+      fetchedIdentity++;
       return Response.json({...identity,nickname:"don't retain this",phone:"don't read this"});
     },
   };
@@ -92,6 +123,20 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   assert.equal((await unrelated(path)).status,400);
   path = await start(unrelated);
   assert.equal((await unrelated(path+"&error=access_denied")).status,400);
+  path = await start(unrelated);
+  verificationRequired = true;
+  const incomplete = await unrelated(path);
+  assert.equal(incomplete.status,403);
+  assert.equal(incomplete.headers.get("referrer-policy"),"no-referrer");
+  assert.match(await incomplete.text(),/念归只读取已验证邮箱，不读取手机号/);
+  assert.equal((await unrelated(path)).status,400);
+  verificationRequired = false;
+  path = await start(unrelated);
+  tokenScope = "email phone";
+  const previousIdentityChecks = fetchedIdentity;
+  assert.equal((await unrelated(path)).status,502);
+  assert.equal(fetchedIdentity,previousIdentityChecks);
+  tokenScope = "email";
   path = await start(unrelated,{next:"create"});
   identity.email_verified = true;
   const result = await unrelated(path);

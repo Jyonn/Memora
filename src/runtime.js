@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { releaseConfig } from "./release.js";
 import { emailField, InputError } from "./security.js";
+import { friendenEndpoints, validFriendenClientId } from "./frienden.js";
 
 const loopback = new Set(["127.0.0.1","::1","localhost"]);
 
@@ -41,12 +42,8 @@ export function runtimeConfig(env) {
   if (canonical.origin!==origin || !["https:","http:"].includes(canonical.protocol)) throw new Error("APP_ORIGIN must be a canonical origin with no path.");
   const release = releaseConfig(env,canonical);
   const friendenId = env.FRIENDEN_CLIENT_ID;
-  if (friendenId && !/^[a-z0-9][a-z0-9_-]{1,63}$/.test(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
-  const frienden = friendenId ? {
-    clientId:friendenId,
-    authorize:"https://frienden.jyonn.space/oauth/authorize",
-    api:"https://api.sermo.jyonn.space",
-  } : undefined;
+  if (friendenId && !validFriendenClientId(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
+  const frienden = friendenId ? {...friendenEndpoints,clientId:friendenId} : undefined;
   if (env.TRUST_PROXY && !["0","1"].includes(env.TRUST_PROXY)) throw new Error("TRUST_PROXY must be 0 or 1.");
   let support = env.SUPPORT_EMAIL || "";
   if (production) {

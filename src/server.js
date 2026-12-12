@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { openStore, purgeDeletedSpaces } from "./store.js";
-import { authorizationUrl, friendenIdentity } from "./frienden.js";
+import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { photoLimits, preparePhotos } from "./photos.js";
 import { privateDatabaseFile, runtimeConfig } from "./runtime.js";
 import { currentDraft, saveDraft, discardDraft } from "./story-drafts.js";
@@ -107,7 +107,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const sessionName = secure ? "__Host-memora_session" : "memora_session";
   const visitorName = secure ? "__Host-memora_visitor" : "memora_visitor";
   const oauthName = secure ? "__Host-memora_frienden" : "memora_frienden";
-  const callbackUrl = origin+"/auth/frienden/callback";
+  const callbackUrl = origin+friendenCallback;
   let nextCleanup = 0;
   let conversions = 0;
   function limit(kind, key, max, period, now) {
@@ -305,7 +305,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         res.setHeader("Referrer-Policy","no-referrer");
         return go(authorizationUrl(frienden,callbackUrl,state,verifier));
       }
-      if (frienden && method==="GET" && path==="/auth/frienden/callback") {
+      if (frienden && method==="GET" && path===friendenCallback) {
         res.setHeader("Referrer-Policy","no-referrer");
         const attempt = cookieToken(current[oauthName]);
         const pending = attempt && db.get("SELECT * FROM frienden_attempts WHERE digest=? AND expires>?",digest(attempt),now);
@@ -315,12 +315,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         db.run("DELETE FROM frienden_attempts WHERE digest=?",pending.digest);
         issue(oauthName,"",0);
+        const needsVerification = ()=>invalid("请先完成友间账号验证","请在友间的「账号安全」完成账号验证，再回念归重新登录。念归只读取已验证邮箱，不读取手机号。你也可以使用邮箱验证码登录。",403);
+        if (url.searchParams.get("error")==="verification_required") return needsVerification();
         if (url.searchParams.has("error")) return invalid("未完成授权","没有修改你的念归账号。你可以重新发起，或使用邮箱验证码。");
         const authorizationCode = url.searchParams.get("code");
         if (!/^[A-Za-z0-9_-]{16,512}$/.test(authorizationCode||"")) return invalid("这次登录未能继续","授权凭据无效，请重新发起友间登录。");
         let identity;
         try { identity = await friendenIdentity(frienden,callbackUrl,authorizationCode,pending.verifier); }
-        catch { return invalid("暂时无法连接友间","请稍后再试，或使用邮箱验证码登录。",502); }
+        catch (error) {
+          if (error instanceof FriendenVerificationRequired) return needsVerification();
+          return invalid("暂时无法连接友间","请稍后再试，或使用邮箱验证码登录。",502);
+        }
         if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱，或使用念归的邮箱验证码。");
         if (!enrolled(identity.email)) return invalid("这个邮箱尚未加入试用","如受邀试用管理功能，请联系试用组织者。受邀访客可直接使用纪念空间邀请链接。",403);
       if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
