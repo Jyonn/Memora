@@ -43,6 +43,7 @@ export async function recover({snapshot, current, output}) {
       throw new Error("The current authority changed during recovery.");
     }
     const live = candidate.prepare("PRAGMA policy.table_info(spaces)").all().some(column=>column.name==="deleted_at") ? "active_spaces" : "spaces";
+    const photoPosition = candidate.prepare("PRAGMA policy.table_info(photos)").all().some(column=>column.name==="position") ? "current.position" : "NULL";
     const notInSnapshot = candidate.prepare(`
       SELECT
         (SELECT count(*) FROM policy.${live} new WHERE NOT EXISTS(SELECT 1 FROM active_spaces old WHERE old.id=new.id)) AS spaces,
@@ -67,9 +68,9 @@ export async function recover({snapshot, current, output}) {
         revision=max(space.revision,current.revision)+1,scope_revision=max(space.scope_revision,current.scope_revision)+1
       FROM policy.${live} current WHERE current.id=space.id;
       DELETE FROM photos WHERE NOT EXISTS(SELECT 1 FROM policy.photos current WHERE current.id=photos.id AND current.space=photos.space);
-      UPDATE photos AS photo SET caption=current.caption,cover=current.cover
+      UPDATE photos AS photo SET caption=current.caption,cover=current.cover,position=${photoPosition}
         FROM policy.photos current WHERE current.id=photo.id AND current.space=photo.space;
-      UPDATE photos AS photo SET cover=1 WHERE id=(SELECT first.id FROM photos first WHERE first.space=photo.space ORDER BY first.created,first.id LIMIT 1)
+      UPDATE photos AS photo SET cover=1 WHERE id=(SELECT first.id FROM photos first WHERE first.space=photo.space ORDER BY coalesce(first.position,first.created),first.created,first.id LIMIT 1)
         AND NOT EXISTS(SELECT 1 FROM photos chosen WHERE chosen.space=photo.space AND chosen.cover=1);
       DELETE FROM memories WHERE NOT EXISTS(SELECT 1 FROM policy.memories current WHERE current.id=memories.id AND current.space=memories.space);
       UPDATE memories AS memory SET author=current.author,body=current.body,approved=current.approved,receipt=current.receipt

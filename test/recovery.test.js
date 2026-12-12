@@ -21,7 +21,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
     db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'public',?)",id,"old@example.org",name,"","原来故事",now);
   }
   for (const id of ["kept","removed"]) {
-    db.run("INSERT INTO photos VALUES(?,'survives','旧说明',?,?,?)",id,Buffer.from(id),now,id==="removed"?1:0);
+    db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,'survives','旧说明',?,?,?)",id,Buffer.from(id),now,id==="removed"?1:0);
     db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,'survives','亲友',?,1,?)",id,id,now);
   }
   db.run("INSERT INTO accounts VALUES('old@example.org')");
@@ -43,7 +43,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   db.run("DELETE FROM memories WHERE id='removed'");
   db.run("DELETE FROM invites");
   db.run("UPDATE spaces SET owner='new@example.org',name='现在的名字',story='现在的故事',visibility='private',revision=4,scope_revision=7 WHERE id='survives'");
-  db.run("UPDATE photos SET caption='更正后的说明' WHERE id='kept'");
+  db.run("UPDATE photos SET caption='更正后的说明',position=7 WHERE id='kept'");
   db.run("UPDATE memories SET approved=0,body='不再公开展示的回忆' WHERE id='kept'");
   db.run("INSERT INTO restrictions VALUES('survives',?)",now);
   db.run("INSERT INTO accounts VALUES('new@example.org')");
@@ -51,7 +51,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   db.run("INSERT INTO frienden_accounts VALUES('sermo:1:2','new@example.org')");
   db.run("INSERT INTO reports VALUES('report','survives','核对内容',?)",now);
   db.run("INSERT INTO report_reviews VALUES('report',?)",now);
-  db.run("INSERT INTO photos VALUES('new-photo','survives','新保存',?,?,0)",Buffer.from("new-photo"),now);
+  db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES('new-photo','survives','新保存',?,?,0)",Buffer.from("new-photo"),now);
   const result = await recover({snapshot:snap,current:live,output});
   assert.deepEqual(result,{spaces:1,photos:1,memories:1,notInSnapshot:{spaces:0,photos:1,memories:0}});
   assert.equal((await stat(output)).mode & 0o777,0o600);
@@ -59,7 +59,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   try {
     const row = checked.prepare("SELECT owner,name,story,visibility,revision,scope_revision FROM spaces WHERE id='survives'").get();
     assert.deepEqual({...row},{owner:"new@example.org",name:"现在的名字",story:"现在的故事",visibility:"private",revision:5,scope_revision:8});
-    assert.deepEqual({...checked.prepare("SELECT caption,cover FROM photos").get()},{caption:"更正后的说明",cover:1});
+    assert.deepEqual({...checked.prepare("SELECT caption,cover,position FROM photos").get()},{caption:"更正后的说明",cover:1,position:7});
     assert.deepEqual({...checked.prepare("SELECT body,approved FROM memories").get()},{body:"不再公开展示的回忆",approved:0});
     assert.equal(checked.prepare("SELECT email FROM frienden_accounts").get().email,"new@example.org");
     for (const table of ["invites","grants","sessions","handovers","codes","frienden_attempts","collaborations","story_drafts"]) {

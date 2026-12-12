@@ -164,12 +164,14 @@ export function create({stored,loaded,status,error,entered,current} = {}) {
 }
 
 function photoList(photos, base, manage) {
+  const move = (photo, neighbor, up) => neighbor ? form(manage.base+'/photos/'+photo.id+'/move',
+    hidden("direction",up?"up":"down")+hidden("neighbor",neighbor.id)+'<button type="submit" class="button quiet-button" aria-label="'+(up?"上移":"下移")+'：'+h(photo.caption||"这张照片")+'">'+(up?"上移":"下移")+'</button>') : "";
   return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy" decoding="async"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+
       '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+
       form(manage.base+'/photos/'+p.id+'/caption',input("这张照片的说明","caption",manage.photoDraft?.id===p.id?manage.photoDraft.caption:p.caption,'maxlength="120"')+button("保存说明","outline"),'class="stack"')+'</details>'+
-      (!p.cover?form(manage.base+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")):"")+
+      move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?form(manage.base+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")):"")+
       link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>').join("")+'</ul>';
 }
 
@@ -327,7 +329,7 @@ export function manage(s, options) {
       '<div class="page-actions">'+button("上传照片","primary")+'<span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?photoList(photos,memorial,{base,photoDraft}):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+      (photos.length?(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+

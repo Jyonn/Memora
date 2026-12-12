@@ -33,6 +33,7 @@ const feedback = {
   access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
+  photoMoved:"照片顺序已保存。", photoOrderChanged:"相册顺序已变化。请核对目前顺序后再移动。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
   memoryReceived:"这次提交已处理，不会重复保存。你可以在「我的回忆」查看仍保留的内容。",
@@ -175,7 +176,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
         (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,now)))));
     }
-    function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY p.created,p.id",id); }
+    function listPhotos(id) { return db.all("SELECT p.id,p.caption,p.cover,EXISTS(SELECT 1 FROM photo_previews t WHERE t.photo=p.id) AS preview FROM photos p WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
     function management(s, extra = {}, code = 200) {
       const section = extra.section || (workspaceSections.has(url.searchParams.get("section")) ? url.searchParams.get("section") : "overview");
@@ -508,7 +509,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const edit = "/spaces/"+id+"/edit";
         const section = sectionFor(action);
         const after = (done) => go(edit+"?section="+section+"&done="+done);
-        const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete)$/);
+        const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete|move)$/);
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
@@ -558,7 +559,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (action!=="export") return notFound();
           const {owner,revision,scope_revision,deleted_at,...details} = s;
           const entries = {};
-          const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY created",id)
+          const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id",id)
             .map(({image,...photo})=>{
               const file = "photos/"+photo.id+".webp";
               entries[file] = image;
@@ -691,12 +692,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!stillAuthorized()) return notFound();
           db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("协管权限已失效。",403);
-            const existing = db.get("SELECT count(*) AS total, max(created) AS latest, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
+            const existing = db.get("SELECT count(*) AS total, max(created) AS latest, max(coalesce(position,created)) AS last_position, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
             if (existing.total+clean.length>photoLimits.album) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
             const timestamp = Math.max(Date.now(),(existing.latest||0)+1);
             for (const [index,{caption,image,preview}] of clean.entries()) {
               const photoId = token(12);
-              db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",photoId,id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0);
+              db.run("INSERT INTO photos(id,space,caption,image,created,cover,position) VALUES(?,?,?,?,?,?,?)",photoId,id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0,(existing.last_position??0)+index+1);
               if (preview) db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,preview);
             }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
@@ -706,6 +707,23 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (photoAction) {
           const [,photoId,operation] = photoAction;
+          if (operation==="move") {
+            const data = await managementForm();
+            const dir = data.get("direction"), neighbor = data.get("neighbor");
+            if (!["up","down"].includes(dir) || !/^[A-Za-z\d_-]{16}$/.test(neighbor||"")) throw new InputError("无法确认移动位置，请重新打开相册。");
+            const moved = db.transaction(()=>{
+              if (!stillAuthorized()) throw new InputError("管理权限已改变。",403);
+              const photos = listPhotos(id);
+              const index = photos.findIndex(photo=>photo.id===photoId);
+              const next = index+(dir==="up"?-1:1);
+              if (index<0 || photos[next]?.id!==neighbor) return false;
+              [photos[index],photos[next]] = [photos[next],photos[index]];
+              photos.forEach((photo,position)=>db.run("UPDATE photos SET position=? WHERE id=? AND space=?",position+1,photo.id,id));
+              db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+              return true;
+            });
+            return go(edit+"?section=photos&done="+(moved?"photoMoved":"photoOrderChanged")+(moved?"#photo-"+photoId:""));
+          }
           let caption;
           if (operation==="caption") {
             const data = await managementForm();
@@ -720,7 +738,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             else if (operation==="caption") db.run("UPDATE photos SET caption=? WHERE id=? AND space=?",caption,photoId,id);
             else {
               db.run("DELETE FROM photos WHERE id=? AND space=?",photoId,id);
-              db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
+              db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY coalesce(position,created),created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
             }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });

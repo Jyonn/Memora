@@ -182,8 +182,16 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   assert.equal(await family.getByLabel("第 3 张说明 · 选填").count(),0);
   await family.getByRole("button",{name:"上传照片"}).click();
   await family.getByRole("status").filter({hasText:"已保存 2 张照片"}).waitFor();
-  await family.setViewportSize({width:1440,height:1000});
   const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
+  await secondPhoto.getByRole("button",{name:"上移：家里的饭桌"}).click();
+  await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
+  assert.match(await family.locator(".managed-photos > li").first().textContent(),/家里的饭桌/);
+  assert.match(await family.locator(".managed-photos > li").last().textContent(),/封面/);
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await secondPhoto.getByRole("button",{name:"下移：家里的饭桌"}).click();
+  await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
+  await family.setViewportSize({width:1440,height:1000});
   await secondPhoto.getByText("编辑说明",{exact:true}).click();
   await secondPhoto.getByLabel("这张照片的说明").fill("晚饭的时候");
   await secondPhoto.getByRole("button",{name:"保存说明"}).click();

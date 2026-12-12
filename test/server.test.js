@@ -270,7 +270,7 @@ test("deletion hides all entry points before deferred database cleanup", async t
   db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",transfer,id,...addresses,next,"handover-proof");
   db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,0)",collaboration,id,...addresses,now,next,"collaborator-proof");
   db.run("INSERT INTO story_drafts VALUES(?,?,?,?,?,?,?,?)",addresses[0],id,token(12),1,"draft-name","","draft-story",next);
-  db.run("INSERT INTO photos VALUES(?,?,?,?,?,1)",photo,id,"photo-caption",Buffer.from("photo-bytes"),now);
+  db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photo,id,"photo-caption",Buffer.from("photo-bytes"),now);
   db.run("UPDATE spaces SET visibility='public' WHERE id=?",id);
   responseCode(await guest(memorial+"/photo/"+photo),200);
   assert.match(await (await guest("/sitemap.xml")).text(),new RegExp(memorial));
@@ -575,6 +575,18 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   assert.equal(media.length,2);
   assert.ok(album.indexOf("搬来新家那天")<album.indexOf("又见到春天"));
   const firstId = media[0].split("/").at(-1);
+  const lastId = media[1].split("/").at(-1);
+  const move = base+"/photos/"+lastId+"/move";
+  responseCode(await outsider(move,{direction:"up",neighbor:firstId}),404);
+  const reordered = await owner(move,{direction:"up",neighbor:firstId});
+  assert.match(location(reordered),/done=photoMoved/);
+  const sorted = await (await owner(read)).text();
+  assert.ok(sorted.indexOf('id="print-'+lastId+'"')<sorted.indexOf('id="print-'+firstId+'"'));
+  assert.match(location(await owner(move,{direction:"up",neighbor:firstId})),/done=photoOrderChanged/);
+  const downloaded = unzipSync(new Uint8Array(await (await owner(base+"/export")).arrayBuffer()));
+  const exported = JSON.parse(strFromU8(downloaded["memorial.json"]));
+  assert.deepEqual(exported.photos.map(photo=>photo.id),[lastId,firstId]);
+  assert.equal(exported.photos[1].cover,1);
   const caption = base+"/photos/"+firstId+"/caption";
   const remove = base+"/photos/"+firstId+"/delete";
   responseCode(await outsider(caption,{caption:"未授权编辑"}),404);

@@ -116,6 +116,9 @@ export function openStore(path) {
   if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="deleted_at")) {
     db.exec("ALTER TABLE spaces ADD COLUMN deleted_at INTEGER");
   }
+  if (!db.prepare("PRAGMA table_info(photos)").all().some(col=>col.name==="position")) {
+    db.exec("ALTER TABLE photos ADD COLUMN position INTEGER;");
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS space_purge ON spaces(deleted_at) WHERE deleted_at IS NOT NULL;
     CREATE VIEW IF NOT EXISTS active_spaces AS SELECT * FROM spaces WHERE deleted_at IS NULL;`);
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
