@@ -405,6 +405,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByRole("heading",{name:"公开纪念空间？"}).waitFor();
   await family.getByRole("region",{name:"本次会公开"}).getByText("目前已保存的全文").waitFor();
+  const withheld=family.getByRole("region",{name:"仍不公开"});
+  await withheld.getByText("待审核回忆",{exact:true}).waitFor();
+  await withheld.getByText("暂停展示的回忆",{exact:true}).waitFor();
+  await family.getByRole("heading",{name:"公开之后",exact:true}).waitFor();
   await family.setViewportSize({width:320,height:760});
   await checkLargeText(family,"Publication inventory");
   await checkAccessibility(family);

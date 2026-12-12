@@ -326,6 +326,13 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .public-review dt { color: var(--muted); font-size: .87rem; }
 .public-review dd { margin: .18rem 0 0; overflow-wrap: anywhere; }
 .public-review .button { margin-top: .78rem; }
+.public-withheld { border-bottom: 1px solid var(--line); padding-bottom: .9rem; }
+.public-withheld h2, .public-after h2 { font-size: 1.3rem; }
+.public-withheld dl { display: flex; flex-wrap: wrap; gap: .35rem 1.5rem; margin: .45rem 0; }
+.public-withheld dl > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; }
+.public-withheld dd { margin: 0; font-weight: 600; }
+.public-after { margin-block: 1rem; }
+.public-after p { color: var(--muted); margin-top: .45rem; }
 .light-panel { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); color: #fff2dc; background: #202b34; border: 1px solid #47515a; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
 .light-photo { position: relative; min-height: 12.5rem; background: #252d35; }
 .light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 50%; opacity: .67; }

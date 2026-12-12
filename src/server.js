@@ -77,7 +77,8 @@ const choose = (form) => ({
 });
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
 const inviteDays = new Set(["1","7","30"]);
-const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["publication-review-v2",s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
+const disclosureProof = (secret,s,session,expires,counts) =>
+  creationProof(secret,["publication-review-v3",s.id,s.owner,s.revision,s.scope_revision,session,expires,counts.photos,counts.published,counts.pending,counts.hidden]);
 const visitorClosureProof = (secret,s,session,expires,invites) => creationProof(secret,["visitor-closure-v2",s.id,s.scope_revision,session,expires,invites.map(({id,expires})=>[id,expires])]);
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
 const collaborationApproval = (secret,request,session,expires) =>
@@ -1024,21 +1025,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             if (value==="public") {
               const expires = data.get("confirmation_until") || "";
               const proof = data.get("confirmation_proof") || "";
-              if (!expires && !proof) {
+              const counts = disclosureCounts();
+              const initial = !expires && !proof;
+              if (initial || !/^\d{13}$/.test(expires) || Number(expires)<=Date.now() ||
+                  !/^[a-f0-9]{64}$/.test(proof) || !equals(proof,disclosureProof(secret,s,session,expires,counts))) {
                 const until = String(Date.now()+600000);
-                return {counts:disclosureCounts(),until,proof:disclosureProof(secret,s,session,until)};
+                return {counts,until,proof:disclosureProof(secret,s,session,until,counts),stale:!initial};
               }
-              if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() ||
-                  !/^[a-f0-9]{64}$/.test(proof) || !equals(proof,disclosureProof(secret,s,session,expires))) return "stale";
             }
             db.run("UPDATE spaces SET visibility=?,scope_revision=scope_revision+1 WHERE id=?",value,id);
             return "saved";
           });
           if (outcome==="gone") return notFound();
-          if (outcome==="stale") {
-            return html("公开确认已失效",view.retryPublic(s),409);
-          }
-          if (typeof outcome==="object") return html("确认公开",view.confirmPublic(s,outcome.counts,outcome.until,outcome.proof));
+          if (typeof outcome==="object") return html("确认公开",view.confirmPublic(s,outcome.counts,outcome.until,outcome.proof,{stale:outcome.stale}),
+            outcome.stale?409:200,{resume:edit+"?section=sharing"});
           return after("access");
         }
         if (action==="invites") {

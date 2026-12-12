@@ -320,23 +320,22 @@ function previewBar(s,publish) {
     '</p></div>'+link("/spaces/"+s.id+"/edit?section=sharing","返回访问与邀请","outline","back")+'</div></aside>';
 }
 
-export function confirmPublic(s, counts, expires, proof) {
+export function confirmPublic(s, counts, expires, proof, {stale=false}={}) {
   const base = "/spaces/"+s.id;
-  return page("确认可见范围","公开纪念空间？","任何人都能打开公开空间，不需要邀请。页面可能被搜索引擎收录，也可能被他人转发或保存。",
+  return page("确认可见范围",stale?"这次没有公开空间":"公开纪念空间？","任何人都能打开公开空间，不需要邀请。页面可能被搜索引擎收录，也可能被他人转发或保存。",
+    (stale?notice("原确认已失效，空间仍是私密的。请核对下面最新的内容清单，再决定是否公开。","error"):"")+
     '<section class="public-review" aria-labelledby="public-review-title"><h2 id="public-review-title">本次会公开</h2><dl>'+
     '<div><dt>纪念的人</dt><dd>'+h(s.name)+(s.years?' <span class="quiet">（'+h(s.years)+'）</span>':"")+'</dd></div>'+
     '<div><dt>生平故事</dt><dd>'+(s.story?"目前已保存的全文":"尚未填写")+'</dd></div>'+
     '<div><dt>相册</dt><dd>'+counts.photos+' 张照片'+(counts.photos?"，包括说明和画面描述":"")+'</dd></div>'+
     '<div><dt>已展示回忆</dt><dd>'+counts.published+' 段</dd></div></dl>'+
-    '<p class="quiet">私人草稿、邀请备注'+(counts.pending?"及 "+counts.pending+" 段待审核回忆":"及待审核回忆")+'不会公开。此后新保存的照片、故事和通过审核的回忆也会对外展示，直到你改回私密。</p>'+
     '<a class="button outline" href="'+base+'/preview/public" target="_blank" rel="noopener">预览公开后的页面（新标签页）</a></section>'+
-    '<p class="quiet">之后仍可改回私密，但念归无法收回他人已经保存的内容，或让搜索引擎立即删除已有记录。</p>'+
+    '<section class="public-withheld" aria-labelledby="public-withheld-title"><h2 id="public-withheld-title">仍不公开</h2><dl>'+
+    '<div><dt>待审核回忆</dt><dd>'+counts.pending+' 段</dd></div><div><dt>暂停展示的回忆</dt><dd>'+counts.hidden+' 段</dd></div></dl>'+
+    '<p class="quiet">未展示的回忆不会出现在公开纪念页。私人草稿、邀请与其备注、反馈也不会公开。</p></section>'+
+    '<div class="public-after"><h2>公开之后</h2><p>新保存的照片和故事会对外展示；待审核或已暂停的回忆，只有家人明确通过或恢复展示后才会公开。</p>'+
+    '<p>之后可改回私密，但念归无法收回外部副本，也不能让搜索引擎立即删除已有记录。</p></div>'+
     form(base+'/visibility',hidden("visibility","public")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认公开","primary")+link(base+'/edit?section=sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
-}
-
-export function retryPublic(s) {
-  return page("确认可见范围","这次没有公开空间","空间内容或可见范围已变化，或者原确认已过期。请先查看当前纪念空间，再从访问设置重新发起。",
-    '<div class="page-actions">'+link("/m/"+s.id,"查看当前纪念空间","outline","arrow")+link("/spaces/"+s.id+"/edit?section=sharing","返回访问设置","quiet-button")+'</div>',"narrow");
 }
 
 const workspaceTabs = [
