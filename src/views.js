@@ -18,6 +18,7 @@ const button = (label, kind = "", art = "") => '<button class="button '+kind+'" 
 const input = (label, name, value = "", attrs = "", hint = "") => '<label class="field"><span>'+label+'</span><input name="'+name+'" value="'+h(value)+'" '+attrs+'>'+ (hint ? '<small>'+hint+'</small>' : '')+'</label>';
 const area = (label, name, value = "", attrs = "", hint = "") => '<label class="field"><span>'+label+'</span><textarea name="'+name+'" '+attrs+'>'+h(value)+'</textarea>'+(hint ? '<small>'+hint+'</small>' : '')+'</label>';
 const form = (path, content, attrs = "") => '<form action="'+path+'" method="post" '+attrs+'>'+content+'</form>';
+const hidden = (name,value) => '<input type="hidden" name="'+name+'" value="'+h(value)+'">';
 const notice = (message, type = "info") => message ? '<p tabindex="-1" class="notice '+type+'" role="'+(type === "error" ? "alert" : "status")+'">'+h(message)+'</p>' : "";
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
@@ -80,7 +81,8 @@ export function dashboard(items, email, message, incoming = [], frienden) {
   return page("我的念归","我的纪念空间","这里是你管理的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
-    (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span></div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : '<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>')+
+    (items.length ? '<ul class="space-list">'+items.map(s=>'<li><div><span class="badge">'+icon(s.visibility==="public"?"globe":"lock")+(s.visibility==="public"?"公开":"私密")+'</span><h2><a href="/m/'+s.id+'">'+h(s.name)+'</a></h2><span class="quiet">'+h(s.years||date(s.created))+'</span>'+
+      (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+link('/spaces/'+s.id+'/edit',"管理","outline","arrow")+'</li>').join("")+'</ul>' : '<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>')+
     '<p class="quiet account-note">当前账号：'+h(email)+'</p>'+
     (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>':
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""),"dashboard");
@@ -126,36 +128,102 @@ export function album(s, photos, index, {example=false} = {}) {
     (index+1<photos.length?link(base+'/album/'+photos[index+1].id,"下一张","outline","arrow"):"")+'</nav>',"album");
 }
 
-export function confirmPublic(s) {
+export function confirmPublic(s, expires, proof) {
   const base = "/spaces/"+s.id;
   return page("确认可见范围","公开纪念空间？","公开后，不需要邀请就能打开这个空间。当前的照片、故事和已通过审核的留言都可能被搜索引擎收录。",
-    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p>'+
-    form(base+'/visibility','<input type="hidden" name="visibility" value="public"><input type="hidden" name="confirm" value="yes"><div class="page-actions">'+button("确认公开","primary")+link(base+'/edit#sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
+    '<p class="quiet">之后仍可改回私密，但念归无法收回其他人已经保存的内容。</p><a class="text-link" href="/m/'+s.id+'">查看当前纪念空间</a>'+
+    form(base+'/visibility',hidden("visibility","public")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+'<div class="page-actions">'+button("确认公开","primary")+link(base+'/edit?section=sharing',"先不公开","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function manage(s, {invites, photos, pending, approved, fresh, status, error, draft, restricted, handover, handoverProof}) {
-  const base = "/spaces/"+s.id, view = "/m/"+s.id;
-  const shareMessage = fresh ? '<div class="invite-result"><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh)+'"></label><button class="button outline" data-copy="invite-address">复制链接</button><span role="status" data-copy-status></span><p class="quiet">关闭页面后将不再显示完整链接。如有需要，可以重新生成一条。</p></div>' : "";
-  const modList = (items, isPending) => items.length ? '<ul class="entry-list">'+items.map(m=>'<li><div><strong>'+h(m.author)+'</strong><span class="quiet">'+date(m.created)+'</span></div><p>'+h(m.body)+'</p><div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',button("通过并展示","outline")):"")+form(base+'/memories/'+m.id+'/delete',button("移除留言","quiet-button"))+'</div></li>').join("")+'</ul>' : '<p class="quiet">'+(isPending?"目前没有待审核的留言。":"还没有展示中的留言。")+'</p>';
-  return page("空间管理",h(s.name),"在这里整理照片和故事，也可以决定谁能看见。",
-    '<div class="page-actions">'+link(view,"查看纪念空间","outline","arrow")+'<a class="text-link" href="/spaces">返回我的空间</a>'+(pending.length?'<a class="text-link" href="#moderation">'+pending.length+' 条待审核留言</a>':"")+'</div>'+notice(status)+notice(error,"error")+
-    '<nav class="section-nav" aria-label="管理章节"><a href="#details">基本信息</a><a href="#sharing">访问与邀请</a><a href="#photos">照片</a><a href="#moderation">留言审核</a><a href="#handover">家庭交接</a><a href="#data">数据管理</a></nav>'+
-    '<section class="manage-section" id="details"><h2>基本信息</h2>'+form(base+'/edit',fields(draft||s)+button("保存修改","primary"),'class="stack"')+'</section>'+
-    '<section class="manage-section" id="sharing"><h2>访问与邀请</h2>'+(restricted ? '<p class="notice">此空间暂时停止分享，仅创建者可访问。如有疑问，请联系念归。</p>' : form(base+'/visibility',
-      '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"')+
-    '<div class="subsection"><h3>邀请亲友</h3><p>邀请有效期为 30 天，可转发。不想继续分享时可以撤销，已通过那条链接进入的访客也会失去访问权限。公开空间仍可通过公开地址访问。</p>'+
-    form(base+'/invites',input("邀请备注 · 仅你可见","label","",'maxlength="40" placeholder="例如：家人群、老同学"')+button("生成邀请链接","primary","plus"),'class="stack invite-form"')+shareMessage+
-    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+date(i.expires)+'</small></span>'+form(base+'/invites/'+i.id+'/revoke',button("撤销这条邀请","quiet-button"))+'</li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+'</div>')+'</section>'+
-    '<section class="manage-section" id="photos"><h2>照片</h2><p>支持 JPG、PNG 和 WebP，单张不超过 8 MB，最多 24 张。上传时会移除照片的原始元数据。</p>'+
-    form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp" required')+input("照片说明 · 选填","caption","",'maxlength="120" placeholder="这是什么时候拍的？"')+button("上传照片","outline"),'class="stack" enctype="multipart/form-data"')+photoList(photos,view,base)+'</section>'+
-    '<section class="manage-section" id="moderation"><h2>留言审核</h2><h3>待审核 · '+pending.length+'</h3>'+modList(pending,true)+'<h3>已展示</h3>'+modList(approved,false)+'</section>'+
-    '<section class="manage-section" id="handover"><h2>家庭交接</h2><p>如果以后想由另一位家人照料这个空间，可以请对方接手。对方确认之前，仍由你管理；确认后，你会失去管理权限，所有旧邀请也会失效。</p>'+
-    (handover?'<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用这个邮箱登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
-      (handoverProof?'<div class="invite-result"><label class="field"><span>本次交接码</span><input id="handover-code" data-focus readonly value="'+h(handoverProof)+'"></label><button class="button outline" data-copy="handover-code" data-copied="交接码已复制">复制交接码</button><span role="status" data-copy-status></span></div>':"")+
-      '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消这份交接后重新发起。</p>'+form(base+'/handover/cancel',button("取消交接请求","outline"))+'</div>':
-      '<details><summary>发起交接</summary><p class="quiet">请先和对方确认邮箱。交接请求有效期为 7 天，须通过邮箱登录和交接码核对。</p>'+form(base+'/handover',input("接手人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建交接请求","outline"),'class="stack"')+'</details>')+'</section>'+
-    '<section class="manage-section" id="data"><h2>数据管理</h2><p>导出包含故事、留言和处理后的照片。导出的文件不再受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
-    '<details class="danger"><summary>删除这个空间</summary><p>删除后，空间、照片、留言以及邀请都会失效，无法在念归中恢复。建议先导出备份。</p>'+form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("永久删除空间","danger-button"),'class="stack"')+'</details></section>',"management");
+export function retryPublic(s) {
+  return page("确认可见范围","这次没有公开空间","空间内容或可见范围已变化，或者原确认已过期。请先查看当前纪念空间，再从访问设置重新发起。",
+    '<div class="page-actions">'+link("/m/"+s.id,"查看当前纪念空间","outline","arrow")+link("/spaces/"+s.id+"/edit?section=sharing","返回访问设置","quiet-button")+'</div>',"narrow");
+}
+
+const workspaceTabs = [
+  ["overview","空间概览"],["details","名字与故事"],["sharing","访问与邀请"],["photos","相册"],
+  ["moderation","回忆审核"],["handover","家庭交接"],["data","导出与删除"],
+];
+
+function workspaceOverview(s, {totals,cover,restricted}, memorial, href) {
+  const rows = [
+    ["sharing","邀请亲友",restricted?"分享已暂停":totals.invites?totals.invites+" 条邀请有效":"准备好后，再把邀请发给亲友。"],
+    ["moderation","审核回忆",totals.pending?totals.pending+" 条等待你的确认":"没有待审核的回忆。"],
+    ["photos","整理相册",totals.photos?totals.photos+" 张照片":"选一张你想留下的照片。"],
+    ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
+  ];
+  return '<div class="workspace-overview"><div><h2>从这里开始</h2><p class="quiet">不必一次整理完成。你可以随时回来。</p></div>'+
+    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+'" alt="'+h(cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
+    '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>';
+}
+
+function workspaceDetails(s, {draft,conflict,draftRevision}, base, href) {
+  const saved = conflict ? '<details class="saved-copy" open><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd>'+h(s.name)+'</dd><dt>年份</dt><dd>'+h(s.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(s.story||"未填写")+'</dd></dl></details>' : "";
+  return '<p class="quiet">只需要名字。年份和故事可以以后再补。</p>'+saved+
+    form(base+'/edit',hidden("revision",draftRevision??s.revision)+fields(draft||s)+
+      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+
+      (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+'</div>',
+      'class="stack" data-guard-draft'+(draft?' data-unsaved':""));
+}
+
+function workspaceSharing(s, {invites,fresh,restricted,inviteLabel}, base) {
+  if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
+  const scope = form(base+'/visibility',
+    '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
+  const share = fresh ? '<div class="invite-result"><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">离开此页后将不再显示完整链接，可以撤销后重新生成。</p></div>' : "";
+  return '<h3>邀请亲友</h3><p>邀请有效期为 30 天，可转发。撤销后，持这条邀请的访客也会失去访问权限；公开空间仍可通过公开地址访问。</p>'+
+    form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+button("生成邀请链接","primary","plus"),'class="stack"')+share+
+    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+date(i.expires)+'</small></span>'+form(base+'/invites/'+i.id+'/revoke',button("撤销这条邀请","quiet-button"))+'</li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
+    '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>';
+}
+
+function workspaceModeration({pending,approved}, base) {
+  function list(items, isPending) {
+    if (!items.length) return '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":"还没有已展示的回忆。")+'</p>';
+    return '<ul class="entry-list">'+items.map(m=>record(m,
+      '<div class="page-actions">'+(isPending?form(base+'/memories/'+m.id+'/approve',button("通过并展示","outline")):"")+
+      form(base+'/memories/'+m.id+'/delete',button("移除留言","quiet-button"))+'</div>')).join("")+'</ul>';
+  }
+  return '<p>访客的回忆只有经过你的确认才会展示。你可以不展示，也可以随时移除。</p><h3>待审核 · '+pending.length+'</h3>'+list(pending,true)+
+    '<details class="manage-fold"><summary>已展示的回忆 · '+approved.length+'</summary>'+list(approved,false)+'</details>';
+}
+
+function workspaceHandover({handover,handoverProof,error},base) {
+  if (!handover) return '<p>如果以后想由另一位家人照料这个空间，可以请对方接手。确认后，你会失去管理权限，所有旧邀请也会失效。</p>'+
+    '<details class="manage-fold"'+(error?" open":"")+'><summary>发起交接</summary><p class="quiet">请先与对方确认邮箱。交接请求有效期为 7 天，须通过邮箱登录和交接码核对。</p>'+
+    form(base+'/handover',input("接手人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建交接请求","outline"),'class="stack"')+'</details>';
+  return '<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用这个邮箱登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
+    (handoverProof?'<div class="invite-result"><label class="field"><span>本次交接码</span><input id="handover-code" data-focus readonly value="'+h(handoverProof)+'"></label><button class="button outline" data-copy="handover-code" data-copied="交接码已复制">复制交接码</button><span role="status" data-copy-status></span></div>':"")+
+    '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消后重新发起。</p>'+form(base+'/handover/cancel',button("取消交接请求","outline"))+'</div>';
+}
+
+export function manage(s, options) {
+  const {section,totals,status,error,restricted,photos,photoCaption} = options;
+  const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
+  const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
+  const contents = {
+    overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
+    sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base),
+    photos:()=>'<p>支持 JPG、PNG 和 WebP，单张不超过 8 MB，最多 24 张。上传时会移除照片的原始元数据。</p>'+
+      form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp" required')+
+      input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"')+button("上传照片","primary"),'class="stack" enctype="multipart/form-data"')+
+      (photos.length?photoList(photos,memorial,base):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+    handover:()=>workspaceHandover(options,base),
+    data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
+      '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除后，空间、照片、回忆与邀请都会失效，无法在念归中恢复。建议先导出备份。</p>'+
+      form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("永久删除空间","danger-button"),'class="stack"')+'</details>',
+  };
+  const active = workspaceTabs.find(([id])=>id===section);
+  const scope = restricted?"暂停分享":s.visibility==="public"?"公开空间":totals.invites?"私密 · 仅受邀亲友":"私密 · 仅你可见";
+  return '<div class="shell workspace"><header class="workspace-head"><div><a class="text-link workspace-back" href="/spaces">'+icon("back")+'我的纪念空间</a>'+
+    '<span class="eyebrow"><i aria-hidden="true"></i> 家庭档案 · 管理</span><h1>'+h(s.name)+'</h1><p class="workspace-scope">'+icon(s.visibility==="public"?"globe":"lock")+' '+scope+'</p></div>'+
+    '<div class="page-actions">'+link(memorial,"查看纪念空间","outline","arrow")+
+    (section!=="sharing"&&!restricted?link(href("sharing"),"邀请亲友","primary","plus"):"")+'</div></header>'+
+    '<div class="workspace-grid"><nav class="workspace-nav" aria-label="空间管理"><p>档案目录</p><ul>'+workspaceTabs.map(([id,label],i)=>
+      '<li><a href="'+href(id)+'"'+(id===section?' aria-current="page"':"")+'><span class="print-number" aria-hidden="true">0'+(i+1)+'</span><span>'+label+'</span>'+
+      (id==="moderation"&&totals.pending?'<span class="workspace-count" aria-label="'+totals.pending+' 条待审核">'+totals.pending+'</span>':"")+'</a></li>').join("")+'</ul></nav>'+
+    '<section class="workspace-main" id="workspace-panel">'+notice(error,"error")+notice(status)+
+    (section!=="overview"?'<h2>'+active[1]+'</h2>':"")+contents[section]()+'</section></div></div>';
 }
 
 export function invited(key) {

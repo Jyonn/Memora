@@ -18,7 +18,12 @@ async function open(t) {
   const app = createApp({origin,secret:"test-secret",sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
-  t.after(async()=>{ await new Promise((finish)=>app.server.close(finish)); app.close(); });
+  t.after(async()=>{
+    const finished = new Promise((finish)=>app.server.close(finish));
+    app.server.closeAllConnections();
+    await finished;
+    app.close();
+  });
   const useWebkit = process.env.BROWSER_ENGINE==="webkit";
   const browser = useWebkit
     ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
@@ -50,12 +55,14 @@ async function checkAccessibility(page) {
 
 test("responsive document and complete family-to-visitor workflow", {timeout:65000}, async(t)=>{
   const {browser,origin,outbox} = await open(t);
-  const family = await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
+  const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
+  const family = await familyContext.newPage();
   const friend = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const narrow = await browser.newPage({viewport:{width:320,height:700},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const browserErrors = [];
   for (const page of [family,friend,narrow]) {
     page.setDefaultTimeout(8000);
+    page.setDefaultNavigationTimeout(12000);
     page.on("pageerror",error=>browserErrors.push(error.message));
     page.on("response",response=>{ if(response.status()>=500) browserErrors.push(response.status()+" "+response.url()); });
   }
@@ -99,14 +106,41 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await checkAccessibility(family);
   const management = family.url().split("?")[0];
   const memorial = await family.getByRole("link",{name:"查看纪念空间"}).getAttribute("href");
+  await family.screenshot({path:resolve(screenshots,"management-desktop.png"),fullPage:true});
+  await family.setViewportSize({width:320,height:760});
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"management-mobile.png"),fullPage:true});
+  assert.equal(await family.locator(".top nav").evaluate(nav=>nav.getBoundingClientRect().height<54),true);
+  await family.setViewportSize({width:1440,height:1000});
+  const sections = family.getByRole("navigation",{name:"空间管理",exact:true});
+  await sections.getByRole("link",{name:"名字与故事",exact:true}).click();
+  const secondTab = await family.context().newPage();
+  secondTab.setDefaultTimeout(8000);
+  secondTab.setDefaultNavigationTimeout(12000);
+  await secondTab.goto(management+"?section=details");
+  await family.getByLabel("想留下的故事").fill("窗边有一只旧玻璃瓶。");
+  await family.getByRole("button",{name:"保存修改"}).click();
+  await secondTab.getByLabel("想留下的故事").fill("外婆的窗边总放着一只玻璃瓶。");
+  await secondTab.getByRole("button",{name:"保存修改"}).click();
+  await secondTab.getByRole("alert").filter({hasText:"你的输入仍在下面"}).waitFor();
+  assert.equal(await secondTab.getByLabel("想留下的故事").inputValue(),"外婆的窗边总放着一只玻璃瓶。");
+  assert.match(await secondTab.locator(".saved-copy").innerText(),/窗边有一只旧玻璃瓶/);
+  await secondTab.getByRole("button",{name:"确认保存为新版本"}).click();
+  await secondTab.getByRole("status").filter({hasText:"修改已保存"}).waitFor();
+  await secondTab.close();
+  await family.getByRole("link",{name:"邀请亲友",exact:true}).click();
+  await family.getByRole("heading",{name:"访问与邀请",exact:true}).waitFor();
   await family.getByRole("radio",{name:/^公开/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByRole("heading",{name:"公开纪念空间？"}).waitFor();
   await family.getByRole("link",{name:"先不公开"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
+  await sections.getByRole("link",{name:"相册",exact:true}).click();
   await family.getByLabel("选择照片").setInputFiles("public/assets/windowsill-small.webp");
   await family.getByLabel("照片说明").fill("窗边的枝叶");
   await family.getByRole("button",{name:"上传照片"}).click();
+  await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
   await family.getByRole("button",{name:"生成邀请链接"}).click();
   const invitation = await family.getByLabel("复制这条邀请链接").inputValue();
   await friend.goto(invitation);
@@ -140,11 +174,14 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await friend.getByRole("status").filter({hasText:"你的这条回忆已撤回"}).waitFor();
   assert.equal(await friend.getByText("这段我想先留在心里。",{exact:true}).count(),0);
   await family.goto(management);
+  await sections.getByRole("link",{name:/回忆审核/}).click();
   await family.getByRole("button",{name:"通过并展示"}).click();
   await friend.reload();
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
+  await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
   await family.getByRole("button",{name:"撤销这条邀请"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
+  await sections.getByRole("link",{name:"家庭交接",exact:true}).click();
   await family.getByText("发起交接",{exact:true}).click();
   const successor = "successor@example.org";
   await family.getByLabel("接手人的邮箱").fill(successor);

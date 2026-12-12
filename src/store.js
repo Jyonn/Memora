@@ -17,7 +17,8 @@ export function openStore(path) {
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
       years TEXT NOT NULL, story TEXT NOT NULL,
       visibility TEXT NOT NULL CHECK (visibility IN ('private','public')),
-      created INTEGER NOT NULL
+      created INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+      scope_revision INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
     CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY);
@@ -78,6 +79,12 @@ export function openStore(path) {
   }
   if (!db.prepare("PRAGMA table_info(memories)").all().some((col)=>col.name==="receipt")) {
     db.exec("ALTER TABLE memories ADD COLUMN receipt TEXT");
+  }
+  if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="revision")) {
+    db.exec("ALTER TABLE spaces ADD COLUMN revision INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="scope_revision")) {
+    db.exec("ALTER TABLE spaces ADD COLUMN scope_revision INTEGER NOT NULL DEFAULT 1");
   }
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
   db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");

@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +29,7 @@ const feedback = {
   access:"访问设置已更新。", deleted:"纪念空间已删除。", photo:"照片已添加。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
+  memoryChanged:"这条留言已经处理或撤回，列表已更新。",
   withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
   report:"反馈已提交。谢谢你告诉我们。",
   handover:"交接请求已发出。对方确认之前，仍由你管理。",
@@ -50,6 +52,16 @@ const choose = (form) => ({
   story:field(form,"story",{max:5000,label:"故事"}),
 });
 const bounded = (form, key, max) => String(form.get(key) || "").slice(0,max);
+const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
+const workspaceSections = new Set(["overview","details","sharing","photos","moderation","handover","data"]);
+function sectionFor(action) {
+  if (action==="edit") return "details";
+  if (action==="visibility" || action.startsWith("invites")) return "sharing";
+  if (action.startsWith("memories/")) return "moderation";
+  if (action.startsWith("photos")) return "photos";
+  if (action.startsWith("handover")) return "handover";
+  return "data";
+}
 
 export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, support = "", trustProxy = false}) {
   const db = openStore(dbPath);
@@ -123,11 +135,19 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     function listPhotos(id) { return db.all("SELECT id,caption,cover FROM photos WHERE space=? ORDER BY created,id",id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
     function management(s, extra = {}, code = 200) {
+      const section = extra.section || (workspaceSections.has(url.searchParams.get("section")) ? url.searchParams.get("section") : "overview");
+      const totals = {
+        invites:db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",s.id,now).n,
+        photos:db.get("SELECT count(*) n FROM photos WHERE space=?",s.id).n,
+        pending:db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=0",s.id).n,
+      };
       return html("管理「"+s.name+"」",view.manage(s,{
-        invites:db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires DESC",s.id,now),
-        photos:listPhotos(s.id),
-        pending:db.all("SELECT * FROM memories WHERE space=? AND approved=0 ORDER BY created",s.id),
-        approved:db.all("SELECT * FROM memories WHERE space=? AND approved=1 ORDER BY created DESC",s.id),
+        section,totals,
+        invites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now):[],
+        photos:section==="photos"?listPhotos(s.id):[],
+        cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
+        pending:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=0 ORDER BY created,id",s.id):[],
+        approved:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id",s.id):[],
         restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
         handover:db.get("SELECT recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now),
         status:status(),...extra,
@@ -336,13 +356,13 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) {
             throw new InputError("你的账号已管理 30 个空间，暂时无法接手。",409);
           }
-          if (!db.run("UPDATE spaces SET owner=? WHERE id=? AND owner=?",email,pending.space,pending.sender).changes) {
+          if (!db.run("UPDATE spaces SET owner=?,revision=revision+1,scope_revision=scope_revision+1 WHERE id=? AND owner=?",email,pending.space,pending.sender).changes) {
             throw new InputError("这份交接请求已经失效。",409);
           }
           db.run("DELETE FROM invites WHERE space=?",pending.space);
           db.run("DELETE FROM handovers WHERE id=?",transferId);
         });
-        return go("/spaces/"+pending.space+"/edit?done=taken#handover");
+        return go("/spaces/"+pending.space+"/edit?section=handover&done=taken");
       }
       if (path === "/spaces" || path === "/spaces/new") {
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
@@ -350,7 +370,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const msg = status();
           const incoming = db.all("SELECT h.id,h.expires FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now);
           const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
-          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg,incoming,frienden?{linked}:null));
+          return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null));
         }
         if (method !== "POST") return html("创建空间",view.create());
         if (path !== "/spaces") return notFound();
@@ -359,7 +379,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
         const value = choose(form);
         const id = token(12);
-        db.run("INSERT INTO spaces VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
+        db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
         return go("/spaces/"+id+"/edit?done=made");
       }
       const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
@@ -368,6 +388,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         let s = spaceById(id);
         if (!s || s.owner!==email) return notFound();
         const edit = "/spaces/"+id+"/edit";
+        const section = sectionFor(action);
+        const after = (done) => go(edit+"?section="+section+"&done="+done);
         function stillOwner() {
           s = spaceById(id);
           return s?.owner===email && Boolean(db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now()));
@@ -380,7 +402,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action!=="export") return notFound();
-          const {owner,...details} = s;
+          const {owner,revision,scope_revision,...details} = s;
           const entries = {};
           const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY created",id)
             .map(({image,...photo})=>{
@@ -395,26 +417,52 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
           return res.end(zip);
         }
-        renderError = (err) => stillOwner() ? management(s,{error:err.message,draft:action==="edit"?{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)}:undefined},err.status) : notFound();
+        renderError = (err) => stillOwner() ? management(s,{section,error:err.message,status:"",
+          draft:action==="edit"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000)}:undefined,
+          draftRevision:action==="edit"?bounded(form,"revision",12):undefined,
+          inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
+          photoCaption:action==="photos"?bounded(form,"caption",240):undefined,
+        },err.status) : notFound();
         if (action==="edit") {
-          const value = choose(await ownerForm());
-          db.run("UPDATE spaces SET name=?,years=?,story=? WHERE id=?",value.name,value.years,value.story,id);
-          return go(edit+"?done=saved#details");
+          const data = await ownerForm();
+          const value = choose(data);
+          const rawRevision = data.get("revision") || "";
+          const revision = /^\d{1,12}$/.test(rawRevision)?Number(rawRevision):0;
+          if (!db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=? AND revision=?",value.name,value.years,value.story,id,email,revision).changes) {
+            if (!stillOwner()) return notFound();
+            return management(s,{section,draft:value,conflict:true,status:"",
+              error:"这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。"},409);
+          }
+          return after("saved");
         }
         if (action==="visibility") {
           const data = await ownerForm();
           const value = data.get("visibility");
           if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
-          if (value==="public") {
-            if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
-            const live = spaceById(id);
-            if (!live) return notFound();
-            if (live.visibility!=="public" && data.get("confirm")!=="yes") {
-              return html("确认公开",view.confirmPublic(live));
+          const outcome = db.transaction(()=>{
+            s = spaceById(id);
+            if (!s || s.owner!==email) return "gone";
+            if (value==="public" && db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
+            if (value===s.visibility) return "saved";
+            if (value==="public") {
+              const expires = data.get("confirmation_until") || "";
+              const proof = data.get("confirmation_proof") || "";
+              if (!expires && !proof) return "confirm";
+              if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() ||
+                  !/^[a-f0-9]{64}$/.test(proof) || !equals(proof,disclosureProof(secret,s,session,expires))) return "stale";
             }
+            db.run("UPDATE spaces SET visibility=?,scope_revision=scope_revision+1 WHERE id=?",value,id);
+            return "saved";
+          });
+          if (outcome==="gone") return notFound();
+          if (outcome==="stale") {
+            return html("公开确认已失效",view.retryPublic(s),409);
           }
-          db.run("UPDATE spaces SET visibility=? WHERE id=?",value,id);
-          return go(edit+"?done=access#sharing");
+          if (outcome==="confirm") {
+            const expires = String(Date.now()+600000);
+            return html("确认公开",view.confirmPublic(s,expires,disclosureProof(secret,s,session,expires)));
+          }
+          return after("access");
         }
         if (action==="invites") {
           const label = field(await ownerForm(),"label",{max:40,label:"邀请备注"});
@@ -422,12 +470,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
           const raw = token();
           db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",token(12),digest(raw),id,now+30*dayMs,label);
-          return management(s,{fresh:origin+"/i/"+raw},201);
+          return management(s,{section,status:"",fresh:origin+"/i/"+raw},201);
         }
         const revoke = action.match(/^invites\/([A-Za-z\d_-]{16})\/revoke$/);
         if (revoke) {
           db.run("DELETE FROM invites WHERE id=? AND space=?",revoke[1],id);
-          return go(edit+"?done=revoked#sharing");
+          return after("revoked");
         }
         if (action==="photos") {
           limit("upload",email,30,3600000,now);
@@ -441,6 +489,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           catch { throw new InputError("读不到照片，请重新选择后上传。"); }
           const file = data.get("photo");
           if (!(file instanceof File) || !file.size || file.size>8*1024*1024) throw new InputError("请选择一张不超过 8 MB 的照片。");
+          form = new URLSearchParams({caption:String(data.get("caption")||"")});
           const caption = field(data,"caption",{max:120,label:"照片说明"});
           if (conversions>=2) throw new InputError("正在处理其他照片，请稍后再试。",503);
           conversions++;
@@ -453,21 +502,33 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           finally { conversions--; }
           if (!stillOwner()) return notFound();
           if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
-          db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,clean,now,nPhotos()===0?1:0);
-          return go(edit+"?done=photo#photos");
+          db.transaction(()=>{
+            db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,clean,now,nPhotos()===0?1:0);
+            db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+          });
+          return after("photo");
         }
         const photo = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|delete)$/);
         if (photo) {
           if (!db.get("SELECT 1 FROM photos WHERE id=? AND space=?",photo[1],id)) return notFound();
-          if (photo[2]==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photo[1],id);
-          else db.run("DELETE FROM photos WHERE id=? AND space=?",photo[1],id);
-          return go(edit+"?done="+(photo[2]==="cover"?"cover":"removed")+"#photos");
+          db.transaction(()=>{
+            if (photo[2]==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photo[1],id);
+            else {
+              db.run("DELETE FROM photos WHERE id=? AND space=?",photo[1],id);
+              db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
+            }
+            db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+          });
+          return after(photo[2]==="cover"?"cover":"removed");
         }
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         if (mod) {
-          if (mod[2]==="approve") db.run("UPDATE memories SET approved=1 WHERE id=? AND space=?",mod[1],id);
-          else db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
-          return go(edit+"?done="+(mod[2]==="approve"?"accepted":"moderated")+"#moderation");
+          const changed = db.transaction(()=>{
+            const changed = mod[2]==="approve" ? db.run("UPDATE memories SET approved=1 WHERE id=? AND space=? AND approved=0",mod[1],id) : db.run("DELETE FROM memories WHERE id=? AND space=?",mod[1],id);
+            if (changed.changes) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+            return changed;
+          });
+          return after(!changed.changes?"memoryChanged":mod[2]==="approve"?"accepted":"moderated");
         }
         if (action==="delete") {
           if ((await ownerForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
@@ -489,11 +550,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             db.run("DELETE FROM handovers WHERE space=?",id);
             db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",token(12),id,email,recipient,now+7*dayMs,digest(proof));
           });
-          return management(s,{handoverProof:proof,status:feedback.handover},201);
+          return management(s,{section,handoverProof:proof,status:feedback.handover},201);
         }
         if (action==="handover/cancel") {
           db.run("DELETE FROM handovers WHERE space=? AND sender=?",id,email);
-          return go(edit+"?done=cancelled#handover");
+          return after("cancelled");
         }
         return notFound();
       }
@@ -519,7 +580,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const authored = browser && db.get("SELECT id,body,approved FROM memories WHERE id=? AND space=? AND receipt=?",withdrawal[1],id,receiptFor(id,browser));
           if (!authored) return notFound();
           if (method !== "POST") return html("撤回自己的回忆",view.withdrawMemory(s,authored));
-          db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",authored.id,id,receiptFor(id,browser));
+          db.transaction(()=>{
+            db.run("DELETE FROM memories WHERE id=? AND space=? AND receipt=?",authored.id,id,receiptFor(id,browser));
+            if (authored.approved) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+          });
           return go(base+"?done=withdrawn#my-memories");
         }
         if (method !== "POST") {
@@ -558,7 +622,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const visitorKey = identify();
           limit("memory-viewer",visitorKey+id,8,3600000,now);
           if (db.get("SELECT count(*) n FROM memories WHERE space=?",id).n>=500) throw new InputError("留言已满，暂时不能添加新的回忆。");
-          db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now,receiptFor(id,visitorKey));
+          db.transaction(()=>{
+            db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now,receiptFor(id,visitorKey));
+            if (s.owner===email) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+          });
           if (visitor) issue(visitorName,visitor,35*86400);
           return go(base+"?done="+(s.owner===email?"accepted":"memory")+"#my-memories");
         }

@@ -42,6 +42,13 @@ export async function setup(t, options = {}) {
 
 const location = (res) => res.headers.get("location");
 const responseCode = (res, status) => assert.equal(res.status,status);
+function disclosureForm(markup) {
+  return {
+    visibility:"public",
+    confirmation_until:markup.match(/name="confirmation_until" value="(\d+)"/)[1],
+    confirmation_proof:markup.match(/name="confirmation_proof" value="([a-f0-9]+)"/)[1],
+  };
+}
 
 test("login codes are single-use, incorrect codes fail, and cross-origin writes are refused", async (t)=>{
   const {client,outbox} = await setup(t);
@@ -137,7 +144,8 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await otherGuest(withdraw),404);
   responseCode(await otherGuest(withdraw,{}),404);
   assert.match(await (await guest(withdraw)).text(),/撤回这条回忆/);
-  const admin = await (await owner(edit)).text();
+  const moderation = edit+"?section=moderation";
+  const admin = await (await owner(moderation)).text();
   const approve = admin.match(/action="([^"]+\/approve)"/)[1];
   responseCode(await guest(approve,{}),404);
   responseCode(await owner(approve,{}),303);
@@ -147,10 +155,10 @@ test("private content and photos are protected; guests can remember and lose acc
   const extra = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
   assert.notEqual(extra,withdraw);
   responseCode(await guest(extra,{}),303);
-  assert.ok(!(await (await owner(edit)).text()).includes("很快会撤回的留言。"));
+  assert.ok(!(await (await owner(moderation)).text()).includes("很快会撤回的留言。"));
   responseCode(await guest(path+"/memory",{author:"小满",memory:"已展示也可以撤回。"}),303);
   const publishedWithdrawal = (await (await guest(path)).text()).match(/href="([^"]+\/withdraw)"/)[1];
-  const approvedPath = (await (await owner(edit)).text()).match(/action="([^"]+\/approve)"/)[1];
+  const approvedPath = (await (await owner(moderation)).text()).match(/action="([^"]+\/approve)"/)[1];
   responseCode(await owner(approvedPath,{}),303);
   assert.match(await (await otherGuest(path)).text(),/已展示也可以撤回。/);
   responseCode(await guest(publishedWithdrawal,{}),303);
@@ -163,10 +171,11 @@ test("private content and photos are protected; guests can remember and lose acc
 
   const confirmation = await owner(base+"/visibility",{visibility:"public"});
   responseCode(confirmation,200);
-  assert.match(await confirmation.text(),/确认公开/);
+  const decision = await confirmation.text();
+  assert.match(decision,/确认公开/);
   responseCode(await outsider(path),404);
   assert.ok(!(await (await outsider("/sitemap.xml")).text()).includes(path));
-  responseCode(await owner(base+"/visibility",{visibility:"public",confirm:"yes"}),303);
+  responseCode(await owner(base+"/visibility",disclosureForm(decision)),303);
   const publicRead = await outsider(path);
   responseCode(publicRead,200);
   assert.match(publicRead.headers.get("x-robots-tag"),/^index/);
@@ -204,7 +213,8 @@ test("operators can restrict and release sharing; an independent backup preserve
   const base = edit.replace(/\/edit$/,"");
   const path = base.replace("spaces","m");
   const spaceId = path.split("/").at(-1);
-  await owner(base+"/visibility",{visibility:"public",confirm:"yes"});
+  const decision = await (await owner(base+"/visibility",{visibility:"public"})).text();
+  responseCode(await owner(base+"/visibility",disclosureForm(decision)),303);
   const publicPage = await guest(path);
   responseCode(publicPage,200);
   await guest(path+"/report",{reason:"这张照片不适合公开。"});
@@ -214,7 +224,7 @@ test("operators can restrict and release sharing; an independent backup preserve
   assert.match(entry.reason,/不适合公开/);
   await run("ops/reports.js",["restrict",spaceId]);
   responseCode(await guest(path),404);
-  responseCode(await owner(base+"/visibility",{visibility:"public",confirm:"yes"}),403);
+  responseCode(await owner(base+"/visibility",disclosureForm(decision)),403);
   responseCode(await owner(base+"/invites",{label:"家人"}),403);
   await run("ops/reports.js",["review",entry.id]);
   assert.deepEqual(JSON.parse((await run("ops/reports.js",["list"])).stdout),[]);
@@ -228,6 +238,8 @@ test("operators can restrict and release sharing; an independent backup preserve
   responseCode(await restoredGuest(path),404);
   responseCode(await restoredOwner(base+"/invites",{}),403);
   await run("ops/reports.js",["release",spaceId]);
+  responseCode(await guest(path),404);
+  responseCode(await owner(base+"/visibility",disclosureForm(decision)),409);
   responseCode(await guest(path),404);
   responseCode(await owner(base+"/invites",{}),201);
 });
@@ -294,7 +306,7 @@ test("approved memories can be read beyond the first page without revealing pend
   const store = openStore(dbPath);
   const id = token(12);
   try {
-    store.run("INSERT INTO spaces VALUES(?,?,?,?,?,'public',?)",id,addresses[0],"纪念空间","","",Date.now());
+    store.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'public',?)",id,addresses[0],"纪念空间","","",Date.now());
     store.transaction(()=>{
       for (let n=1;n<=14;n++) store.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,1,?)",token(12),id,"亲友","可阅读的第 "+n+" 条回忆。",n*1000);
       store.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,0,?)",token(12),id,"亲友","这句还没通过审核。",Date.now());
@@ -310,4 +322,57 @@ test("approved memories can be read beyond the first page without revealing pend
   assert.match(second,/第 2 \/ 2 页/);
   assert.match(second,/可阅读的第 1 条回忆/);
   assert.doesNotMatch(second,/可阅读的第 14 条回忆|还没通过审核/);
+});
+
+test("saving a concurrent story edit never silently replaces the newer version", async(t)=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), email = addresses[0];
+  responseCode(await owner("/login/send",{email}),200);
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const edit = location(await owner("/spaces",{name:"周静宜",story:"原始故事"})).split("?")[0];
+  const readForm = async () => {
+    const content = await (await owner(edit+"?section=details")).text();
+    return content.match(/name="revision" value="(\d+)"/)[1];
+  };
+  const formVersion = await readForm();
+  assert.equal((await owner(edit,{name:"周静宜",story:"甲设备先保存",revision:formVersion})).status,303);
+  const invalid = await owner(edit,{name:"",story:"乙设备稍后保存",revision:formVersion});
+  responseCode(invalid,400);
+  assert.equal((await invalid.text()).match(/name="revision" value="(\d+)"/)[1],formVersion);
+  const clash = await owner(edit,{name:"周静宜",story:"乙设备稍后保存",revision:formVersion});
+  assert.equal(clash.status,409);
+  const diff = await clash.text();
+  assert.match(diff,/确认保存为新版本/);
+  assert.match(diff,/<dd>甲设备先保存<\/dd>/);
+  assert.match(diff,/>乙设备稍后保存<\/textarea>/);
+  const memorial = edit.replace("spaces","m").replace(/\/edit$/,"");
+  assert.doesNotMatch(await (await owner(memorial)).text(),/乙设备稍后保存/);
+  const reviewedVersion = diff.match(/name="revision" value="(\d+)"/)[1];
+  assert.notEqual(reviewedVersion,formVersion);
+  responseCode(await owner(edit,{name:"周静宜",story:"比较后保留的版本",revision:reviewedVersion}),303);
+  assert.match(await (await owner(memorial)).text(),/比较后保留的版本/);
+});
+
+test("a public confirmation cannot approve a changed version or undo a later privacy change", async(t)=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), visitor=client(), email=addresses[0];
+  responseCode(await owner("/login/send",{email}),200);
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const edit = location(await owner("/spaces",{name:"周静宜",story:"原始故事"})).split("?")[0];
+  const path = edit.replace("/spaces/","/m/").replace(/\/edit$/,"");
+  const action = edit.replace(/\/edit$/,"/visibility");
+  const preview = async () => disclosureForm(await (await owner(action,{visibility:"public"})).text());
+  const old = await preview();
+  const revision = (await (await owner(edit+"?section=details")).text()).match(/name="revision" value="(\d+)"/)[1];
+  responseCode(await owner(edit,{name:"周静宜",story:"暂不公开的故事",revision}),303);
+  const retry = await owner(action,old);
+  responseCode(retry,409);
+  responseCode(await visitor(path),404);
+  assert.match(await retry.text(),/这次没有公开空间/);
+  const current = await preview();
+  responseCode(await owner(action,current),303);
+  responseCode(await visitor(path),200);
+  responseCode(await owner(action,{visibility:"private"}),303);
+  responseCode(await owner(action,current),409);
+  responseCode(await visitor(path),404);
 });

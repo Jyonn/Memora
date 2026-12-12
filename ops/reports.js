@@ -23,7 +23,7 @@ try {
   } else {
     db.exec("BEGIN IMMEDIATE");
     try {
-      if (!db.prepare("UPDATE spaces SET visibility='private' WHERE id=?").run(id).changes) throw new Error("Space not found.");
+      if (!db.prepare("UPDATE spaces SET visibility='private',scope_revision=scope_revision+1 WHERE id=?").run(id).changes) throw new Error("Space not found.");
       db.prepare("INSERT OR IGNORE INTO restrictions VALUES(?,?)").run(id,Date.now());
       const {changes} = db.prepare("DELETE FROM invites WHERE space=?").run(id);
       db.exec("COMMIT");
