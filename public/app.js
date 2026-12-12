@@ -1,4 +1,29 @@
 const historyPage = document.querySelector("[data-history-recheck]");
+const tabDraftPrefix = "memora:tab-memory:v1:";
+let sharedBrowser;
+try { if (typeof BroadcastChannel==="function") sharedBrowser = new BroadcastChannel("memora-browser-access"); } catch { /* Optional browser capability. */ }
+function clearBrowserDrafts() {
+  try {
+    for (let i=sessionStorage.length-1;i>=0;i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(tabDraftPrefix)) sessionStorage.removeItem(key);
+    }
+  } catch { /* Closing the tabs is still advised. */ }
+}
+if (document.querySelector("[data-cleared-browser]")) {
+  clearBrowserDrafts();
+  sharedBrowser?.postMessage("cleared");
+}
+sharedBrowser?.addEventListener("message",event=>{
+  if (event.data!=="cleared") return;
+  clearBrowserDrafts();
+  if (historyPage) {
+    document.dispatchEvent(new Event("memora-browser-cleared"));
+    historyPage.hidden = true;
+    document.title = "念归";
+    location.replace("/");
+  }
+});
 if (historyPage) {
   const historyMessage = document.querySelector("[data-history-message]");
   function shelterHistory() {
@@ -76,6 +101,7 @@ if (draft) {
   draft.addEventListener("input",update);
   draft.addEventListener("submit",event=>{ if (!event.defaultPrevented) finish(); });
   draft.addEventListener("draftconfirmed",finish);
+  document.addEventListener("memora-browser-cleared",finish);
   draft.querySelector("[data-discard-draft]")?.addEventListener("click",finish);
   update();
 }
@@ -653,7 +679,6 @@ if (lightForm && typeof XMLHttpRequest === "function") {
 }
 
 const memoryForm = document.querySelector("[data-memory-form]");
-const tabDraftPrefix = "memora:tab-memory:v1:";
 try {
   for (let i=sessionStorage.length-1;i>=0;i--) {
     const key = sessionStorage.key(i);
@@ -677,6 +702,7 @@ if (memoryForm && typeof XMLHttpRequest === "function") {
   const audience = document.querySelector("[data-memory-audience]");
   let tabKey, expires = 0, expireTimer;
   const beforeExit = event => { event.preventDefault(); event.returnValue = true; };
+  document.addEventListener("memora-browser-cleared",()=>window.removeEventListener("beforeunload",beforeExit));
   let active = false;
   if (tabDraft) {
     try {

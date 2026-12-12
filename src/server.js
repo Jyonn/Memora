@@ -197,7 +197,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (localPhoto) res.setHeader("Content-Security-Policy",contentPolicy.replace("img-src 'self';","img-src 'self' blob:;"));
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,sharedDevice:path!=="/shared-device"&&Boolean(email||visitor||lightBrowser),
         publicShare:allowed?publicShare:undefined}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
@@ -528,6 +528,21 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         issue(sessionName,"",0);
         if (current[loginFlowName]) issue(loginFlowName,"",0);
         return go("/");
+      }
+      if (path === "/shared-device") {
+        if (method!=="POST") return html("离开共享设备",view.sharedDevice());
+        const data = await getForm();
+        if (data.get("confirm")!=="yes") return html("离开共享设备",view.sharedDevice({error:"尚未确认，没有清除浏览器访问权限。"}),400);
+        const flow = cookieToken(current[loginFlowName]), oauth = cookieToken(current[oauthName]);
+        db.transaction(()=>{
+          if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
+          if (browser) db.run("DELETE FROM grants WHERE visitor=?",browser);
+          if (flow) db.run("DELETE FROM login_flows WHERE digest=?",digest(flow));
+          if (oauth) db.run("DELETE FROM frienden_attempts WHERE digest=?",digest(oauth));
+        });
+        for (const name of [sessionName,visitorName,lightName,loginFlowName,oauthName]) issue(name,"",0);
+        email = "";
+        return html("已清除浏览器访问权限",view.sharedDevice({finished:true}));
       }
       if (path === "/account/security" || path === "/account/security/end-others") {
         if (!email) return go("/login");

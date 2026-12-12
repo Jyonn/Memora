@@ -24,7 +24,7 @@ const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZ
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 const archiveRetention = policy => policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
@@ -36,7 +36,7 @@ export function layout(title, body, {email, index = false, home = false, support
     '<meta property="og:url" content="'+h(publicShare.address)+'"><meta property="og:description" content="'+description+'">' : "";
   const environment = rehearsal ? "私有验收 · 请勿使用真实资料 · 数据不会保留" : pilot ? "封闭试用 · 空间仅向受邀亲友开放" : "";
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
-    (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
+    (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(sharedDevice?'<a href="/shared-device">离开共享设备</a>':'')+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
 export function home({email} = {}) {
@@ -103,6 +103,15 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
 export function accountSecurity(email,others,message,error) {
   return page("我的念归","账号安全","管理念归的登录状态，不改变纪念空间的访问范围。",
     notice(message)+notice(error,"error")+'<p class="quiet">当前账号：'+h(email)+'</p><div class="prose"><h2>其他浏览器的登录</h2><p>'+ (others?"还有 "+others+" 个其他登录会话。":"目前没有其他登录会话。")+'同一个设备上的多个浏览器也可能分别登录。</p>'+ (others?'<details class="danger"'+(error?' open':'')+'><summary>让其他浏览器退出</summary><p>其他浏览器要重新验证后才能管理空间。当前浏览器会保留登录，访客邀请和已保存的内容不受影响。</p>'+form("/account/security/end-others",hidden("confirm","yes")+button("确认退出其他浏览器","danger-button"),"class=\"stack\"")+'</details>':"")+'</div><div class="page-actions">'+link("/spaces","回到我的空间","outline","back")+'</div>',"narrow");
+}
+
+export function sharedDevice({finished=false,error}={}) {
+  return finished ? page("共享设备","已清除这个浏览器的访问权限","念归已退出登录，并清除了这个浏览器持有的邀请访问权限。",
+    '<p class="quiet" data-cleared-browser>请关闭留有念归页面、回忆草稿或邀请消息的标签页。这不会撤回已提交的回忆，不能删除截图、下载或聊天里的原邀请。</p>'+
+    '<div class="page-actions">'+link("/","回到念归","outline","back")+'</div>',"narrow") :
+    page("共享设备","离开共享设备？","如果接下来还有别人使用这个浏览器，可以结束这里的登录和受邀访问。",
+      notice(error,"error")+'<div class="prose"><p>请先处理其他标签页中未保存的内容。清除后，仍打开的纪念页或管理页可能会自动关闭。</p><p>这不会让其他设备退出，也不会撤销之前发出的邀请。用原邀请仍可重新进入。</p><p>已提交的回忆会保留。清除后，这个浏览器不能再通过「我的回忆」撤回它们，如有需要，请联系空间负责人。</p></div>'+
+      form("/shared-device",hidden("confirm","yes")+'<div class="page-actions">'+button("清除本浏览器访问权限","danger-button")+link("/privacy","先不清除","outline")+'</div>','class="stack"'),"narrow");
 }
 
 export function handoverProof(request,error) {

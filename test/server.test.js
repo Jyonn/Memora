@@ -163,6 +163,40 @@ test("ending other browser sessions does not revoke family visitor invitations",
   responseCode(await guest(invite),200);
 });
 
+test("leaving a shared browser clears its server grants without revoking the shared invitation",async t=>{
+  const {client,outbox,url}=await setup(t);
+  const owner=client(), guest=client(), other=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"共享设备验收"})).split("/edit")[0];
+  const memorial=base.replace("/spaces/","/m/");
+  const invite=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const admitted=await guest(invite,{});
+  responseCode(admitted,303);
+  const old=admitted.headers.getSetCookie()[0].split(";")[0];
+  responseCode(await other(invite,{}),303);
+  responseCode(await leaveMemory(guest,memorial,{memory:"留下的合成回忆"}),303);
+  const confirmation=await guest("/shared-device");
+  assert.match(await confirmation.text(),/不会撤销之前发出的邀请/);
+  responseCode(await guest("/shared-device",{}),400);
+  responseCode(await guest("/shared-device",{confirm:"yes"},{source:"https://outside.example"}),403);
+  responseCode(await guest(memorial),200);
+  const shut=await guest("/shared-device",{confirm:"yes"});
+  responseCode(shut,200);
+  assert.equal(shut.headers.get("cache-control"),"no-store");
+  assert.equal(shut.headers.getSetCookie().length,5);
+  assert.ok(shut.headers.getSetCookie().every(value=>/Max-Age=0; HttpOnly; SameSite=Lax; Secure$/.test(value)));
+  assert.match(await shut.text(),/已清除这个浏览器的访问权限/);
+  responseCode(await fetch(url+memorial,{headers:{Cookie:old}}),404);
+  responseCode(await guest(memorial),404);
+  responseCode(await other(memorial),200);
+  responseCode(await guest(invite,{}),303);
+  assert.doesNotMatch(await (await guest(memorial)).text(),/留下的合成回忆/);
+  assert.match(await (await owner(base+"/edit?section=moderation")).text(),/留下的合成回忆/);
+  responseCode(await owner("/shared-device",{confirm:"yes"}),200);
+  responseCode(await owner(base+"/edit"),404);
+});
+
 test("visitor writes recheck invitation and session rights after waiting for the form body",{timeout:15000},async t=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-slow-visitor-"));
   const dbPath = join(dir,"memora.sqlite");
