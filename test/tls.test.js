@@ -46,12 +46,14 @@ async function launchNginx(t, {dir, port, upstream, key, crt}) {
     .replaceAll("MEMORA_DOMAIN","127.0.0.1")
     .replaceAll("127.0.0.1:4173",`127.0.0.1:${upstream}`)
     .replace("/var/www/acme",`"${dir}"`)
-    .replace("/var/log/nginx/memora-error.log",`"${join(dir,"site-error.log")}"`);
+    .replaceAll("/var/log/nginx/memora-error.log",`"${join(dir,"site-error.log")}"`);
   for (const sub of ["body","proxy","fastcgi","uwsgi","scgi"]) await mkdir(join(dir,sub));
   await writeFile(join(dir,"nginx.conf"),`pid nginx.pid;
 error_log stderr;
 events {}
 http {
+  access_log parent-access.log combined;
+  error_log parent-error.log info;
   client_body_temp_path body;
   proxy_temp_path proxy;
   fastcgi_temp_path fastcgi;
@@ -76,7 +78,11 @@ http {
       const redirect = await fetch(`http://127.0.0.1:${http}/example`,{redirect:"manual",signal:AbortSignal.timeout(1000)});
       assert.equal(redirect.status,308);
       assert.equal(redirect.headers.get("location"),"https://127.0.0.1/example");
-      return;
+      return {http,readLogs:async()=>{
+        const files=await Promise.all(["parent-access.log","parent-error.log","site-error.log"].map(file=>
+          readFile(join(dir,file),"utf8").catch(error=>{if (error.code==="ENOENT") return "";throw error;})));
+        return [...files,errors];
+      }};
     }
     await delay(30);
   }
@@ -127,10 +133,11 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   let otp = "";
   const email = "family@example.org";
   const app = createApp({origin,webOrigin:pages,webInviteReading:true,secret:"local-https-fixture-secret",trustProxy:true,stage,support:"support@example.org",policy:{operator:"演练单位 & 家人",backupDays:30},
+    ...(nginx?{frienden:{clientId:"memora",authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",fetch:()=>assert.fail("An unbound callback must not contact Frienden")}}:{}),
     pilotOrganizers:new Set([email]),sendCode:(_email,code)=>{otp=code;}});
   appPort = await run(app.server);
   t.after(async()=>{await close(app.server);app.close();});
-  if (nginx) await launchNginx(t,{dir,port,upstream:appPort,key,crt});
+  const nginxSite=nginx?await launchNginx(t,{dir,port,upstream:appPort,key,crt}):null;
   function agent() {
     const jar = new Map();
     return (path,data,options={}) => new Promise((resolve,reject)=>{
@@ -157,6 +164,28 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
     });
   }
   const owner=agent(), guest=agent(), stranger=agent();
+  if (nginxSite) {
+    const code="synthetic_callback_code_never_log", state="synthetic_callback_state_never_log";
+    const callback="/auth/frienden/callback?code="+code+"&state="+state;
+    const counted=[];
+    const observe=req=>{if (req.url.startsWith("/auth/frienden/callback")) counted.push(true);};
+    app.server.on("request",observe);
+    const insecure=await fetch("http://127.0.0.1:"+nginxSite.http+callback,{redirect:"manual",signal:AbortSignal.timeout(2000)});
+    assert.equal(insecure.status,400);
+    assert.equal(insecure.headers.has("location"),false);
+    assert.doesNotMatch(await insecure.text(),new RegExp(code+"|"+state));
+    assert.equal(counted.length,0);
+    const secure=await stranger(callback);
+    app.server.off("request",observe);
+    assert.equal(counted.length,1);
+    assert.equal(secure.status,400);
+    assert.equal(secure.headers["referrer-policy"],"no-referrer");
+    assert.equal(secure.headers["cache-control"],"no-store");
+    assert.equal(secure.headers["set-cookie"],undefined);
+    assert.match(secure.body,/这次登录未能继续/);
+    assert.doesNotMatch(secure.body,new RegExp(code+"|"+state));
+    assert.ok((await nginxSite.readLogs()).every(log=>!log.includes(code)&&!log.includes(state)),"Callback query was written to a proxy log");
+  }
   let proxyIp;
   app.server.prependOnceListener("request",req=>{ proxyIp=req.headers["x-real-ip"]; });
   assert.equal((await owner("/healthz",undefined,{headers:{"X-Real-IP":"192.0.2.9"}})).body.trim(),"ok");
