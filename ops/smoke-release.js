@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
+import { strFromU8, unzipSync } from "fflate";
 import { packageRelease } from "./package-release.js";
 
 const run = promisify(execFile);
@@ -49,6 +50,15 @@ async function assertUpgrade(get, database, fixture) {
   assert.equal(photo.headers.get("content-type"),"image/webp");
   assert.equal(Buffer.from(await photo.arrayBuffer()).subarray(0,4).toString(),"RIFF");
   await check(path+"/photo/oldFixturePhoto1?size=preview",{},404);
+  const exportPath = "/spaces/"+fixture.space+"/export";
+  await check(exportPath,visitor,404);
+  const archive = await get(exportPath,{headers:owner});
+  assert.equal(archive.status,200);
+  assert.equal(archive.headers.get("cache-control"),"no-store");
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  assert.match(strFromU8(files["index.html"]),/念归离线纪念册/);
+  assert.match(strFromU8(files["index.html"]),/这段旧回忆仍待家人审核/);
+  assert.ok(files["photos/oldFixturePhoto1.webp"]);
   const db = new DatabaseSync(database,{readOnly:true});
   try {
     assert.equal(db.prepare("SELECT id FROM installation WHERE slot=1").get().id,fixture.installation);

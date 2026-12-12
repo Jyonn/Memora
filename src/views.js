@@ -337,7 +337,7 @@ export function manage(s, options) {
       (photos.length?(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
-    data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
+    data:()=>'<p>备份包含故事、照片和回忆（含待审核）。解压后打开 <code>index.html</code>，无需登录就能阅读离线纪念册。</p><p class="quiet">下载的文件不受邀请权限保护，也不会随空间更新，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
       '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除会立即关闭空间、照片链接和所有邀请。没有恢复期，念归会在后台清理空间资料。</p><p class="quiet">'+archiveRetention(policy)+'念归不会从中恢复已删除的空间。你或亲友另外保存的副本不会随之删除。</p>'+
       form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("删除空间（不可撤回）","danger-button"),'class="stack"')+'</details>',
   };

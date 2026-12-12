@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
+import { archivePage } from "./archive.js";
 import { openStore, purgeDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { DeliveryError, makeMailer } from "./mail.js";
@@ -588,8 +589,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               entries[file] = image;
               return {...photo,file};
             });
-          const memories = db.all("SELECT author,body,approved,created FROM memories WHERE space=? ORDER BY created",id);
+          const memories = db.all("SELECT author,body,approved,created FROM memories WHERE space=? ORDER BY created,id",id);
           entries["memorial.json"] = strToU8(JSON.stringify({version:1,space:details,photos,memories},null,2));
+          entries["index.html"] = strToU8(archivePage(details,photos,memories,now));
           entries["readme.txt"] = strToU8(exportText(details,photos,memories));
           const zip = zipSync(entries,{level:0});
           res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
@@ -1006,6 +1008,7 @@ function receiptFor(id,browser) { return digest(id+":"+browser); }
 
 function exportText(space, photos, memories) {
   return [
+    "念归离线纪念册：解压全部文件后，双击 index.html 可一起查看故事、照片和回忆。","",
     space.name,space.years,"","生平故事",space.story || "（未填写）","",
     "照片",...photos.map(p=>p.file+"  "+(p.caption||"无说明")),"",
     "留言",...memories.flatMap(m=>[m.author+" · "+chinaDay(m.created)+(m.approved?"":" · 待审核"),m.body,""]),
