@@ -54,9 +54,14 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
   const fileStatus = photoForm.querySelector("[data-selection-status]");
   const uploadStatus = photoForm.querySelector("[data-upload-status]");
   const uploadError = photoForm.querySelector("[data-upload-error]");
+  const review = photoForm.querySelector("[data-upload-review]");
   const progress = photoForm.querySelector("[data-upload-progress]");
   const oneCaption = photoForm.querySelector(".single-caption");
+  const albumCountLabel = document.querySelector("[data-album-count-label]");
+  const emptyAlbumHint = document.querySelector("[data-album-empty]");
+  const submitLabel = submit.textContent;
   let active;
+  let confirmationPending = false;
   let currentFiles = [];
   photoForm.classList.add("photo-upload-enhanced");
   const fileKey = file => [file.name,file.size,file.lastModified].join(":");
@@ -116,20 +121,32 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     renderSelection();
   });
   function lockSelection(disabled) {
-    for (const control of details.querySelectorAll("input, button")) control.disabled = disabled;
+    for (const input of details.querySelectorAll("input")) input.readOnly = disabled;
+    for (const button of details.querySelectorAll("button")) {
+      button.hidden = confirmationPending;
+      button.disabled = disabled;
+    }
   }
   const unlock = () => {
     active = undefined;
-    picker.disabled = false;
+    picker.disabled = confirmationPending;
     submit.disabled = false;
-    lockSelection(false);
+    submit.textContent = confirmationPending ? "重试同一批照片" : submitLabel;
+    lockSelection(confirmationPending);
     progress.hidden = true;
     progress.removeAttribute("value");
     uploadStatus.textContent = "";
   };
-  const uncertain = "没有收到保存结果。请先用另一个标签页打开相册确认，再决定是否重试。";
-  const failed = message => {
+  const uncertain = "暂时无法确认这批照片是否已保存。照片和说明仍在这里，再次上传同一批不会重复添加。";
+  const failed = (message, pending = confirmationPending, offerReview = pending) => {
+    confirmationPending = pending;
     unlock();
+    picker.closest("label").hidden = pending;
+    photoForm.querySelector("#photo-formats").hidden = pending;
+    if (emptyAlbumHint) emptyAlbumHint.hidden = pending;
+    if (albumCountLabel) albumCountLabel.textContent = pending ? "上次打开时已保存" : "相册已保存";
+    fileStatus.textContent = (pending ? "等待确认 · " : "已选 ") + currentFiles.length + " 张照片";
+    review.hidden = !offerReview;
     uploadError.textContent = message;
     uploadError.hidden = false;
     uploadError.focus();
@@ -165,14 +182,18 @@ if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "fu
     });
     request.addEventListener("load", () => {
       const path = request.response?.location;
-      if (request.status===201 && typeof path==="string" && /^\/spaces\/[A-Za-z\d_-]{16}\/edit\?section=photos&done=photo&added=[1-6]$/.test(path)) {
+      if ([200,201].includes(request.status) && typeof path==="string" && /^\/spaces\/[A-Za-z\d_-]{16}\/edit\?section=photos&done=(?:photo|photoReceived)&added=[1-6]$/.test(path)) {
         location.assign(path);
+      } else if (request.status===404 || request.status===403) {
+        failed(request.response?.error || "现在不能管理此相册。如需确认上一次上传，请重新打开相册或请负责人核对。",confirmationPending,true);
       } else {
-        failed(request.response?.error || (request.status===413?"所选照片超过上传大小限制，请分批上传。":uncertain));
+        const message = request.response?.error || (request.status===413?"所选照片超过上传大小限制，请分批上传。":"");
+        const pending = !message || (confirmationPending && request.status!==400 && request.status!==413);
+        failed(message || uncertain,pending,pending || request.status===409);
       }
     });
-    request.addEventListener("error",()=>failed(uncertain));
-    request.addEventListener("timeout",()=>failed(uncertain));
+    request.addEventListener("error",()=>failed(uncertain,true));
+    request.addEventListener("timeout",()=>failed(uncertain,true));
     request.send(payload);
   });
   window.addEventListener("pageshow", e => { if (e.persisted) unlock(); });

@@ -7,7 +7,7 @@ import { strToU8, zipSync } from "fflate";
 import { openStore, purgeDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { DeliveryError, makeMailer } from "./mail.js";
-import { photoLimits, preparePhotos } from "./photos.js";
+import { checkPhotoTicket, photoLimits, photoProof, photoQueue, photoTicket, preparePhotos } from "./photos.js";
 import { privateDatabaseFile, runtimeConfig } from "./runtime.js";
 import { currentDraft, saveDraft, discardDraft } from "./story-drafts.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
@@ -31,6 +31,7 @@ const feedback = {
   saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
   revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
   access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",
+  photoReceived:"本批上传已确认，不会重复添加。下方是相册的当前内容。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   photoMoved:"照片顺序已保存。", photoOrderChanged:"相册顺序已变化。请核对目前顺序后再移动。",
@@ -197,6 +198,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
         photos:section==="photos"?listPhotos(s.id):[],
+        uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
         cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
         pending:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=0 ORDER BY created,id",s.id):[],
         approved:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id",s.id):[],
@@ -240,7 +242,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
-        db.run("DELETE FROM memory_submissions WHERE expires<=?",now);
+        for (const table of ["memory_submissions","photo_uploads"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -540,7 +542,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         function selectedInvite() {
           return db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteAction[1],id,Date.now());
         }
-        const uploadJson = action==="photos" && req.headers.accept==="application/json";
+        const upload = action==="photos" || action==="photos/upload";
+        const uploadJson = upload && req.headers.accept==="application/json";
         function uploadReply(status,payload) {
           res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
@@ -597,7 +600,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             draft:section==="details"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000),version:bounded(form,"draft_version",16)}:undefined,
             draftRevision:section==="details"?bounded(form,"revision",12):undefined,
             inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
-            photoCaption:action==="photos"?bounded(form,"caption",240):undefined,
+            photoCaption:upload?bounded(form,"caption",240):undefined,
             photoDraft:photoAction?.[2]==="caption"?{id:photoAction[1],caption:bounded(form,"caption",240)}:undefined,
           },err.status);
         };
@@ -688,28 +691,51 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!result) return notFound();
           return result==="revoked" ? after("revoked") : management(s,{section,status:"",fresh:result},operation==="show"?200:201);
         }
-        if (action==="photos") {
-          limit("upload",email,30,3600000,now);
+        if (upload) {
           const nPhotos = () => db.get("SELECT count(*) n FROM photos WHERE space=?",id).n;
-          if (nPhotos()>=photoLimits.album) throw new InputError("相册最多保存 24 张照片。");
+          const finish = (count,replayed = false) => {
+            const destination = edit+"?section=photos&done="+(replayed?"photoReceived":"photo")+"&added="+count;
+            return uploadJson ? uploadReply(replayed?200:201,{location:destination}) : go(destination);
+          };
+          const noAccess = () => uploadJson ? uploadReply(404,{error:"现在不能管理此相册。如需确认上一次上传，请重新打开相册或请负责人核对。"}) : notFound();
           const type = req.headers["content-type"] || "";
           if (!type.startsWith("multipart/form-data;")) throw new InputError("请选择照片后再上传。");
           if (conversions>=2) throw new InputError("正在处理其他照片，请稍后再试。",503);
           conversions++;
-          let clean;
+          let clean, ticket, proof;
+          function earlierUpload() {
+            if (!ticket) return null;
+            if (ticket.expires<=Date.now()) throw new InputError("本批上传的确认期限已过。请先查看相册，再决定是否重新上传。",409);
+            const prior = db.get("SELECT content_proof,count FROM photo_uploads WHERE space=? AND digest=?",id,ticket.key);
+            if (prior && !equals(prior.content_proof,proof)) throw new InputError("先前版本已保存，这次改动没有保存。请在相册中核对照片和说明。",409);
+            return prior;
+          }
           try {
             const bytes = await readBody(req,photoLimits.batchBytes+131072);
             let data;
             try { data = await new Response(bytes,{headers:{"Content-Type":type}}).formData(); }
             catch { throw new InputError("读不到照片，请重新选择后上传。"); }
             form = new URLSearchParams({caption:String(data.get("caption")||"")});
-            if (!stillAuthorized()) return notFound();
-            clean = await preparePhotos(data,photoLimits.album-nPhotos());
+            if (!stillAuthorized()) return noAccess();
+            const raw = data.get("upload_ticket");
+            if (raw!==null || action==="photos/upload") ticket = checkPhotoTicket(raw,secret,id,digest(session),Date.now());
+            const queue = photoQueue(data);
+            if (ticket) {
+              proof = await photoProof(queue,secret,ticket.key);
+              if (!stillAuthorized()) return noAccess();
+              const prior = earlierUpload();
+              if (prior) return finish(prior.count,true);
+            }
+            limit("upload",email,30,3600000,Date.now());
+            if (queue.length>photoLimits.album-nPhotos()) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
+            clean = await preparePhotos(queue);
           }
           finally { conversions--; }
-          if (!stillAuthorized()) return notFound();
-          db.transaction(()=>{
+          if (!stillAuthorized()) return noAccess();
+          const result = db.transaction(()=>{
             if (!stillAuthorized()) throw new InputError("协管权限已失效。",403);
+            const prior = earlierUpload();
+            if (prior) return {count:prior.count,replayed:true};
             const existing = db.get("SELECT count(*) AS total, max(created) AS latest, max(coalesce(position,created)) AS last_position, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
             if (existing.total+clean.length>photoLimits.album) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
             const timestamp = Math.max(Date.now(),(existing.latest||0)+1);
@@ -718,10 +744,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               db.run("INSERT INTO photos(id,space,caption,image,created,cover,position) VALUES(?,?,?,?,?,?,?)",photoId,id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0,(existing.last_position??0)+index+1);
               if (preview) db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,preview);
             }
+            if (ticket) db.run("INSERT INTO photo_uploads VALUES(?,?,?,?,?)",id,ticket.key,proof,clean.length,ticket.expires);
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
+            return {count:clean.length,replayed:false};
           });
-          const destination = edit+"?section=photos&done=photo&added="+clean.length;
-          return uploadJson ? uploadReply(201,{location:destination}) : go(destination);
+          return finish(result.count,result.replayed);
         }
         if (photoAction) {
           const [,photoId,operation] = photoAction;

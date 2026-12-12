@@ -97,6 +97,12 @@ function initialize(db) {
       photo TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
       image BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS photo_uploads (
+      space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      digest TEXT NOT NULL, content_proof TEXT NOT NULL, count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 6),
+      expires INTEGER NOT NULL, PRIMARY KEY(space,digest)
+    );
+    CREATE INDEX IF NOT EXISTS photo_upload_expiry ON photo_uploads(expires);
     CREATE TABLE IF NOT EXISTS reports (
       id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
       reason TEXT NOT NULL, created INTEGER NOT NULL

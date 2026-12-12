@@ -32,7 +32,24 @@ async function open(t) {
     ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
     : await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",headless:true,timeout:10000});
   t.after(()=>browser.close());
-  return {browser,origin,outbox};
+  function dropNextPostReply(path) {
+    return new Promise(resolve=>{
+      function intercept(req,res) {
+        if (req.method!=="POST" || req.url!==path) return;
+        app.server.off("request",intercept);
+        // Send headers but truncate the body after the application commits.
+        res.setHeader("Connection","close");
+        res.setHeader("Content-Length","4096");
+        const end = res.end.bind(res);
+        res.end = () => {
+          resolve(res.statusCode);
+          return end("{");
+        };
+      }
+      app.server.prependListener("request",intercept);
+    });
+  }
+  return {browser,origin,outbox,dropNextPostReply};
 }
 
 async function checkLayout(page) {
@@ -79,7 +96,7 @@ async function checkLargeText(page, label) {
 const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
-  const {browser,origin,outbox} = await open(t);
+  const {browser,origin,outbox,dropNextPostReply} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   const family = await familyContext.newPage();
   const friend = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
@@ -205,8 +222,26 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"窗边的枝叶");
   assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");
   assert.equal(await family.getByLabel("第 3 张说明 · 选填").count(),0);
+  const dropped = dropNextPostReply(memorial.replace("/m/","/spaces/")+"/photos/upload");
   await family.getByRole("button",{name:"上传照片"}).click();
-  await family.getByRole("status").filter({hasText:"已保存 2 张照片"}).waitFor();
+  const uncertainty = family.getByRole("alert").filter({hasText:"暂时无法确认这批照片是否已保存"});
+  await uncertainty.waitFor();
+  assert.equal(await dropped,201);
+  assert.equal(await uncertainty.evaluate(message=>message===document.activeElement),true);
+  assert.equal(await family.getByLabel("第 2 张说明 · 选填").inputValue(),"家里的饭桌");
+  assert.equal(await family.getByLabel("第 2 张说明 · 选填").isEditable(),false);
+  assert.equal(await family.getByLabel("选择照片").isVisible(),false);
+  assert.equal(await family.getByText("相册是空的。",{exact:false}).isVisible(),false);
+  const [review] = await Promise.all([family.context().waitForEvent("page"),family.getByRole("link",{name:"在新标签页核对相册"}).click()]);
+  await review.locator(".managed-photos > li").filter({hasText:"家里的饭桌"}).waitFor();
+  assert.equal(await review.locator(".managed-photos > li").count(),2);
+  await review.close();
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"album-receipt-retry-mobile.png"),fullPage:true});
+  await family.getByRole("button",{name:"重试同一批照片"}).click();
+  await family.getByRole("status").filter({hasText:"不会重复添加"}).waitFor();
+  assert.equal(await family.locator(".managed-photos > li").count(),2);
   const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
   await secondPhoto.getByRole("button",{name:"上移：家里的饭桌"}).click();
   await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
@@ -310,15 +345,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("link",{name:"写一段回忆",exact:true}).click();
   assert.match(friend.url(),/#write$/);
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
-  const action = origin+memorial+"/memory";
   await friend.waitForLoadState("domcontentloaded");
-  await friend.route(action,async route=>{
-    const response = await route.fetch();
-    assert.equal(response.status(),200);
-    await route.abort();
-  },{times:1});
+  const droppedMemory = dropNextPostReply(memorial+"/memory");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.getByRole("alert").filter({hasText:"没有确认这段回忆"}).waitFor();
+  assert.equal(await droppedMemory,200);
   assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我还记得她温好的茶。");
   await friend.getByLabel("你记得的事").fill("我想改成这句话。");
   await friend.getByRole("button",{name:"提交给家人"}).click();

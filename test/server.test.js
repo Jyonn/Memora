@@ -11,6 +11,7 @@ import { openStore, purgeDeletedSpaces } from "../src/store.js";
 import { digest, token } from "../src/security.js";
 import { releaseConfig } from "../src/release.js";
 import { DeliveryError } from "../src/mail.js";
+import { photoTicket } from "../src/photos.js";
 import sharp from "sharp";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -26,10 +27,11 @@ export async function setup(t, options = {}) {
   t.after(async ()=>{ await new Promise((done)=>app.server.close(done)); app.close(); });
   function client() {
     const cookies = new Map();
-    return async (path, body, {source = options.origin || origin, method = body === undefined ? "GET" : "POST"} = {}) => {
+    return async (path, body, {source = options.origin || origin, method = body === undefined ? "GET" : "POST", accept} = {}) => {
       const headers = {};
       if (cookies.size) headers.Cookie = [...cookies.entries()].map((pair)=>pair.join("=")).join("; ");
       if (method==="POST") headers.Origin = source;
+      if (accept) headers.Accept = accept;
       const payload = body instanceof FormData ? body : body!==undefined ? new URLSearchParams(body) : undefined;
       const response = await fetch(url+path,{method,body:payload,headers,redirect:"manual"});
       for (const cookie of response.headers.getSetCookie()) {
@@ -628,6 +630,65 @@ test("album batches are atomic and ordered; only the owner can edit or remove an
   responseCode(await owner(remove,{remove:"yes"}),303);
   responseCode(await owner(media[0]),404);
   assert.match(await (await owner(read)).text(),new RegExp('class="memorial-print".*'+media[1]));
+});
+
+test("a photo batch can be confirmed again without duplicates, even when the album is full", async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-upload-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close(); return rm(temp,{force:true,recursive:true});});
+  const owner = client(), otherSession = client(), guest = client(), email = addresses[0];
+  const signIn = async browser => {
+    responseCode(await browser("/login/send",{email}),200);
+    const session = await browser("/login/verify",{email,code:outbox.get(email)});
+    responseCode(session,303);
+    return session.headers.getSetCookie()[0].match(/^__Host-memora_session=([^;]+)/)[1];
+  };
+  const session = await signIn(owner);
+  await signIn(otherSession);
+  const edit = location(await owner("/spaces",{name:"相册上传确认"})).split("?")[0];
+  const action = edit.replace(/\/edit$/,"/photos/upload");
+  const space = edit.split("/")[2];
+  const getTicket = async () => (await (await owner(edit+"?section=photos")).text()).match(/name="upload_ticket" value="([^"]+)"/)[1];
+  const ticket = await getTicket();
+  const png = await sharp({create:{width:30,height:24,channels:3,background:"#bdc"}}).png().toBuffer();
+  const batch = (key = ticket, caption = "雨后的庭院", bytes = png) => {
+    const data = new FormData();
+    if (key) data.set("upload_ticket",key);
+    data.set("photo",new Blob([bytes],{type:"image/png"}),"garden.png");
+    data.set("caption.0",caption);
+    return data;
+  };
+  const json = {accept:"application/json"};
+  responseCode(await guest(action,batch(),json),404);
+  responseCode(await otherSession(action,batch(),json),400);
+  responseCode(await owner(action,batch(""),json),400);
+  const expired = photoTicket("test-secret",space,digest(session),Date.now()-25*60*60*1000);
+  const stale = await owner(action,batch(expired),json);
+  responseCode(stale,409);
+  assert.match((await stale.json()).error,/确认期限已过/);
+  const duplicate = await Promise.all([owner(action,batch(),json),owner(action,batch(),json)]);
+  assert.deepEqual(duplicate.map(r=>r.status).sort(),[200,201]);
+  const responses = await Promise.all(duplicate.map(r=>r.json()));
+  assert.ok(responses.some(result=>result.location.endsWith("done=photoReceived&added=1")));
+  assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,1);
+  assert.equal(db.get("SELECT scope_revision FROM spaces WHERE id=?",space).scope_revision,2);
+  for (const changed of [batch(ticket,"修改后的说明"),batch(ticket,"雨后的庭院",Buffer.from("different bytes"))]) {
+    const conflict = await owner(action,changed,json);
+    responseCode(conflict,409);
+    assert.match((await conflict.json()).error,/先前版本已保存，这次改动没有保存/);
+  }
+  for (let i=1;i<24;i++) db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",token(12),space,"",png,i);
+  const replayed = await owner(action,batch());
+  responseCode(replayed,303);
+  assert.match(await (await owner(location(replayed))).text(),/不会重复添加/);
+  assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,24);
+  const original = db.get("SELECT id FROM photos WHERE space=? AND cover=1",space).id;
+  responseCode(await owner(action.replace("/upload","/"+original+"/delete"),{remove:"yes"}),303);
+  responseCode(await owner(action,batch(),json),200);
+  assert.equal(db.get("SELECT count(*) n FROM photos WHERE space=?",space).n,23);
+  assert.equal(db.get("SELECT id FROM photos WHERE id=?",original),undefined);
 });
 
 test("invite sharing preserves the same secret and expiry without expanding access", async(t)=>{

@@ -1,31 +1,56 @@
+import { createHmac } from "node:crypto";
 import sharp from "sharp";
-import { field, InputError } from "./security.js";
+import { digest, equals, field, InputError, token } from "./security.js";
 
 export const photoLimits = Object.freeze({
   album:24, batch:6, fileBytes:8*1024*1024, batchBytes:24*1024*1024,
 });
 
-export async function preparePhotos(data, available) {
+const ticketLifetime = 24*60*60*1000;
+const sign = (secret, prefix, fields) => createHmac("sha256",secret).update(JSON.stringify([prefix,...fields])).digest("hex");
+
+export function photoTicket(secret, space, sessionKey, now) {
+  const expires = now+ticketLifetime, nonce = token(12);
+  return [expires,nonce,sign(secret,"photo-ticket-v1",[space,sessionKey,expires,nonce])].join(".");
+}
+
+export function checkPhotoTicket(raw, secret, space, sessionKey, now) {
+  const parts = typeof raw==="string" && raw.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f\d]{64})$/);
+  const expires = Number(parts?.[1]);
+  if (!parts || expires>now+ticketLifetime || !equals(parts[3],sign(secret,"photo-ticket-v1",[space,sessionKey,expires,parts[2]]))) {
+    throw new InputError("这次上传标识无效，请重新打开相册。");
+  }
+  if (expires<=now) throw new InputError("本批上传的确认期限已过。请先查看相册，再决定是否重新上传。",409);
+  return {key:digest(raw),expires};
+}
+
+export async function photoProof(queue, secret, key) {
+  const ordered = [];
+  for (const {file,caption} of queue) ordered.push([digest(Buffer.from(await file.arrayBuffer())),caption]);
+  return sign(secret,"photo-batch-v1",[key,ordered]);
+}
+
+export function photoQueue(data) {
   const files = data.getAll("photo").filter(file=>!(file instanceof File) || file.size || file.name);
   if (!files.length) throw new InputError("请选择至少一张照片。");
   if (files.length>photoLimits.batch) throw new InputError("一次最多可选 6 张照片，本次没有保存任何照片。");
-  if (files.length>available) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
   if (files.some(value=>!(value instanceof File))) throw new InputError("收不到选中的照片，请重新选择。");
   if (files.reduce((size,file)=>size+file.size,0)>photoLimits.batchBytes) {
     throw new InputError("一批照片总计不能超过 24 MB，本次没有保存任何照片。",413);
   }
-  const queue = files.map((file,i)=>{
+  return files.map((file,i)=>{
+    const label = "第 "+(i+1)+" 张（"+file.name.slice(0,75)+"）";
+    if (!file.size || file.size>photoLimits.fileBytes) throw new InputError(label+"是空文件或超过 8 MB，本次没有保存任何照片。");
     const fallback = files.length===1 ? data.get("caption") : "";
     const text = data.get("caption."+i) ?? fallback;
-    return { file, caption:field(new URLSearchParams({caption:String(text||"")}),"caption",{max:120,label:"第 "+(i+1)+" 张的说明"}) };
+    return { file, label, caption:field(new URLSearchParams({caption:String(text||"")}),"caption",{max:120,label:"第 "+(i+1)+" 张的说明"}) };
   });
+}
+
+export async function preparePhotos(queue) {
   const cleaned = [];
   // Decode sequentially; a batch is written only after all images have passed.
-  for (const [index,{file,caption}] of queue.entries()) {
-    const label = "第 "+(index+1)+" 张（"+file.name.slice(0,75)+"）";
-    if (!file.size || file.size>photoLimits.fileBytes) {
-      throw new InputError(label+"是空文件或超过 8 MB，本次没有保存任何照片。");
-    }
+  for (const {file,caption,label} of queue) {
     let image, preview, format;
     try {
       const source = sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:40000000,failOn:"error"});

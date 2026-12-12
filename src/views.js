@@ -319,22 +319,22 @@ function workspaceTeam({team,teamProof,restricted},base) {
 }
 
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft,role,policy,uploadTicket} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base,s.visibility),
-    photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
-      (photos.length<24?form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-formats"')+
+    photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
+      (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-formats"')+
       '<p class="quiet photo-formats" id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG；只改文件名不会转换格式。</p>'+
       '<p class="notice error" hidden tabindex="-1" data-upload-error role="alert"></p>'+
       '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><ol data-selection-list></ol></div>'+
       '<div class="single-caption">'+input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"',"此处仅用于单张上传。")+'</div>'+
-      '<div class="page-actions">'+button("上传照片","primary")+'<span class="quiet" data-upload-status role="status"></span></div>'+
+      '<div class="page-actions">'+button("上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+      (photos.length?(photos.length>1?'<p class="quiet">用「上移」或「下移」调整亲友看到的顺序，封面不会随之改变。</p>':"")+photoList(photos,memorial,{base,photoDraft}):'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
