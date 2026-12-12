@@ -71,6 +71,54 @@ test("the separate web origin can sign in and create a private space with the ex
   assert.equal((await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin,Cookie:cookie}})).status,401);
 });
 
+test("the Pages story editor is owner-only, compare-and-save, and never touches private drafts",async t=>{
+  const webOrigin="https://www.example.org", dir=await mkdtemp(join(tmpdir(),"memora-web-story-"));
+  const dbPath=join(dir,"memora.sqlite");
+  const {client,outbox,url}=await setup(t,{webOrigin,dbPath});
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const owner=client(), helper=client();
+  async function signIn(browser,email) {
+    await browser("/login/send",{email});
+    return (await browser("/login/verify",{email,code:outbox.get(email)})).headers.getSetCookie()[0].split(";")[0];
+  }
+  const ownerCookie=await signIn(owner,addresses[0]), helperCookie=await signIn(helper,addresses[1]);
+  const id=location(await owner("/spaces",{name:"合成正文",story:"初稿"})).split("/")[2];
+  const db=openStore(dbPath);
+  try {
+    const now=Date.now();
+    db.run("INSERT INTO story_drafts VALUES(?,?,?,?,?,?,?,?)",addresses[0],id,token(12),1,"未发布的姓名","","未发布的私人正文",now+600000);
+    db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),id,addresses[0],addresses[1],now,now+600000,"unused",now);
+    const endpoint="/api/v1/spaces/"+id+"/story";
+    const read=(cookie="",source=webOrigin)=>fetch(url+endpoint,{headers:{Origin:source,Cookie:cookie}});
+    const save=(state,story,cookie=ownerCookie)=>fetch(url+endpoint+"/save",{method:"POST",headers:{Origin:webOrigin,Cookie:cookie},
+      body:new URLSearchParams({name:state.name,years:state.years,story,revision:state.revision,story_scope:state.proof,draft_version:"any"})});
+    responseCode(await read(),401);
+    responseCode(await read(helperCookie),404);
+    responseCode(await read(ownerCookie,"https://unrelated.example.org"),403);
+    const reply=await read(ownerCookie);
+    assert.equal(reply.headers.get("cache-control"),"no-store");
+    const old=await reply.json();
+    assert.equal(old.story,"初稿");
+    assert.equal(old.hasDraft,true);
+    assert.doesNotMatch(JSON.stringify(old),/未发布/);
+    responseCode(await save(old,"协管不能保存",helperCookie),404);
+    assert.equal((await (await save(old,"另处保存的版本")).json()).story,"另处保存的版本");
+    const retry=await save(old,"另处保存的版本");
+    responseCode(retry,200);
+    const conflict=await save(old,"留在旧标签页的版本");
+    responseCode(conflict,409);
+    const latest=(await conflict.json()).current;
+    assert.equal(latest.story,"另处保存的版本");
+    db.run("UPDATE spaces SET visibility='public' WHERE id=?",id);
+    const changed=await save(latest,"填写后的故事");
+    responseCode(changed,409);
+    const reviewed=(await changed.json()).current;
+    assert.match(reviewed.audience,/公开|所有人/);
+    assert.equal((await (await save(reviewed,"填写后的故事")).json()).story,"填写后的故事");
+    assert.equal(db.get("SELECT story FROM story_drafts WHERE scope=?",id).story,"未发布的私人正文");
+  } finally {db.close();}
+});
+
 test("Pages invite preview does not disclose the memorial and acceptance binds the existing visitor cookie",async t=>{
   const webOrigin="https://www.example.org";
   const dir=await mkdtemp(join(tmpdir(),"memora-reading-"));

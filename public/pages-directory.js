@@ -49,6 +49,11 @@ if (directory) {
       const manage=link(path,shared?"打开协管空间":"管理","button outline");
       manage.setAttribute("aria-label",(shared?"打开协管空间":"管理")+"："+record.name);
       item.append(information,manage);
+      if (!shared) {
+        const story=link("/story/#"+record.id,"编辑故事","button quiet-button");
+        story.setAttribute("aria-label","编辑故事："+record.name);
+        item.append(story);
+      }
       list.append(item);
       items.push({item,words:normalize(record.name)+" "+normalize(years)});
     }

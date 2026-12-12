@@ -109,6 +109,18 @@ export function pagesDirectory(api) {
     link(api+"/spaces","打开原管理目录","quiet-button")+link(api+"/shared-device","离开共享设备","quiet-button")+'</div></div>',"dashboard");
 }
 
+export function pagesStory(api) {
+  return authFolio("整理纪念故事","可以从一个名字、一件小事开始。不用一次写完。",
+    '<div data-pages-story data-api="'+h(api)+'"><p class="quiet" role="status" data-story-status>正在核对管理权限。</p>'+
+    '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
+    '<form method="post" class="stack" hidden><p class="quiet" data-story-audience></p>'+fields({})+
+    '<details class="saved-copy" hidden data-story-conflict><summary>核对服务器已保存的版本</summary><dl><dt>名字</dt><dd data-current="name"></dd><dt>年份</dt><dd data-current="years"></dd><dt>故事</dt><dd data-current="story"></dd></dl>'+
+    '<div class="page-actions"><button class="button outline" type="button" data-use-current>改用已保存的版本</button><label><input type="checkbox" data-confirm-version> 我已核对，使用我的版本</label></div></details>'+
+    '<div class="page-actions">'+button("保存修改","primary","arrow")+'</div></form>'+
+    '<p hidden class="quiet" data-story-draft>还有一份仅自己可见的私人草稿。这次保存不会覆盖它。</p>'+
+    '<div class="page-actions"><a class="button outline" hidden data-story-full>打开完整管理页</a>'+link("/spaces/","返回我的纪念空间","quiet-button")+'</div></div>');
+}
+
 export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false, expired=false, syntheticCode, syntheticEmails}) {
   const tail = hidden("next",next)+hidden("continue_in_browser","yes");
   const dev = rehearsal ? '<small class="quiet">请使用验收邮箱，不会发送真实邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";

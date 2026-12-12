@@ -169,7 +169,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
     const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album|access))?$/);
-    const route = reading?[["light","memory"].includes(reading[3])?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+    const editing = url.pathname.match(/^\/api\/v1\/spaces\/([A-Za-z\d_-]{16})\/story(\/save)?$/);
+    const route = editing?[editing[2]?"POST":"GET","/api/space-story"]:
+      reading?[["light","memory"].includes(reading[3])?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
@@ -277,6 +279,26 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       const owner = s.owner===email;
       const scope = db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)?"restricted":pilot?"private":s.visibility;
       return {owner,scope,proof:creationProof(secret,["memory-audience-v1",s.id,s.owner,owner,scope])};
+    }
+    function storyScope(s) {
+      return db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)?"restricted":s.visibility;
+    }
+    function storyState(s) {
+      const scope=storyScope(s);
+      return {name:s.name,years:s.years,story:s.story,revision:s.revision,audience:view.storyAudience(scope),
+        proof:storyAudienceProof(secret,s.id,session,scope),hasDraft:Boolean(currentDraft(db,email,s.id))};
+    }
+    function updateStory(s,data,{discardSavedDraft=false}={}) {
+      const entered=choose(data), value={...entered,story:entered.story.replace(/\r\n?/g,"\n")};
+      const raw=data.get("revision")||"", revision=/^\d{1,12}$/.test(raw)?Number(raw):0;
+      const scope=storyScope(s), audienceProof=storyAudienceProof(secret,s.id,session,scope);
+      const contentChanged=revision!==s.revision, audienceChanged=!equals(data.get("story_scope")||"",audienceProof);
+      const same=revision>0&&revision<=s.revision&&value.name===s.name&&value.years===s.years&&value.story===s.story.replace(/\r\n?/g,"\n");
+      if (!same&&(contentChanged||audienceChanged)) return {contentChanged,audienceChanged,scope,audienceProof,value,
+        error:(audienceChanged?"请先重新核对正文的可见范围。":"")+(contentChanged?"这段时间里，另一处操作保存了新版本。":"")+"你的输入仍在下面，尚未覆盖任何内容。"};
+      if (!same) db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=?",value.name,value.years,value.story,s.id,email);
+      if (discardSavedDraft&&!audienceChanged&&!contentChanged) discardDraft(db,email,s.id,data.get("draft_version"));
+      return null;
     }
     function memoryComposer(s) {
       const audience=memoryAudience(s);
@@ -455,6 +477,25 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
       if (email && !enrolled(email)) email = "";
+      if (editing) {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const [,id]=editing;
+        const denied=()=>apiReply(404,{error:"现在无法管理这个空间。请返回我的纪念空间。"});
+        if (!email) return apiReply(401,{error:"请先登录念归。"});
+        const initial=spaceById(id);
+        if (roleFor(initial)!=="owner") return denied();
+        if (method==="GET") return apiReply(200,storyState(initial));
+        const data=await getForm();
+        const result=db.transaction(()=>{
+          const live=spaceById(id);
+          if (roleFor(live)!=="owner"||!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return null;
+          const conflict=updateStory(live,data);
+          return {conflict,current:storyState(conflict?live:spaceById(id))};
+        });
+        if (!result) return denied();
+        if (result.conflict) return apiReply(409,{error:result.conflict.error,current:result.current});
+        return apiReply(200,result.current);
+      }
       if (reading) {
         res.setHeader("Referrer-Policy","no-referrer");
         const [,id,photoId,action]=reading, s=spaceById(id);
@@ -1168,32 +1209,14 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         }
         if (action==="edit") {
           const data = await managementForm();
-          const entered = choose(data);
-          const value = {...entered,story:entered.story.replace(/\r\n?/g,"\n")};
-          const rawRevision = data.get("revision") || "";
-          const revision = /^\d{1,12}$/.test(rawRevision)?Number(rawRevision):0;
-          const result = db.transaction(()=>{
+          const result=db.transaction(()=>{
             if (!stillAuthorized()) return "gone";
-            const scope = db.get("SELECT 1 FROM restrictions WHERE space=?",id)?"restricted":s.visibility;
-            if (revision>0 && revision<=s.revision && value.name===s.name && value.years===s.years &&
-                value.story===s.story.replace(/\r\n?/g,"\n")) {
-              if (revision===s.revision && equals(data.get("story_scope")||"",storyAudienceProof(secret,id,session,scope))) discardDraft(db,email,id,data.get("draft_version"));
-              return "saved";
-            }
-            const contentChanged = revision!==s.revision;
-            const audienceProof = storyAudienceProof(secret,id,session,scope);
-            const audienceChanged = !equals(data.get("story_scope")||"",audienceProof);
-            if (contentChanged || audienceChanged) return {contentChanged,audienceChanged,scope,audienceProof};
-            db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=?",value.name,value.years,value.story,id,email);
-            discardDraft(db,email,id,data.get("draft_version"));
-            return "saved";
+            return updateStory(s,data,{discardSavedDraft:true});
           });
           if (result==="gone") return notFound();
-          if (typeof result==="object") {
+          if (result) {
             if (!stillAuthorized()) return notFound();
-            const {contentChanged,audienceChanged,scope,audienceProof} = result;
-            const error = (audienceChanged?"请先重新核对正文的可见范围。":"")+
-              (contentChanged?"这段时间里，另一处操作保存了新版本。":"")+"你的输入仍在下面，尚未覆盖任何内容。";
+            const {contentChanged,audienceChanged,scope,audienceProof,error,value}=result;
             if (storyJson) return managementReply(409,{error,
               ...(contentChanged?{current:{name:s.name,years:s.years,story:s.story,revision:s.revision}}:{}),
               ...(audienceChanged?{audience:view.storyAudience(scope),proof:audienceProof}:{})});

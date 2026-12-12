@@ -1383,6 +1383,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const requestsToPages=[];
   const consentPath="/fixture/frienden";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
+    "/story/":"story/index.html","/pages-story.js":"pages-story.js",
     "/device-cleared/":"device-cleared/index.html","/pages-device.js":"pages-device.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
@@ -1637,6 +1638,41 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(page);
   await checkLargeText(page,"Pages directory");
   await checkAccessibility(page);
+  assert.equal(await page.getByRole("link",{name:"编辑故事：合成协管",exact:true}).count(),0);
+  const storyPage=webOrigin+"/story/#"+id, deniedEditor=await visitorContext.newPage();
+  await deniedEditor.goto(storyPage);
+  await deniedEditor.getByRole("alert").filter({hasText:"请先登录"}).waitFor();
+  assert.equal(await deniedEditor.getByLabel("想留下的故事 · 选填").isVisible(),false);
+  await deniedEditor.close();
+  const backupDraft=openStore(dbPath);
+  try {backupDraft.run("INSERT INTO story_drafts VALUES(?,?,?,?,?,?,?,?)",email,id,token(12),1,"尚未发布的名字","","仅保存在后端的私人草稿",Date.now()+600000);}
+  finally {backupDraft.close();}
+  const ownerTab=await page.context().browser().newContext();
+  await ownerTab.addCookies(await page.context().cookies());
+  const concurrentEditor=await ownerTab.newPage();
+  await page.getByRole("link",{name:"编辑故事：Pages 合成纪念",exact:true}).click();
+  const textbox=page.getByLabel("想留下的故事 · 选填");
+  await textbox.waitFor();
+  assert.equal(page.url(),storyPage);
+  await page.getByText("还有一份仅自己可见的私人草稿。",{exact:false}).waitFor();
+  assert.equal(await page.getByText("仅保存在后端的私人草稿",{exact:true}).count(),0);
+  await checkLargeText(page,"Pages story editor");
+  await checkAccessibility(page);
+  await concurrentEditor.goto(storyPage);
+  await concurrentEditor.getByLabel("想留下的故事 · 选填").fill("另一个页面已经保存的故事。");
+  await concurrentEditor.getByRole("button",{name:"保存修改"}).click();
+  await concurrentEditor.getByRole("status").filter({hasText:"修改已保存"}).waitFor();
+  await textbox.fill("家属明确选择保留的故事。");
+  await page.getByRole("button",{name:"保存修改"}).click();
+  await page.getByRole("alert").filter({hasText:"另一处操作保存了新版本"}).waitFor();
+  assert.equal(await textbox.inputValue(),"家属明确选择保留的故事。");
+  await page.getByText("另一个页面已经保存的故事。",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"核对后保存"}).isEnabled(),false);
+  await page.getByRole("checkbox",{name:"我已核对，使用我的版本"}).check();
+  await page.getByRole("button",{name:"核对后保存"}).click();
+  await page.getByRole("status").filter({hasText:"修改已保存"}).waitFor();
+  await ownerTab.close();
+  await page.getByRole("link",{name:"返回我的纪念空间"}).click();
   const updated=openStore(dbPath);
   try { updated.run("DELETE FROM collaborations WHERE space=?",collaboratorSpace); }
   finally { updated.close(); }
