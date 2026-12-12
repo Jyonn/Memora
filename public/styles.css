@@ -305,8 +305,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .auth-choice { margin-block: 1.6rem; padding-block: 1rem; border-top: 1px solid var(--line); }
 .auth-choice .quiet { margin-block: .65rem; }
 @media (prefers-reduced-motion: no-preference) {
-  .archive-copy, .archive-images { animation: arrive .65s cubic-bezier(.2,.75,.22,1) both; }
+  .archive-copy { animation: settle .65s cubic-bezier(.2,.75,.22,1) both; }
+  .archive-images { animation: arrive .65s cubic-bezier(.2,.75,.22,1) both; }
   .archive-images { animation-delay: .09s; }
+  @keyframes settle { from { transform: translateY(9px); } to { transform: none; } }
   @keyframes arrive { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 }
 @media (max-width: 62rem) {
