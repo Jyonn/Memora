@@ -56,7 +56,9 @@ async function checkAccessibility(page) {
   assert.deepEqual(violations.map(({id,nodes})=>({id,targets:nodes.map(node=>node.target)})),[]);
 }
 
-test("responsive document and complete family-to-visitor workflow", {timeout:65000}, async(t)=>{
+const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
+
+test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
   const {browser,origin,outbox} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   const family = await familyContext.newPage();
@@ -216,6 +218,19 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   assert.equal(await family.getByLabel("复制这条邀请链接").inputValue(),invitation);
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"sharing-desktop.png"),fullPage:true});
+  const slowStart = Date.now();
+  let network;
+  if (slowMobile) {
+    assert.notEqual(process.env.BROWSER_ENGINE,"webkit","The throttled profile needs Chromium DevTools.");
+    network = await friend.context().newCDPSession(friend);
+    await network.send("Network.enable");
+    await network.send("Network.setCacheDisabled",{cacheDisabled:true});
+    await network.send("Network.emulateNetworkConditions",{
+      offline:false,latency:380,downloadThroughput:64000,uploadThroughput:24000,connectionType:"cellular3g",
+    });
+    friend.setDefaultTimeout(22000);
+    friend.setDefaultNavigationTimeout(25000);
+  }
   const entry = await friend.goto(invitation);
   assert.equal(await entry.headerValue("referrer-policy"),"strict-origin");
   assert.equal(await friend.getByText("周静宜",{exact:true}).count(),0);
@@ -241,6 +256,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   const firstPhoto = friend.getByRole("link",{name:"窗边的枝叶",exact:true});
   const preview = firstPhoto.locator("img");
   assert.match(await preview.getAttribute("src"),/\?size=preview$/);
+  if (network) {
+    await preview.scrollIntoViewIfNeeded();
+    await friend.waitForFunction(()=>[...document.querySelectorAll('.photo-grid img')].some(img=>img.complete&&img.naturalWidth>0));
+  }
   await firstPhoto.click();
   assert.doesNotMatch(await friend.locator(".contact-window img").getAttribute("src"),/\?size=preview/);
   const firstPrint = new URL(friend.url()).pathname.split("/").at(-1);
@@ -248,8 +267,12 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   assert.equal(await friend.getByRole("link",{name:"上一张",exact:true}).count(),0);
   await checkLayout(friend);
   await checkAccessibility(friend);
-  await friend.bringToFront();
-  await friend.keyboard.press("ArrowRight");
+  if (slowMobile) await friend.getByRole("link",{name:"下一张",exact:true}).click();
+  else {
+    await friend.locator('[data-album-turns][data-keyboard-ready="true"]').waitFor();
+    await friend.bringToFront();
+    await friend.keyboard.press("ArrowRight");
+  }
   await friend.getByText("第 2 张 / 共 2 张",{exact:true}).waitFor();
   assert.equal(await friend.getByRole("link",{name:"下一张",exact:true}).count(),0);
   await friend.screenshot({path:resolve(screenshots,"album-reading-mobile.png"),fullPage:true});
@@ -263,6 +286,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   assert.match(friend.url(),/#write$/);
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
   const action = origin+memorial+"/memory";
+  await friend.waitForLoadState("domcontentloaded");
   await friend.route(action,async route=>{
     const response = await route.fetch();
     assert.equal(response.status(),200);
@@ -278,6 +302,11 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
   await friend.getByRole("button",{name:"提交给家人"}).click();
   await friend.getByRole("status").filter({hasText:"不会重复保存"}).waitFor();
+  if (network) {
+    t.diagnostic("390px visitor flow with 380ms latency / 512 kbit/s down / 192 kbit/s up: "+(Date.now()-slowStart)+" ms (includes test assertions and screenshots)");
+    await network.send("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+    await network.detach();
+  }
   assert.equal(await friend.locator("#my-memories li").filter({hasText:"我还记得她温好的茶。"}).count(),1);
   await friend.getByText("待家人审核",{exact:true}).waitFor();
   assert.equal(await narrow.getByText("我还记得她温好的茶。",{exact:true}).count(),0);

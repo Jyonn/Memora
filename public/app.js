@@ -277,4 +277,5 @@ if (albumTurns) {
     const link = event.key==="ArrowLeft" ? albumTurns.querySelector("[data-album-previous]") : event.key==="ArrowRight" ? albumTurns.querySelector("[data-album-next]") : null;
     if (link) { event.preventDefault(); location.assign(link.href); }
   });
+  albumTurns.dataset.keyboardReady = "true";
 }
