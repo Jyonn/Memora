@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { album, albumSheet, home, layout, memorial, problem } from "../src/views.js";
+import { album, albumSheet, home, layout, memorial, pagesStart, problem } from "../src/views.js";
 import { example, examplePhotos, exampleMemories } from "../src/example.js";
 
 export const appHost = "https://api.memora.jyonn.space";
 const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-canal.webp","archive-canal-small.webp","archive-table.webp","evening-lamp.webp"];
 
-function routes(html,api) {
+function routes(html,api,enableStart) {
   return html.replace(/href="(\/[^"]*)"/g,(attribute,path)=>{
+    if (enableStart && path==="/login?next=create") return 'href="/start/?next=create"';
+    if (enableStart && path==="/login") return 'href="/start/"';
     if (/^\/(?:login|spaces|privacy)(?:[/?#]|$)/.test(path)) return 'href="'+api+path+'"';
     if (!/^\/example(?:\/|[?#]|$)/.test(path)) return attribute;
     const parts = path.match(/^([^?#]*)(.*)$/);
@@ -17,7 +19,7 @@ function routes(html,api) {
   });
 }
 
-export async function buildPages(output,{api=appHost}={}) {
+export async function buildPages(output,{api=appHost,enableStart=false}={}) {
   const url = new URL(api);
   if (url.origin!==api || (url.protocol!=="https:" && !(url.protocol==="http:"&&url.hostname==="127.0.0.1"))) throw new Error("Use a canonical HTTPS app origin.");
   const root = resolve(output);
@@ -35,11 +37,19 @@ export async function buildPages(output,{api=appHost}={}) {
     await put(file,bytes);
   }
   for (const file of assets) await put("assets/"+file,await source("assets/"+file));
-  const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,...options}),api));
+  const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,...options}),api,enableStart));
   await document("index.html","为想念留一处地方",home(),{index:true,home:true});
   await document("example/index.html","虚构示例",memorial(example,{example:true,photos:examplePhotos,memories:exampleMemories}),{reading:true});
   await document("example/album/index.html","相册 · 虚构示例",albumSheet(example,examplePhotos,{example:true}));
   for (const [index,photo] of examplePhotos.entries()) await document("example/album/"+photo.id+"/index.html","相册 · 虚构示例",album(example,examplePhotos,index,{example:true}));
+  if (enableStart) {
+    const script = await source("pages-start.js");
+    await put("pages-start.js",script);
+    const html = layout("开始 · 念归",pagesStart(api),{bundles}).replace("</head>",
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'self\'; img-src \'self\'; connect-src '+api+'; form-action \'none\'; base-uri \'none\'"><script src="/pages-start.js?v='+
+      createHash("sha256").update(script).digest("hex").slice(0,16)+'" defer></script></head>');
+    await put("start/index.html",routes(html,api,enableStart));
+  }
   await document("404.html","找不到页面",problem("这个页面暂时无法打开","如果你收到的是亲友邀请，请回到原消息，打开收到的完整链接。"));
   await put(".nojekyll","");
   await put("robots.txt","User-agent: *\nDisallow: /example/\n");
@@ -48,5 +58,5 @@ export async function buildPages(output,{api=appHost}={}) {
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
   const [output,...extra]=process.argv.slice(2);
   if (!output || extra.length) throw new Error("Usage: npm run build:pages -- NEW_OUTPUT_DIRECTORY");
-  await buildPages(output);
+  await buildPages(output,{enableStart:process.env.MEMORA_PAGES_START==="1"});
 }

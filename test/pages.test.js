@@ -34,3 +34,16 @@ test("Pages builds only public files and routes dynamic operations to the separa
   assert.match(example,/name="robots" content="noindex, nofollow"/);
   await assert.rejects(buildPages(output),{code:"EEXIST"});
 });
+
+test("interactive Pages entry is opt-in and trusts only the selected app origin",async t=>{
+  const parent=await mkdtemp(join(tmpdir(),"memora-pages-start-")), output=join(parent,"site");
+  t.after(()=>rm(parent,{recursive:true,force:true}));
+  await buildPages(output,{enableStart:true});
+  const home=await readFile(join(output,"index.html"),"utf8");
+  assert.match(home,/href="\/start\/\?next=create"/);
+  const start=await readFile(join(output,"start/index.html"),"utf8");
+  assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));
+  assert.ok(start.includes('href="'+appHost+'/login"'));
+  assert.match(start,/autocomplete="one-time-code"/);
+  assert.doesNotMatch(start,/SESSION_COOKIE|MAIL_API_KEY|creation_ticket|value="[^"]+@/);
+});

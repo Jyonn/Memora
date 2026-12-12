@@ -19,6 +19,46 @@ import { strFromU8, unzipSync } from "fflate";
 const addresses = ["family@example.org","another@example.org"];
 const origin = "https://memora.example.org";
 
+test("the separate web origin can sign in and create a private space with the existing session rules",async t=>{
+  const webOrigin="https://www.example.org";
+  const {client,outbox,url}=await setup(t,{webOrigin});
+  const web=client(), another=client();
+  const api=(browser,path,body)=>browser("/api/v1/"+path,body,{source:webOrigin});
+  const headers={Origin:webOrigin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"};
+  const preflight=await fetch(url+"/api/v1/spaces",{method:"OPTIONS",headers});
+  assert.equal(preflight.status,204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"),webOrigin);
+  assert.equal(preflight.headers.get("access-control-allow-credentials"),"true");
+  assert.equal((await fetch(url+"/api/v1/spaces",{method:"OPTIONS",headers:{...headers,"Access-Control-Request-Headers":"authorization"}})).status,403);
+  const unrelated=await web("/api/v1/login/send",{email:addresses[0]},{source:webOrigin+".invalid"});
+  assert.equal(unrelated.status,403);
+  assert.equal(unrelated.headers.get("access-control-allow-origin"),null);
+  assert.equal(outbox.size,0);
+  assert.equal((await web("/login/send",{email:addresses[0]},{source:webOrigin})).status,403);
+  assert.equal((await web("/api/v1/session")).status,403);
+  assert.equal((await fetch(url+"/api/v1/session",{headers:{Origin:webOrigin}})).status,200);
+  // The browser client sends Origin on cross-origin GET; the fixture adds it on POST only.
+  assert.equal((await api(another,"spaces",{name:"未登录不创建"})).status,401);
+  const sent=await api(web,"login/send",{email:addresses[0],next:"create"});
+  assert.equal(sent.status,200);
+  assert.match(sent.headers.getSetCookie()[0],/^__Host-memora_login=.*HttpOnly; SameSite=Lax; Secure$/);
+  assert.deepEqual(await sent.json(),{challenge:true,canVerify:true,wait:60});
+  assert.equal((await api(another,"login/verify",{code:outbox.get(addresses[0]),email:addresses[0]})).status,409);
+  const session=await api(web,"login/verify",{code:outbox.get(addresses[0]),email:"ignored@example.org"});
+  assert.deepEqual(await session.json(),{authenticated:true});
+  const cookie=session.headers.getSetCookie()[0].split(";")[0];
+  const fresh=await fetch(url+"/api/v1/spaces/new",{headers:{Origin:webOrigin,Cookie:cookie}});
+  assert.equal(fresh.headers.get("cache-control"),"no-store");
+  const {ticket}=await fresh.json();
+  const fields={name:"双域合成纪念",creation_ticket:ticket};
+  const created=await (await api(web,"spaces",fields)).json();
+  assert.match(created.location,/^\/spaces\/[A-Za-z\d_-]{16}\/edit\?done=made$/);
+  assert.deepEqual(await (await api(web,"spaces",fields)).json(),created);
+  const memorial=created.location.replace("/spaces/","/m/").split("/edit")[0];
+  assert.equal((await another(memorial)).status,404);
+  assert.match(await (await web(memorial)).text(),/双域合成纪念/);
+});
+
 export async function setup(t, options = {}) {
   const outbox = new Map();
   const app = createApp({origin,secret:"test-secret",sendCode:(email,value)=>outbox.set(email,value),...options});

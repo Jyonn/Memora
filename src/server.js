@@ -105,7 +105,7 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
+export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers}) {
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
   if (rehearsalCode && (!development || !rehearsal || !pilot || dbPath!==":memory:" || !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin) || frienden || trustProxy)) {
@@ -160,10 +160,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     db.run("INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END",bucket,now+period,now,now);
   }
 
+  const apiRoutes = {"/api/v1/session":["GET","/api/session"],"/api/v1/login/send":["POST","/login/send"],
+    "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"]};
   const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
-    const path = url.pathname;
+    const api = url.pathname.startsWith("/api/v1/");
+    const route = Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+    const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
     const session = cookieToken(current[sessionName]);
@@ -197,6 +201,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         publicShare:allowed?publicShare:undefined}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
+    function apiReply(code,payload) {
+      res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
+      return res.end(JSON.stringify(payload));
+    }
+    function browserLogin() {
+      const flow = cookieToken(current[loginFlowName]);
+      const row = flow && db.get("SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f LEFT JOIN codes c ON c.email=f.email AND c.expires>? WHERE f.digest=? AND f.expires>?",Date.now(),digest(flow),Date.now());
+      return row && enrolled(row.email)?row:null;
+    }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
     function signIn(address) {
       const raw = token();
@@ -332,11 +345,26 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return form;
     }
     try {
+      if (api) {
+        res.setHeader("Vary","Origin");
+        if (!route) return apiReply(404,{error:"接口不存在。"});
+        const source=req.headers.origin;
+        if (!source || (source!==origin && source!==webOrigin)) return apiReply(403,{error:"无法确认页面来源。"});
+        res.setHeader("Access-Control-Allow-Origin",source);
+        res.setHeader("Access-Control-Allow-Credentials","true");
+        if (method==="OPTIONS") {
+          const headers=String(req.headers["access-control-request-headers"]||"").toLowerCase().split(",").map(value=>value.trim()).filter(Boolean);
+          if (req.headers["access-control-request-method"]!==route[0] || headers.some(value=>value!=="content-type")) return apiReply(403,{error:"请求不受支持。"});
+          res.writeHead(204,{"Access-Control-Allow-Methods":route[0],"Access-Control-Allow-Headers":"Content-Type","Vary":"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"});
+          return res.end();
+        }
+        if (method!==route[0]) return apiReply(405,{error:"操作不受支持。"});
+      }
       if (method !== "HEAD" && method !== "GET" && method !== "POST") {
         res.setHeader("Allow","GET, HEAD, POST");
         throw new InputError("不支持此操作。",405);
       }
-      if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
+      if (!api && method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
         for (const table of ["codes","login_flows","sessions","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
@@ -349,6 +377,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
       if (email && !enrolled(email)) email = "";
+      if (path==="/api/session" && api) {
+        if (email) return apiReply(200,{authenticated:true});
+        const flow = browserLogin();
+        return apiReply(200,{authenticated:false,challenge:Boolean(flow),canVerify:Boolean(flow?.issued && flow.attempts<6),
+          wait:flow?.issued?Math.max(0,Math.ceil((flow.issued+60000-now)/1000)):0});
+      }
 
       if (method !== "POST" && Object.hasOwn(assets,path)) {
         const [file,type] = assets[path];
@@ -471,12 +505,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method === "POST" && ["/login/send","/login/verify"].includes(path)) {
         await getForm();
-        const next = form.get("next")==="create"?"create":"";
         const verify = path.endsWith("/verify");
+        if (api && email) return apiReply(200,{authenticated:true});
+        if (api && (verify || form.get("resend")==="yes")) {
+          const flow=browserLogin();
+          if (!flow) return apiReply(409,{error:"这次登录已失效。请重新填写邮箱。",restart:true});
+          form.set("email",flow.email);
+          form.set("next",flow.destination);
+        }
+        const next = form.get("next")==="create"?"create":"";
         const displayEmail = bounded(form,"email",254);
         renderError = (err) => {
           const row = verify ? db.get("SELECT issued,expires,attempts FROM codes WHERE email=?",displayEmail.trim().toLowerCase()) : null;
           const wait = row ? Math.max(0,Math.ceil((row.issued+60000-Date.now())/1000)) : 0;
+          if (api) return apiReply(err.status,{error:err.message,wait,canVerify:verify&&Boolean(row&&row.attempts<6&&row.expires>Date.now())});
           return html("登录",view.login({email:displayEmail,phase:verify?"verify":"",next,development,rehearsal,frienden:Boolean(frienden),error:err.message,wait,
             exhausted:verify && (!row || row.attempts>=6 || row.expires<=Date.now())}),err.status);
         };
@@ -488,6 +530,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (previous) {
             const wait = Math.ceil((previous.issued+60000-now)/1000);
             res.setHeader("Retry-After",String(wait));
+            if (api) return apiReply(429,{error:"刚刚已请求验证码，请稍等。",wait});
             return html("登录",view.login({email:address,phase:"verify",next,development,rehearsal,wait,error:"刚刚已请求验证码，请稍等。"}),429);
           }
           limit("send-email",address,5,60*60*1000,now);
@@ -501,7 +544,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               "暂时无法确认邮件是否发出。若稍后收到这封邮件，请忽略其中的验证码，再从这里重新发送。" :
               "验证码暂时发不出去。请稍后再试。",503);
           }
-          if (form.get("continue_in_browser")==="yes") {
+          if (api || form.get("continue_in_browser")==="yes") {
             const flow = token();
             const currentCode = db.get("SELECT 1 FROM codes WHERE email=? AND digest=? AND expires>?",address,hash,Date.now());
             if (currentCode) {
@@ -509,9 +552,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
               if (previousFlow) db.run("DELETE FROM login_flows WHERE digest=?",digest(previousFlow));
               db.run("INSERT INTO login_flows VALUES(?,?,?,?)",digest(flow),address,next,Date.now()+1000*loginFlowSeconds);
               issue(loginFlowName,flow,loginFlowSeconds);
+              if (api) return apiReply(200,{challenge:true,canVerify:true,wait:60});
               return go("/login/code"+(next?"?next=create":""));
             }
           }
+          if (api) return apiReply(409,{error:"这次登录未能继续。请稍后重新发送。"});
           return html("查看邮箱",view.login({email:address,phase:"verify",next,development,rehearsal,sent:true,wait:Math.max(0,Math.ceil((now+60000-Date.now())/1000))}));
         }
         limit("verify-ip",client,90,15*60*1000,now);
@@ -527,6 +572,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           signIn(address);
         });
         if (current[loginFlowName]) issue(loginFlowName,"",0);
+        if (api) return apiReply(200,{authenticated:true});
         return go(next ? "/spaces/new" : "/spaces");
       }
       if (method === "POST" && path === "/logout") {
@@ -664,7 +710,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         return joined==="joined" ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
       if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
-        if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
+        if (!email) return api ? apiReply(401,{error:"请先登录念归。"}) : go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
           const incoming = db.all("SELECT h.id,h.expires,h.sender FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now).filter(item=>enrolled(item.sender));
@@ -678,9 +724,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
           const expires = Date.now()+dayMs, nonce = token(12);
           const ticket = [expires,nonce,creationProof(secret,["create-ticket-v1",session,expires,nonce])].join(".");
+          if (api) return apiReply(200,{ticket,hasDraft:Boolean(stored)});
           return html("创建空间",view.create({stored,loaded,ticket,status:status(),...extra}),code);
         }
-        const createJson = path==="/spaces/create" && req.headers.accept==="application/json";
+        const createJson = path==="/spaces/create" && (api || req.headers.accept==="application/json");
         const draftJson = path==="/spaces/new/draft" && req.headers.accept==="application/json";
         function creationReply(code,payload) {
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
@@ -689,7 +736,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST") return path==="/spaces/new" ? creation() : notFound();
         if (path === "/spaces/new") return notFound();
         await getForm();
-        if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return notFound();
+        if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return api?apiReply(401,{error:"登录已失效。请先复制填写的内容，再登录。"}):notFound();
         renderError = (err) => createJson || draftJson ? creationReply(err.status,{error:err.message}) : creation({error:err.message,status:"",
           ticket:path==="/spaces/create"?bounded(form,"creation_ticket",100):undefined,
           entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
@@ -728,7 +775,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const id = token(12);
           db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,email,value.name,value.years,value.story,now);
           if (key) db.run("INSERT INTO space_creations VALUES(?,?,?,?)",key,contentProof,id,expiry);
-          discardDraft(db,email,"new",form.get("draft_version"));
+          if (!api) discardDraft(db,email,"new",form.get("draft_version"));
           return id;
         });
         const destination = "/spaces/"+id+"/edit?done=made";
@@ -1583,9 +1630,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (res.headersSent) return res.destroy();
       if (error instanceof InputError) {
         if (renderError) return renderError(error);
+        if (api) return apiReply(error.status,{error:error.message});
         return html("操作未完成",view.problem("操作未完成",error.message),error.status);
       }
       console.error("Request failed:",error.code || error.name);
+      if (api) return apiReply(500,{error:"服务遇到了一点问题。请稍后再试。"});
       return html("暂时无法打开",view.problem("暂时无法打开","服务遇到了一点问题。请稍后再试。"),500);
     }
   });
@@ -1606,12 +1655,12 @@ function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10
 function receiptFor(id,browser) { return digest(id+":"+browser); }
 
 function start(env) {
-  const {production,port,host,origin,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);
+  const {production,port,host,origin,webOrigin,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);
   process.umask(0o077);
   if (production) privateDatabaseFile(dbPath);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
   const mail = production ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
-  const app = createApp({dbPath,origin,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
+  const app = createApp({dbPath,origin,webOrigin,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
     trustProxy,
     sendCode:production?(to,value)=>mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
     notifyReport:production?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,

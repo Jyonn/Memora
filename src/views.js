@@ -71,6 +71,20 @@ function authFolio(title,intro,content) {
     '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候</span><span class="print-number">家庭底片 · No. 062</span></figcaption></figure></div>';
 }
 
+export function pagesStart(api) {
+  const feedback = '<p class="notice error" role="alert" tabindex="-1" hidden data-start-error></p><p class="quiet" role="status" data-start-status></p>';
+  return authFolio("为想念留个地方","用邮箱登录即可创建私密纪念空间，不用设置密码。",
+    '<div data-pages-start data-api="'+h(api)+'">'+feedback+
+    '<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>'+
+    '<form class="stack" hidden data-step="code">'+input("六位验证码","code","","inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required")+button("登入念归","primary")+
+    '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
+    '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
+    '<div class="page-actions">'+link(api+"/spaces","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
+    '<form class="stack" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+fields({})+
+    button("保存私密空间","primary","arrow")+'<p class="quiet" hidden data-server-draft>另有一份已保存的草稿。此次创建不会覆盖它。'+link(api+"/spaces/new?draft=open","打开原草稿","quiet-button")+'</p></form>'+
+    '<p class="form-help">'+link(api+"/login","改用原登录或友间入口","quiet-button")+'</p></div>');
+}
+
 export function login({email, phase, next, error, sent, development, rehearsal, frienden, canContinue, wait=0, exhausted=false, expired=false, syntheticCode, syntheticEmails}) {
   const tail = hidden("next",next)+hidden("continue_in_browser","yes");
   const dev = rehearsal ? '<small class="quiet">请使用验收邮箱，不会发送真实邮件。</small>' : development ? '<small class="quiet">当前是本地预览。验证码显示在运行服务的终端里，不会发送邮件。</small>' : "";

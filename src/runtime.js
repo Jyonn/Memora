@@ -40,6 +40,18 @@ export function runtimeConfig(env) {
   try { canonical = new URL(origin); }
   catch { throw new Error("APP_ORIGIN must be a canonical origin."); }
   if (canonical.origin!==origin || !["https:","http:"].includes(canonical.protocol)) throw new Error("APP_ORIGIN must be a canonical origin with no path.");
+  const webOrigin = env.WEB_ORIGIN || "";
+  if (webOrigin) {
+    let web;
+    try { web = new URL(webOrigin); } catch { throw new Error("WEB_ORIGIN must be one canonical origin."); }
+    if (web.origin!==webOrigin || webOrigin===origin ||
+        (web.protocol!=="https:" && (production || web.protocol!=="http:" || !loopback.has(web.hostname)))) {
+      throw new Error("WEB_ORIGIN must be one separate canonical HTTPS origin in production.");
+    }
+    if (production && (origin!=="https://api.memora.jyonn.space" || webOrigin!=="https://memora.jyonn.space")) {
+      throw new Error("Use the dedicated Memora web and API domains together in production.");
+    }
+  }
   const release = releaseConfig(env,canonical);
   const friendenId = env.FRIENDEN_CLIENT_ID;
   if (friendenId && !validFriendenClientId(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
@@ -63,6 +75,6 @@ export function runtimeConfig(env) {
     if (!/^[1-9]\d{0,2}$/.test(retention) || Number(retention)>365) throw new Error("Set BACKUP_MAX_RETENTION_DAYS to the verified maximum across all backup copies (1–365 days).");
     policy = {operator,backupDays:Number(retention)};
   }
-  return {production,port,host,origin,release,frienden,support,policy,
+  return {production,port,host,origin,webOrigin,release,frienden,support,policy,
     dbPath:resolve(env.DATABASE_PATH || "data/memora.sqlite"),trustProxy:production && env.TRUST_PROXY==="1"};
 }

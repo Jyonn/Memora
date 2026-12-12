@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
+import { createServer as httpServer } from "node:http";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,20 +15,26 @@ import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
 import { openStore } from "../src/store.js";
 import { digest, token } from "../src/security.js";
+import { buildPages } from "../ops/build-pages.js";
 
-async function open(t) {
+async function freePort() {
+  const probe = createServer().listen(0,"127.0.0.1");
+  await once(probe,"listening");
+  const port = probe.address().port;
+  await new Promise((finish)=>probe.close(finish));
+  return port;
+}
+
+async function open(t,{webOrigin}={}) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
   if (!port) {
-    const probe = createServer().listen(0,"127.0.0.1");
-    await once(probe,"listening");
-    port = probe.address().port;
-    await new Promise((finish)=>probe.close(finish));
+    port = await freePort();
   }
   const origin = "http://127.0.0.1:"+port;
   const outbox = new Map();
   const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
   const dbPath = resolve(tempDir,"app.sqlite");
-  const app = createApp({dbPath,origin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({dbPath,origin,webOrigin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{
@@ -1369,4 +1376,47 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
   assert.equal(await page.locator(".photo-grid a:target").getAttribute("id"),"print-"+photos[23]);
   await page.getByRole("link",{name:"返回纪念页"}).click();
   assert.equal(page.url(),address+"#album");
+});
+
+test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
+  const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
+  const files={"/":"index.html","/start/":"start/index.html","/app.js":"app.js","/pages-start.js":"pages-start.js","/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
+  const website=httpServer(async(req,res)=>{
+    const path=new URL(req.url,"http://127.0.0.1").pathname;
+    try {
+      const file=Object.hasOwn(files,path)?files[path]:null;
+      if (!file) {res.writeHead(404); return res.end();}
+      const content=await readFile(resolve(output,file));
+      const type=file.endsWith(".js")?"text/javascript":file.endsWith(".css")?"text/css":file.endsWith(".webp")?"image/webp":"text/html";
+      res.writeHead(200,{"Content-Type":type+"; charset=utf-8"});
+      res.end(content);
+    } catch {res.writeHead(500); res.end();}
+  });
+  website.listen(0,"127.0.0.1");
+  await once(website,"listening");
+  t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
+  const webOrigin="http://127.0.0.1:"+website.address().port;
+  const {browser,origin,outbox}=await open(t,{webOrigin});
+  await buildPages(output,{api:origin,enableStart:true});
+  const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  await page.goto(webOrigin);
+  await page.getByRole("link",{name:"创建纪念空间",exact:true}).click();
+  const email="pages@example.org";
+  await page.getByLabel("邮箱地址").fill(email);
+  await page.getByRole("button",{name:"发送登录验证码"}).click();
+  await page.getByLabel("六位验证码").waitFor();
+  await page.reload();
+  await page.getByLabel("六位验证码").fill(outbox.get(email));
+  await page.getByRole("button",{name:"登入念归"}).click();
+  await page.getByLabel("纪念的人 · 必填").fill("Pages 合成纪念");
+  await checkLayout(page);
+  await checkLargeText(page,"Static Pages create");
+  await checkAccessibility(page);
+  assert.deepEqual(await page.evaluate(()=>[sessionStorage.length,localStorage.length]),[0,0]);
+  await page.getByRole("button",{name:"保存私密空间"}).click();
+  await page.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  assert.equal(new URL(page.url()).origin,origin);
+  const outsider=await browser.newPage();
+  const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
+  assert.equal((await outsider.goto(memorial)).status(),404);
 });

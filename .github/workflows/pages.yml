@@ -24,6 +24,8 @@ jobs:
           node-version: "24"
       - run: node --test test/pages.test.js
       - run: npm run build:pages -- pages-output
+        env:
+          MEMORA_PAGES_START: '${{ vars.MEMORA_PAGES_START }}'
       - uses: actions/upload-pages-artifact@v4
         with:
           path: pages-output
