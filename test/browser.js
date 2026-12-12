@@ -1635,6 +1635,45 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await outsider.getByText("可翻阅的合成回忆 3",{exact:true}).count(),0);
   assert.equal(await draft.inputValue(),"翻阅亲友回忆时保留这一段草稿。");
   assert.equal(outsider.url(),reading);
+  const accessUrl=origin+"/api/v1/memorials/"+id+"/access";
+  const checkStarted=Promise.withResolvers(), rejectCheck=Promise.withResolvers();
+  t.after(rejectCheck.resolve);
+  await outsider.route(accessUrl,async route=>{
+    checkStarted.resolve();
+    await rejectCheck.promise;
+    await route.abort("internetdisconnected");
+  },{times:1});
+  await draft.focus();
+  await outsider.evaluate(()=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert.equal(await readingTitle.isVisible(),false);
+  assert.equal(observed.includes(accessUrl),false);
+  await outsider.evaluate(()=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value:false});
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    delete document.hidden;
+  });
+  await checkStarted.promise;
+  await outsider.getByRole("status").filter({hasText:"正在重新核对访问权限"}).waitFor();
+  assert.equal(await readingTitle.isVisible(),false);
+  assert.equal(await outsider.getByText("已经审核的合成回忆",{exact:true}).isVisible(),false);
+  assert.equal(await draft.isVisible(),false);
+  assert.equal(await outsider.locator(".pages-reading [data-reading-content] img:visible").count(),0);
+  assert.equal(await outsider.getByRole("link",{name:"打开完整纪念页"}).isVisible(),false);
+  assert.equal(observed.filter(url=>url===accessUrl).length,1);
+  rejectCheck.resolve();
+  await outsider.getByRole("alert").filter({hasText:"暂时无法确认访问权限"}).waitFor();
+  assert.equal(await readingTitle.isVisible(),false);
+  assert.equal(await draft.isVisible(),false);
+  const checkAgain=outsider.getByRole("button",{name:"重新核对访问权限"});
+  assert.equal(await checkAgain.evaluate(button=>button===document.activeElement),true);
+  await outsider.keyboard.press("Enter");
+  await readingTitle.waitFor();
+  assert.equal(await draft.inputValue(),"翻阅亲友回忆时保留这一段草稿。");
+  assert.equal(await draft.evaluate(field=>field===document.activeElement),true);
   await draft.fill("合成访客写下的回忆。🌿");
   await author.fill("合成访客");
   const lost=dropNextPostReply("/api/v1/memorials/"+id+"/memory");
@@ -1709,6 +1748,9 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(invitation);
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
   await light.waitFor();
+  const returning=await outsider.context().newPage();
+  await returning.goto(reading);
+  await returning.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   await draft.fill("这段未提交的文字留给自己复制。");
   await page.goto(sharing);
   await page.getByText("撤销这条邀请",{exact:true}).click();
@@ -1719,6 +1761,12 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.equal(await outsider.locator(".pages-reading img").count(),0);
   assert.equal(await outsider.getByLabel("你写的回忆").inputValue(),"这段未提交的文字留给自己复制。");
+  await returning.bringToFront();
+  await returning.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await returning.getByRole("alert").filter({hasText:"访问权限已结束"}).waitFor();
+  assert.equal(await returning.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  assert.equal(await returning.locator(".pages-reading img, .pages-reading textarea").count(),0);
+  await returning.close();
   assert.equal((await outsider.goto(invitation)).status(),404);
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();

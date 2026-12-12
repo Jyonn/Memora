@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking;
+  let pending, revision=0, imageUrls=new Set(), composer, albumView, loaded, checking, sheltered;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -20,7 +20,8 @@ if (reading) {
   function clear() {
     revision++;
     pending?.abort();
-    loaded=checking=undefined;
+    checking?.abort();
+    loaded=checking=sheltered=undefined;
     albumView?.dispose();
     albumView=undefined;
     composer?.dispose();
@@ -31,6 +32,7 @@ if (reading) {
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
     title.textContent="纪念空间";
+    retry.textContent="重新打开";
   }
   function fail(message) {
     status.textContent="";
@@ -38,7 +40,7 @@ if (reading) {
     error.hidden=retry.hidden=false;
   }
   function closeRestricted(message) {
-    const draft=composer?.draft();
+    const draft=sheltered?undefined:composer?.draft();
     clear();
     fail(message);
     if (draft && (draft.text.trim()||draft.author.trim())) {
@@ -540,9 +542,7 @@ if (reading) {
   }
   function render(data,id,controller,current) {
     const base=api+"/m/"+id;
-    title.textContent=data.name;
     original.href=base;
-    original.hidden=false;
     if (data.years) body.append(node("p",data.years,"years"));
     body.append(node("p","私密纪念空间","quiet"));
     if (data.cover&&idPattern.test(data.cover.id)) body.append(picture(data.cover,id,controller,current,true));
@@ -580,8 +580,28 @@ if (reading) {
     if (!validComposer(data.composer)) memories.append(link(base+(data.light?"#write":"#remember"),data.light?"写下回忆":"去点灯或写回忆","button outline"));
     body.append(memories);
     if (validComposer(data.composer)) body.append(writeMemory(data.composer,id,controller,current,base));
-    body.hidden=false;
+  }
+  function shelter() {
+    if (!loaded||sheltered) return;
+    const active=document.activeElement;
+    sheltered={position:scrollY,focus:body.contains(active)||active===original||active===title?active:null};
+    body.hidden=original.hidden=true;
+    title.textContent="纪念空间";
+    status.textContent="正在重新核对访问权限。";
+    error.hidden=retry.hidden=true;
+  }
+  function showReading() {
+    const resume=sheltered;
+    sheltered=undefined;
+    title.textContent=loaded.name;
+    body.hidden=original.hidden=false;
     status.textContent="";
+    error.hidden=retry.hidden=true;
+    retry.textContent="重新打开";
+    if (resume) {
+      if (resume.focus?.isConnected&&(document.activeElement===status||document.activeElement===document.body)) resume.focus.focus({preventScroll:true});
+      window.scrollTo(0,resume.position);
+    }
   }
   async function load({retrying=false}={}) {
     clear();
@@ -611,8 +631,9 @@ if (reading) {
       if (data.visibility==="public") {location.replace(api+"/m/"+id);return;}
       if (typeof data.name!=="string"||!Array.isArray(data.photos)||!Array.isArray(data.memories)) throw new Error("Invalid memorial");
       render(data,id,controller,current);
-      loaded=id;
-      focusResult(title);
+      loaded={id,name:data.name};
+      if (document.hidden) shelter();
+      else {showReading();focusResult(title);}
     } catch {
       if (current!==revision) return;
       clear();
@@ -620,20 +641,50 @@ if (reading) {
       focusResult(error);
     }
   }
-  async function recheckVisible() {
+  async function recheckVisible({retrying=false}={}) {
     if (document.hidden||!loaded||checking) return;
-    const current=revision, controller=pending;
-    const task=checking=request(loaded+"/access",controller);
+    shelter();
+    const current=revision, controller=checking=new AbortController();
+    error.hidden=retry.hidden=true;
+    status.textContent="正在重新核对访问权限。";
+    if (retrying||sheltered.focus) status.focus({preventScroll:true});
     try {
-      const response=await task;
-      if (current===revision&&response.status===404) {
+      const response=await request(loaded.id+"/access",controller);
+      if (current!==revision||controller.signal.aborted||document.hidden) return;
+      if (response.status===404) {
+        const moveFocus=document.activeElement===status;
         clear();
         fail("访问权限已结束。请重新打开亲友发来的邀请。");
+        if (moveFocus) error.focus();
+        return;
       }
-    } catch { /* Later requests still enforce access at the API. */ }
-    finally {if (checking===task) checking=undefined;}
+      if (response.status!==204) throw new Error("Access not confirmed");
+      const focusHeading=retrying&&!sheltered.focus&&document.activeElement===status;
+      showReading();
+      if (focusHeading) title.focus();
+    } catch {
+      if (current!==revision||controller.signal.aborted||document.hidden) return;
+      const moveFocus=document.activeElement===status;
+      fail("暂时无法确认访问权限。网络恢复后可重新核对，在此之前不会显示纪念内容。");
+      retry.textContent="重新核对访问权限";
+      if (moveFocus) retry.focus();
+    } finally {
+      if (checking===controller) checking=undefined;
+    }
   }
-  retry.addEventListener("click",()=>load({retrying:true}));
+  function visibilityChanged() {
+    if (document.hidden) {
+      checking?.abort();
+      checking=undefined;
+      shelter();
+    } else {
+      recheckVisible();
+    }
+  }
+  retry.addEventListener("click",()=>{
+    if (loaded&&sheltered) recheckVisible({retrying:true});
+    else load({retrying:true});
+  });
   const skip=document.querySelector('a.skip[href="#main"]'), main=document.querySelector("#main");
   skip?.addEventListener("click",event=>{
     event.preventDefault();
@@ -643,7 +694,7 @@ if (reading) {
   window.addEventListener("pagehide",clear);
   window.addEventListener("pageshow",event=>{if(event.persisted) load();});
   window.addEventListener("focus",recheckVisible);
-  document.addEventListener("visibilitychange",recheckVisible);
+  document.addEventListener("visibilitychange",visibilityChanged);
   document.addEventListener("memora-browser-cleared",()=>{
     clear();
     location.replace("/");
