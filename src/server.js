@@ -956,4 +956,9 @@ function start(env) {
   for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>app.server.close(()=>app.close()));
 }
 
-if (import.meta.url===pathToFileURL(process.argv[1]||".").href) start(process.env);
+if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
+  const options = process.argv.slice(2);
+  if (options.length && (options.length!==1 || options[0]!=="--production-only")) throw new Error("Unknown Memora startup option.");
+  if (options[0]==="--production-only" && process.env.NODE_ENV!=="production") throw new Error("This launch requires NODE_ENV=production.");
+  start(process.env);
+}

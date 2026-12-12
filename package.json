@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
+    "start:production": "node --env-file-if-exists=.env src/server.js --production-only",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "rehearse": "node ops/rehearse.js",
     "test": "node --test test/*.test.js",
@@ -23,6 +24,7 @@
     "check:config": "node --env-file-if-exists=.env ops/check-config.js",
     "check:frienden": "node ops/check-frienden.js",
     "check:mail": "node --env-file-if-exists=.env ops/check-mail.js",
+    "package:release": "node ops/package-release.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {
