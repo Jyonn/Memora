@@ -1081,6 +1081,44 @@ if (albumImage) {
   if (albumImage.complete && !albumImage.naturalWidth) unavailable();
   else if (!albumImage.complete) deadline = setTimeout(unavailable,15000);
 }
+function bindAlbumSwipe(surface,hint,turn,signal) {
+  if (!surface||!hint||!window.PointerEvent||!CSS.supports("touch-action","pan-y pinch-zoom")) return;
+  const pointers=new Set(), options={passive:true,signal};
+  let gesture;
+  const zoomed=()=> (window.visualViewport?.scale||1)>1.03;
+  const reset=()=>{pointers.clear();gesture=null;};
+  document.addEventListener("pointerdown",event=>{
+    if (event.pointerType!=="touch") return;
+    pointers.add(event.pointerId);
+    if (pointers.size!==1) {gesture=null;return;}
+    if (!surface.contains(event.target)||zoomed()||event.clientX<24||event.clientX>innerWidth-24) return;
+    gesture={id:event.pointerId,x:event.clientX,y:event.clientY,time:performance.now()};
+  },options);
+  document.addEventListener("pointermove",event=>{
+    if (!gesture||event.pointerId!==gesture.id) return;
+    const x=Math.abs(event.clientX-gesture.x), y=Math.abs(event.clientY-gesture.y);
+    if (zoomed()||(y>22&&y>x)) gesture=null;
+  },options);
+  document.addEventListener("pointerup",event=>{
+    pointers.delete(event.pointerId);
+    if (!gesture||event.pointerId!==gesture.id) return;
+    const start=gesture;
+    gesture=null;
+    const x=event.clientX-start.x, y=event.clientY-start.y;
+    if (zoomed()||performance.now()-start.time>750||Math.abs(x)<Math.max(48,2*Math.abs(y))) return;
+    turn(x<0?"next":"previous");
+  },options);
+  document.addEventListener("pointercancel",event=>{
+    pointers.delete(event.pointerId);
+    if (gesture?.id===event.pointerId) gesture=null;
+  },options);
+  window.addEventListener("pagehide",reset,options);
+  document.addEventListener("visibilitychange",reset,options);
+  signal?.addEventListener("abort",()=>{delete surface.dataset.swipeReady;hint.hidden=true;},{once:true});
+  surface.dataset.swipeReady="true";
+  hint.hidden=false;
+}
+
 if (albumTurns) {
   const neighbor = direction => albumTurns.querySelector("[data-album-"+direction+"]");
   document.addEventListener("keydown",event=>{
@@ -1091,38 +1129,8 @@ if (albumTurns) {
   albumTurns.dataset.keyboardReady = "true";
   const surface = document.querySelector("[data-album-swipe]");
   const hint = document.querySelector("[data-album-hint]");
-  if (surface && hint && window.PointerEvent && CSS.supports("touch-action","pan-y pinch-zoom")) {
-    const pointers = new Set();
-    let gesture;
-    const zoomed = () => (window.visualViewport?.scale || 1)>1.03;
-    document.addEventListener("pointerdown",event=>{
-      if (event.pointerType!=="touch") return;
-      pointers.add(event.pointerId);
-      if (pointers.size!==1) { gesture = null; return; }
-      if (!surface.contains(event.target) || zoomed() || event.clientX<24 || event.clientX>innerWidth-24) return;
-      gesture = {id:event.pointerId,x:event.clientX,y:event.clientY,time:performance.now()};
-    },{passive:true});
-    document.addEventListener("pointermove",event=>{
-      if (!gesture || event.pointerId!==gesture.id) return;
-      const x = Math.abs(event.clientX-gesture.x), y = Math.abs(event.clientY-gesture.y);
-      if (y>22 && y>x) gesture = null;
-    },{passive:true});
-    document.addEventListener("pointerup",event=>{
-      pointers.delete(event.pointerId);
-      if (!gesture || event.pointerId!==gesture.id) return;
-      const start = gesture;
-      gesture = null;
-      const x = event.clientX-start.x, y = event.clientY-start.y;
-      if (zoomed() || performance.now()-start.time>750 || Math.abs(x)<Math.max(48,2*Math.abs(y))) return;
-      const link = neighbor(x<0?"next":"previous");
-      if (link) location.assign(link.href);
-    },{passive:true});
-    document.addEventListener("pointercancel",event=>{
-      pointers.delete(event.pointerId);
-      if (gesture?.id===event.pointerId) gesture = null;
-    },{passive:true});
-    window.addEventListener("pagehide",()=>{pointers.clear(); gesture = null;});
-    surface.dataset.swipeReady = "true";
-    hint.hidden = false;
-  }
+  bindAlbumSwipe(surface,hint,direction=>{
+    const link=neighbor(direction);
+    if (link) location.assign(link.href);
+  });
 }

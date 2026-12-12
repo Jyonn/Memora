@@ -225,7 +225,7 @@ if (reading) {
     back.addEventListener("click",close);
     panel.addEventListener("keydown",event=>{
       if (event.key==="Escape") {event.preventDefault();close();}
-      else if (event.key==="ArrowLeft"||event.key==="ArrowRight") {
+      else if ((event.key==="ArrowLeft"||event.key==="ArrowRight")&&!event.defaultPrevented&&!event.isComposing&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey) {
         const turn=interior.querySelector(event.key==="ArrowLeft"?"[data-previous-photo]":"[data-next-photo]");
         if (turn) {event.preventDefault();turn.click();}
       }
@@ -236,7 +236,7 @@ if (reading) {
       control.addEventListener("click",action);
       return control;
     };
-    async function show(selected=null,requested=1,trigger) {
+    async function show(selected=null,requested=1,trigger,returnTo) {
       if (trigger) source=trigger;
       reset();
       panel.hidden=false;
@@ -272,16 +272,28 @@ if (reading) {
           const numbering="第 "+number+" 张 / 共 "+data.total+" 张";
           nav.append(turn(previous,"上一张","previousPhoto"),node("p",numbering),turn(next,"下一张","nextPhoto"));
           status.textContent=numbering;
-          interior.append(nav,picture(photo,id,session,current,false,{full:true,hasPreview,urls}));
+          const print=picture(photo,id,session,current,false,{full:true,hasPreview,urls});
+          const hint=node("p","在照片上左右滑动，或用上方按钮翻页。","quiet album-gesture-hint");
+          hint.hidden=true;
+          if ((previous||next)&&typeof bindAlbumSwipe==="function") {
+            bindAlbumSwipe(print.querySelector(".contact-window"),hint,direction=>{
+              if (document.hidden||sheltered||session.signal.aborted) return;
+              const target=direction==="next"?next:previous;
+              if (idPattern.test(target||"")) show(target);
+            },session.signal);
+          }
+          interior.append(nav,print,hint);
           const actions=node("div",undefined,"page-actions");
           const feedback=reportView?.action("反馈这张照片",{id:photo.id,number})||link(base+"/album/"+photo.id+"/report?from=album","反馈这张照片","button quiet-button");
-          actions.append(button("返回相册",()=>show(null,page)),feedback);
+          actions.append(button("返回相册",()=>show(null,page,undefined,photo.id)),feedback);
           interior.append(actions);
         } else {
           const list=node("ul",undefined,"photo-grid");
+          let lastPrint;
           data.photos.filter(photo=>idPattern.test(photo.id||"")).forEach((photo,index)=>{
             const item=node("li"), open=link(base+"/album/"+photo.id+"?from=album",undefined,"reading-photo-link");
             open.setAttribute("aria-label",photo.caption||"打开第 "+((page-1)*6+index+1)+" 张照片");
+            if (photo.id===returnTo) lastPrint=open;
             open.append(picture(photo,id,session,current,false,{urls}));
             open.addEventListener("click",event=>{
               if (event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey) return;
@@ -300,6 +312,7 @@ if (reading) {
             if (page<data.pages) pagination.append(button("下一页",()=>show(null,page+1)));
             interior.append(pagination);
           }
+          if (lastPrint&&document.activeElement===heading) lastPrint.focus();
         }
       } catch {
         if (session.signal.aborted||current!==revision) return;

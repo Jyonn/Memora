@@ -1708,6 +1708,54 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(observed.includes(legacyUrl+"?size=preview"),false);
   await retryPhoto.click();
   await fullLoaded.waitFor();
+  const touchPrint=print.locator(".contact-window[data-swipe-ready]");
+  await touchPrint.waitFor();
+  await outsider.getByText("在照片上左右滑动，或用上方按钮翻页。").waitFor();
+  const listRequests=()=>observed.filter(url=>url.includes("/album?photo=")).length;
+  const beforeGesture=listRequests();
+  await touchPrint.evaluate(element=>{
+    const send=(type,x,y,pointerId=1)=>element.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:"touch",pointerId,clientX:x,clientY:y}));
+    send("pointerdown",100,280);
+    send("pointerup",135,280);
+    send("pointerdown",100,280);
+    send("pointermove",110,360);
+    send("pointerup",220,285);
+    send("pointerdown",120,280);
+    send("pointerdown",160,280,2);
+    send("pointerup",240,280);
+    send("pointerup",260,280,2);
+    send("pointerdown",8,280);
+    send("pointerup",180,280);
+    send("pointerdown",250,280);
+    send("pointerup",80,280);
+  });
+  assert.equal(listRequests(),beforeGesture);
+  async function turnByTouch(direction) {
+    if (process.env.BROWSER_ENGINE!=="webkit") {
+      await touchPrint.scrollIntoViewIfNeeded();
+      const input=await outsider.context().newCDPSession(outsider), box=await touchPrint.boundingBox();
+      const start={x:Math.round(box.x+box.width*(direction>0?.25:.75)),y:Math.round(box.y+box.height*.45)};
+      try {
+        await input.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+        for (const dx of [24,54,90]) await input.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...start,x:start.x+direction*dx}]});
+        await input.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      } finally {await input.detach();}
+    } else await touchPrint.evaluate((element,direction)=>{
+      const start=direction>0?85:230;
+      for (const [type,moved] of [["pointerdown",0],["pointermove",55],["pointerup",100]]) {
+        element.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:"touch",pointerId:3,clientX:start+direction*moved,clientY:300}));
+      }
+    },direction);
+  }
+  await turnByTouch(1);
+  await outsider.getByRole("status").filter({hasText:"第 7 张 / 共 8 张"}).waitFor();
+  await print.getByRole("img",{name:"合成相册第 7 张"}).waitFor();
+  await turnByTouch(-1);
+  await outsider.getByRole("status").filter({hasText:"第 8 张 / 共 8 张"}).waitFor();
+  await print.getByRole("img",{name:"合成相册第 8 张"}).waitFor();
+  assert.equal(listRequests(),beforeGesture+2);
+  assert.equal(outsider.url(),reading);
+  assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
   await checkLargeText(outsider,"Pages photo reader");
   await checkAccessibility(outsider);
   const reportPath="/api/v1/memorials/"+id+"/report", photoIssue=outsider.getByRole("button",{name:"反馈这张照片"});
@@ -1741,6 +1789,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByRole("button",{name:"返回相册",exact:true}).click();
   const removed=outsider.getByRole("link",{name:"合成相册第 8 张"});
   await removed.waitFor();
+  assert.equal(await removed.evaluate(element=>document.activeElement===element),true);
   await removed.click();
   await photoIssue.click();
   await reportReason.fill("照片已经移除时仍需补充说明。");
