@@ -63,12 +63,15 @@ test("age archives recover privately and tampering never publishes plaintext",{
   await assert.rejects(seal({...settings,binary:"/unavailable-age"}),/no backup was published or expired/);
   assert.equal((await readdir(destination)).length,3);
   assert.deepEqual(await readdir(scratch),[]);
-  db.run("DELETE FROM spaces WHERE id='remove'");
+  db.run("UPDATE spaces SET deleted_at=? WHERE id='remove'",Date.now());
   db.run("UPDATE spaces SET story='Latest story' WHERE id='keep'");
   const latest = await seal({...settings,now:timestamp+1});
   assert.equal(latest.expired,1);
   assert.ok((await readdir(destination)).some(name=>name.startsWith("memora-public-")));
   const current = join(destination,latest.archive);
+  const {stdout:clear} = await exec(binary,["--decrypt","--identity",identity,current],{encoding:"buffer"});
+  assert.ok(!clear.includes(Buffer.from("Second story")));
+  assert.ok(db.get("SELECT 1 FROM spaces WHERE id='remove'"));
   const output = join(temp,"recovered.sqlite");
   const recovery = {snapshot:historical,current,output,scratch,identity,stage:"pilot",binary};
   await assert.rejects(restoreSealed({...recovery,current:historical}),/same snapshot/);

@@ -54,6 +54,18 @@ async function fingerprint(path) {
   return hash.digest("hex");
 }
 
+function cleanSnapshot(path) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE;");
+    if (db.prepare("PRAGMA table_info(spaces)").all().some(column=>column.name==="deleted_at")) {
+      db.exec("DELETE FROM spaces WHERE deleted_at IS NOT NULL;");
+    }
+    // Never keep pre-cleanup contents from freed pages in a newly sealed archive.
+    db.exec("VACUUM");
+  } finally { db.close(); }
+}
+
 export async function seal({source,destination,scratch,recipient,stage,keepDays,now = Date.now(),binary = "age"}) {
   if (!validStage(stage)) throw new Error("Set the backup release stage to pilot or public.");
   if (!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||"")) throw new Error("Provide one native age public recipient.");
@@ -74,6 +86,8 @@ export async function seal({source,destination,scratch,recipient,stage,keepDays,
     const db = new DatabaseSync(source,{readOnly:true});
     try { await backup(db,sqlite); }
     finally { db.close(); }
+    verify(sqlite,stage);
+    cleanSnapshot(sqlite);
     verify(sqlite,stage);
     await age(binary,["--encrypt","--recipient",recipient,"--output",staged,sqlite],"age encryption failed; no backup was published or expired.");
     await chmod(staged,0o600);

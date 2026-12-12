@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
-import { openStore } from "./store.js";
+import { openStore, purgeDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenIdentity } from "./frienden.js";
 import { photoLimits, preparePhotos } from "./photos.js";
 import { privateDatabaseFile, runtimeConfig } from "./runtime.js";
@@ -13,6 +13,7 @@ import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, re
 import * as view from "./views.js";
 
 const dayMs = 24 * 60 * 60 * 1000;
+const purgeInterval = 60 * 1000;
 const publicDir = new URL("../public/", import.meta.url);
 const assets = {
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
@@ -28,7 +29,7 @@ const assets = {
 const feedback = {
   saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
   revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
-  access:"访问设置已更新。", deleted:"纪念空间已删除。", photo:"照片已添加。",
+  access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
@@ -162,7 +163,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return digest(raw);
     }
     function notFound() { return html("找不到页面",view.problem("这个页面暂时无法打开","链接可能已失效。如果这是亲友的私密纪念空间，请向对方索取新的邀请。"),404); }
-    function spaceById(id) { return db.get("SELECT * FROM spaces WHERE id=?",id); }
+    function spaceById(id) { return db.get("SELECT * FROM active_spaces WHERE id=?",id); }
     function roleFor(s) {
       if (!email || !s || !enrolled(s.owner) || !enrolled(email)) return null;
       if (s.owner===email) return "owner";
@@ -258,7 +259,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method !== "POST" && path === "/sitemap.xml" && !development && !pilot) {
         const max = 10000;
-        const sets = db.get("SELECT count(*) n FROM spaces WHERE visibility='public'").n;
+        const sets = db.get("SELECT count(*) n FROM active_spaces WHERE visibility='public'").n;
         const pages = Math.ceil(sets/max);
         const part = url.searchParams.get("page");
         res.setHeader("Content-Type","application/xml; charset=utf-8");
@@ -269,7 +270,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         const p = part===null ? 1 : Number(part);
         if (!Number.isSafeInteger(p) || p<1 || p>Math.max(pages,1)) return notFound();
-        const rows = db.all("SELECT id FROM spaces WHERE visibility='public' ORDER BY id LIMIT ? OFFSET ?",max,(p-1)*max);
+        const rows = db.all("SELECT id FROM active_spaces WHERE visibility='public' ORDER BY id LIMIT ? OFFSET ?",max,(p-1)*max);
         res.writeHead(200);
         return res.end(xml+'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+(p===1?'<url><loc>'+view.h(origin)+'/</loc></url>':"")+rows.map(({id})=>'<url><loc>'+view.h(origin)+'/m/'+id+'</loc></url>').join("")+'</urlset>');
       }
@@ -387,7 +388,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (handover) {
         if (!email) return go("/login");
         const [,transferId,action] = handover;
-        const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
+        const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
         let pending = findRequest(now);
         if (!pending || !enrolled(pending.sender)) return notFound();
         if (method!=="POST" && !action) return html("核对交接",view.handoverProof(pending));
@@ -406,7 +407,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (action==="verify") return html("确认交接",view.handover(pending,proof));
         db.transaction(()=>{
           if (!findRequest(Date.now()) || !enrolled(email) || !enrolled(pending.sender)) throw new InputError("这份交接请求已经失效。",409);
-          if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) {
+          if (db.get("SELECT count(*) n FROM active_spaces WHERE owner=?",email).n>=30) {
             throw new InputError("你的账号已管理 30 个空间，暂时无法接手。",409);
           }
           if (!db.run("UPDATE spaces SET owner=?,revision=revision+1,scope_revision=scope_revision+1 WHERE id=? AND owner=?",email,pending.space,pending.sender).changes) {
@@ -424,7 +425,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (!email) return go("/login");
         const [,accessId,operation] = collaboration;
         const pending = () => {
-          const entry = db.get("SELECT c.*,s.name FROM collaborations c JOIN spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.id=? AND c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space)",accessId,email,Date.now());
+          const entry = db.get("SELECT c.*,s.name FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.id=? AND c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space)",accessId,email,Date.now());
           return entry && enrolled(entry.sender) && enrolled(email) ? entry : null;
         };
         const record = pending();
@@ -453,11 +454,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
-          const incoming = db.all("SELECT h.id,h.expires,h.sender FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now).filter(item=>enrolled(item.sender));
+          const incoming = db.all("SELECT h.id,h.expires,h.sender FROM handovers h JOIN active_spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now).filter(item=>enrolled(item.sender));
           const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
-          const shared = db.all("SELECT s.id,s.name,s.years,s.visibility,s.owner,c.accepted,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM collaborations c JOIN spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted>0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.accepted DESC",email).filter(item=>enrolled(item.owner));
-          const requests = db.all("SELECT c.id,c.sender,c.expires FROM collaborations c JOIN spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.expires",email,now).filter(item=>enrolled(item.sender));
-          return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null,{shared,requests}));
+          const shared = db.all("SELECT s.id,s.name,s.years,s.visibility,s.owner,c.accepted,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted>0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.accepted DESC",email).filter(item=>enrolled(item.owner));
+          const requests = db.all("SELECT c.id,c.sender,c.expires FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.expires",email,now).filter(item=>enrolled(item.sender));
+          return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM active_spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null,{shared,requests}));
         }
         function creation(extra={},code=200) {
           const stored = currentDraft(db,email,"new");
@@ -477,7 +478,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (!result.saved) return creation({...result,status:""},result.status);
           return go("/spaces/new?draft=open&done=draftSaved");
         }
-        if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
+        if (db.get("SELECT count(*) n FROM active_spaces WHERE owner=?",email).n>=30) throw new InputError("每个账号最多创建 30 个纪念空间。");
         const value = choose(form);
         const id = token(12);
         db.transaction(()=>{
@@ -540,7 +541,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
           }
           if (action!=="export") return notFound();
-          const {owner,revision,scope_revision,...details} = s;
+          const {owner,revision,scope_revision,deleted_at,...details} = s;
           const entries = {};
           const photos = db.all("SELECT id,caption,cover,image FROM photos WHERE space=? ORDER BY created",id)
             .map(({image,...photo})=>{
@@ -722,7 +723,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (action==="delete") {
           if ((await managementForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
           const deleted = db.transaction(()=>{
-            const changed = db.run("DELETE FROM spaces WHERE id=? AND owner=? AND name=?",id,email,s.name).changes;
+            const changed = db.run("UPDATE spaces SET deleted_at=?,visibility='private',revision=revision+1,scope_revision=scope_revision+1 WHERE id=? AND owner=? AND name=? AND deleted_at IS NULL",Date.now(),id,email,s.name).changes;
             if (changed) db.run("DELETE FROM story_drafts WHERE scope=?",id);
             return changed;
           });
@@ -782,7 +783,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
 
       if (invitationPath) {
         const raw = path.match(/^\/i\/([A-Za-z\d_-]{32})$/)?.[1];
-        const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
+        const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN active_spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
         if (!invite || !enrolled(invite.owner)) return html("邀请无法打开",view.invitationUnavailable(),404,{invited:true});
         if (method !== "POST") {
           // Keep the form's same-origin proof without sending the invitation path as a referrer.
@@ -883,7 +884,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return html("暂时无法打开",view.problem("暂时无法打开","服务遇到了一点问题。请稍后再试。"),500);
     }
   });
-  return {server,close:()=>db.close()};
+  const cleanup = setInterval(()=>{
+    try { purgeDeletedSpaces(db); }
+    catch (error) { console.error("Pending space cleanup failed:",error.code||error.name); }
+  },purgeInterval);
+  cleanup.unref();
+  return {server,close:()=>{clearInterval(cleanup);db.close();}};
 }
 
 function chinaDay(now) { return new Date(now+8*3600000).toISOString().slice(0,10); }

@@ -315,8 +315,8 @@ export function manage(s, options) {
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
     data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
-      '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除后，空间、照片、回忆与邀请都会失效，无法在念归中恢复。建议先导出备份。</p>'+
-      form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("永久删除空间","danger-button"),'class="stack"')+'</details>',
+      '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除会立即关闭空间、照片链接和所有邀请。没有恢复期，念归会在后台清理空间资料。</p><p class="quiet">先前的加密备份会按其保留规则清理；念归不会从中恢复已删除的空间。你或亲友另外保存的副本不会随之删除。</p>'+
+      form(base+'/delete',input("输入纪念空间名称以确认","confirm","",'required maxlength="40"')+button("删除空间（不可撤回）","danger-button"),'class="stack"')+'</details>',
   };
   const active = workspaceTabs.find(([id])=>id===section);
   const scope = role==="collaborator"?"协管 · 相册和回忆":restricted?"暂停分享":s.visibility==="public"?"公开空间":"私密空间";
@@ -394,5 +394,5 @@ export function memorial(s, {owner, manager, example = false, photos, memories, 
 
 export function privacy(support) {
   return page("使用说明","隐私与使用","家庭内容本来就应该由家庭决定怎么保存、怎么分享。",
-    '<div class="prose"><h2>私密和公开有什么不同？</h2><p>新空间默认私密。只有负责人和持有效链接的受邀访客能看见。邀请可转发，你可以在管理页撤销。公开空间可能被搜索引擎抓取或被其他人保存。</p><h2>保存了哪些信息？</h2><p>负责人的邮箱用于登录和管理空间。你上传的照片会经过转换，不保留原始拍摄信息。访客的回忆与署名用于展示；必要的浏览器会话记住访问权限，以及哪些回忆由你提交。页面不使用广告追踪器。</p><h2>怎么取回或删除内容？</h2><p>负责人可以导出并删除空间。访客可以从原浏览器的「我的回忆」撤回自己的内容。删除后，页面和邀请无法继续访问；已经导出、转发或被第三方保存的副本不会随之消失。无法打开原浏览器时，可联系空间负责人帮你移除回忆。</p><h2>哪些内容适合放在念归？</h2><p>请征得相关亲友同意，尊重照片中仍在世的人的隐私；不要上传联系方式、住址或其他不适合分享的信息。遇到冒用、骚扰或隐私问题，请使用纪念页下方的反馈入口'+(support?'，或<a href="mailto:'+h(support)+'">联系念归</a>':'')+'。</p></div>',"narrow");
+    '<div class="prose"><h2>私密和公开有什么不同？</h2><p>新空间默认私密。只有负责人、受邀协管和持有效链接的亲友能看见。邀请可转发，负责人可以撤销。公开空间可能被搜索引擎抓取或被其他人保存。</p><h2>保存了哪些信息？</h2><p>负责人的邮箱用于登录和管理空间。你上传的照片会经过转换，不保留原始拍摄信息。访客的回忆与署名用于展示；必要的浏览器会话记住访问权限，以及哪些回忆由你提交。页面不使用广告追踪器。</p><h2>怎么取回或删除内容？</h2><p>负责人可以导出并删除空间。删除后页面、照片链接和邀请立即失效，没有恢复期，念归会在后台清理资料。此前的加密备份按其保留规则清理，不会用于恢复已删空间。已经导出、转发或被第三方保存的副本不会随之消失。</p><p>访客可以在原浏览器的「我的回忆」撤回自己提交的内容。如果不能使用原浏览器，可以请空间负责人移除。</p><h2>哪些内容适合放在念归？</h2><p>请征得相关亲友同意，尊重照片中仍在世的人的隐私；不要上传联系方式、住址或其他不适合分享的信息。遇到冒用、骚扰或隐私问题，请使用纪念页下方的反馈入口'+(support?'，或<a href="mailto:'+h(support)+'">联系念归</a>':'')+'。</p></div>',"narrow");
 }

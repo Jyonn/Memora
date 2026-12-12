@@ -9,7 +9,7 @@
 1. 启用公网前核对备案接入、独立发布账户及域名当前解析。不要更改其他站点的记录；无确认的 IPv6 服务不添加 AAAA。如需回滚本次解析，只删除 `memora` 默认线路新增的 A 记录。
 2. 使用独立系统用户 memora、发布目录 /srv/memora/current、数据目录 /var/lib/memora 和仅 root 可读的 /etc/memora/web.env。环境变量需包括 NODE_ENV=production、HOST=127.0.0.1、PORT=4173、当前站点的 APP_ORIGIN、独立的 DATABASE_PATH、明确的 RELEASE_STAGE 以及念归自己的邮件配置。优先部署封闭试用并设定负责人白名单。为念归在 /opt/memora/node 使用独立 Node 24，不切换共享服务器的默认 Node。服务启动前会校验配置和数据库权限。
 3. 先以 http 站点的 ACME 路径完成证书签发，再启用 [独立虚拟主机](../ops/tencent/memora.nginx.conf)；使用 [systemd 模板](../ops/tencent/memora.service) 管理念归进程。检查配置、验证域名解析和 HTTPS，再开入口。Node 端口只监听环回；确认代理覆盖 X-Real-IP 后才能开启 TRUST_PROXY。不要为申请证书而关掉友间的服务。
-4. 发布之前走 [上线检查](launch.md)。回滚先切回上一个发布目录，保留当前数据库及撤销记录；如果需撤销 DNS，只变更本次新增的念归记录。
+4. 发布之前走 [上线检查](launch.md)。回滚应用时保留当前数据库及撤销记录，并核对候选版本认识当前删除规则。开始使用后台删除后，不得直接回滚到不识别 `deleted_at` 的旧版，否则待清理空间可能重新出现。若没有兼容版本，请先停止对外服务并修复。撤销 DNS 时只变更本次新增的念归记录。
 
 可在装有 Nginx、OpenSSL 和 Node 24 的 Linux 验收环境中执行 `NGINX=/usr/sbin/nginx npm run test:proxy`。它从仓库模板生成临时配置，先跑 `nginx -t`，再用单独的 Nginx 进程和临时证书走完整试用流程。仅占用环回随机端口，不会加载或重载现有站点；它也不替代正式域名上的证书和外网验收。
 

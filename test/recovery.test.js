@@ -38,7 +38,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   await backup(source,snap);
   source.close();
 
-  db.run("DELETE FROM spaces WHERE id='erased'");
+  db.run("UPDATE spaces SET deleted_at=? WHERE id='erased'",now);
   db.run("DELETE FROM photos WHERE id='removed'");
   db.run("DELETE FROM memories WHERE id='removed'");
   db.run("DELETE FROM invites");

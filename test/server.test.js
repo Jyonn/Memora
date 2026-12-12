@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createApp } from "../src/server.js";
-import { openStore } from "../src/store.js";
+import { openStore, purgeDeletedSpaces } from "../src/store.js";
 import { digest, token } from "../src/security.js";
 import { releaseConfig } from "../src/release.js";
 import sharp from "sharp";
@@ -218,6 +218,49 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await owner(base+"/delete",{confirm:"周静宜"}),303);
   responseCode(await owner(path),404);
   responseCode(await owner(photo),404);
+});
+
+test("deletion hides all entry points before deferred database cleanup", async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-purge-"));
+  t.after(()=>rm(dir,{force:true,recursive:true}));
+  const dbPath = join(dir,"space.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const owner = client(), guest = client(), recipient = client();
+  for (const [browser,email] of [[owner,addresses[0]],[recipient,addresses[1]]]) {
+    responseCode(await browser("/login/send",{email}),200);
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const name = "待后台清理的空间";
+  const base = location(await owner("/spaces",{name})).split("?")[0].replace(/\/edit$/,"");
+  const id = base.split("/").at(-1), memorial = "/m/"+id;
+  const invite = (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const db = openStore(dbPath);
+  t.after(()=>db.close());
+  const now = Date.now(), next = now+600000, transfer = token(12), collaboration = token(12), photo = token(12);
+  db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",transfer,id,...addresses,next,"handover-proof");
+  db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,0)",collaboration,id,...addresses,now,next,"collaborator-proof");
+  db.run("INSERT INTO story_drafts VALUES(?,?,?,?,?,?,?,?)",addresses[0],id,token(12),1,"draft-name","","draft-story",next);
+  db.run("INSERT INTO photos VALUES(?,?,?,?,?,1)",photo,id,"photo-caption",Buffer.from("photo-bytes"),now);
+  db.run("UPDATE spaces SET visibility='public' WHERE id=?",id);
+  responseCode(await guest(memorial+"/photo/"+photo),200);
+  assert.match(await (await guest("/sitemap.xml")).text(),new RegExp(memorial));
+  responseCode(await recipient("/handover/"+transfer),200);
+  responseCode(await recipient("/collaborate/"+collaboration),200);
+  responseCode(await owner(base+"/delete",{confirm:name}),303);
+  assert.ok(db.get("SELECT deleted_at FROM spaces WHERE id=?",id).deleted_at);
+  assert.equal(db.get("SELECT id FROM photos WHERE id=?",photo).id,photo);
+  assert.equal(db.get("SELECT 1 FROM story_drafts WHERE scope=?",id),undefined);
+  for (const [browser,url] of [[guest,memorial],[guest,memorial+"/photo/"+photo],[guest,invite],[owner,base+"/export"],[owner,base+"/edit"],[recipient,"/handover/"+transfer],[recipient,"/collaborate/"+collaboration]]) {
+    responseCode(await browser(url),404);
+  }
+  responseCode(await guest(invite,{}),404);
+  assert.doesNotMatch(await (await owner("/spaces")).text(),new RegExp(name));
+  assert.doesNotMatch(await (await recipient("/spaces")).text(),/收到的协管邀请|核对交接/);
+  assert.doesNotMatch(await (await guest("/sitemap.xml")).text(),new RegExp(memorial));
+  assert.equal(purgeDeletedSpaces(db),1);
+  assert.equal(db.get("SELECT 1 FROM spaces WHERE id=?",id),undefined);
+  for (const table of ["photos","invites","grants","handovers","collaborations"]) assert.equal(db.get("SELECT count(*) n FROM "+table).n,0,table);
 });
 
 test("operators can restrict and release sharing; an independent backup preserves restrictions and private content", async(t)=>{

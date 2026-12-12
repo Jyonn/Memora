@@ -42,11 +42,12 @@ export async function recover({snapshot, current, output}) {
     if (candidate.prepare("SELECT id FROM policy.installation WHERE slot=1").get()?.id!==historicalId) {
       throw new Error("The current authority changed during recovery.");
     }
+    const live = candidate.prepare("PRAGMA policy.table_info(spaces)").all().some(column=>column.name==="deleted_at") ? "active_spaces" : "spaces";
     const notInSnapshot = candidate.prepare(`
       SELECT
-        (SELECT count(*) FROM policy.spaces new WHERE NOT EXISTS(SELECT 1 FROM spaces old WHERE old.id=new.id)) AS spaces,
-        (SELECT count(*) FROM policy.photos new WHERE NOT EXISTS(SELECT 1 FROM photos old WHERE old.id=new.id AND old.space=new.space)) AS photos,
-        (SELECT count(*) FROM policy.memories new WHERE NOT EXISTS(SELECT 1 FROM memories old WHERE old.id=new.id AND old.space=new.space)) AS memories
+        (SELECT count(*) FROM policy.${live} new WHERE NOT EXISTS(SELECT 1 FROM active_spaces old WHERE old.id=new.id)) AS spaces,
+        (SELECT count(*) FROM policy.photos new JOIN policy.${live} s ON s.id=new.space WHERE NOT EXISTS(SELECT 1 FROM photos old JOIN active_spaces o ON o.id=old.space WHERE old.id=new.id AND old.space=new.space)) AS photos,
+        (SELECT count(*) FROM policy.memories new JOIN policy.${live} s ON s.id=new.space WHERE NOT EXISTS(SELECT 1 FROM memories old JOIN active_spaces o ON o.id=old.space WHERE old.id=new.id AND old.space=new.space)) AS memories
     `).get();
     candidate.exec(`
       BEGIN IMMEDIATE;
@@ -59,11 +60,11 @@ export async function recover({snapshot, current, output}) {
       DELETE FROM story_drafts;
       DELETE FROM limits;
       DELETE FROM lights;
-      DELETE FROM spaces WHERE NOT EXISTS(SELECT 1 FROM policy.spaces current WHERE current.id=spaces.id);
+      DELETE FROM spaces WHERE deleted_at IS NOT NULL OR NOT EXISTS(SELECT 1 FROM policy.${live} current WHERE current.id=spaces.id);
       UPDATE spaces AS space SET
         owner=current.owner,name=current.name,years=current.years,story=current.story,visibility='private',
         revision=max(space.revision,current.revision)+1,scope_revision=max(space.scope_revision,current.scope_revision)+1
-      FROM policy.spaces current WHERE current.id=space.id;
+      FROM policy.${live} current WHERE current.id=space.id;
       DELETE FROM photos WHERE NOT EXISTS(SELECT 1 FROM policy.photos current WHERE current.id=photos.id AND current.space=photos.space);
       UPDATE photos AS photo SET caption=current.caption,cover=current.cover
         FROM policy.photos current WHERE current.id=photo.id AND current.space=photo.space;

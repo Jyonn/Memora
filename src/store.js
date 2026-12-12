@@ -6,6 +6,7 @@ export function openStore(path) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    PRAGMA secure_delete = ON;
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS installation (
       slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL
@@ -102,6 +103,11 @@ export function openStore(path) {
   if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="scope_revision")) {
     db.exec("ALTER TABLE spaces ADD COLUMN scope_revision INTEGER NOT NULL DEFAULT 1");
   }
+  if (!db.prepare("PRAGMA table_info(spaces)").all().some((col)=>col.name==="deleted_at")) {
+    db.exec("ALTER TABLE spaces ADD COLUMN deleted_at INTEGER");
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS space_purge ON spaces(deleted_at) WHERE deleted_at IS NOT NULL;
+    CREATE VIEW IF NOT EXISTS active_spaces AS SELECT * FROM spaces WHERE deleted_at IS NULL;`);
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
   db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");
   db.prepare("INSERT OR IGNORE INTO installation(slot,id) VALUES(1,?)").run(randomUUID());
@@ -119,4 +125,8 @@ export function openStore(path) {
     },
     close: () => db.close(),
   };
+}
+
+export function purgeDeletedSpaces(db, limit = 2) {
+  return db.run("DELETE FROM spaces WHERE id IN (SELECT id FROM spaces WHERE deleted_at IS NOT NULL ORDER BY deleted_at LIMIT ?)",limit).changes;
 }

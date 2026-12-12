@@ -312,5 +312,13 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   assert.equal((await family.goto(management)).status(),404);
   assert.equal((await friend.goto(origin+memorial)).status(),200);
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
+  await friend.goto(management+"?section=data");
+  await friend.getByText("删除这个空间",{exact:true}).click();
+  await friend.getByText(/没有恢复期/).waitFor();
+  await checkAccessibility(friend);
+  await friend.getByLabel("输入纪念空间名称以确认").fill("周静宜");
+  await friend.getByRole("button",{name:"删除空间（不可撤回）"}).click();
+  await friend.getByRole("status").filter({hasText:"页面和邀请已立即失效"}).waitFor();
+  assert.equal((await friend.goto(origin+memorial)).status(),404);
   assert.deepEqual(browserErrors,[]);
 });
