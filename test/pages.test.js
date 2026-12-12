@@ -46,6 +46,9 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));
   assert.ok(start.includes('href="'+appHost+'/login"'));
   assert.match(start,/autocomplete="one-time-code"/);
+  assert.match(start,/hidden data-start-frienden/);
+  assert.ok(start.includes('href="'+appHost+'/auth/frienden/web"'));
+  assert.doesNotMatch(start,/code_challenge|client_id=/);
   assert.doesNotMatch(start,/SESSION_COOKIE|MAIL_API_KEY|creation_ticket|value="[^"]+@/);
   const dashboard=await readFile(join(output,"spaces/index.html"),"utf8");
   assert.match(dashboard,/name="robots" content="noindex, nofollow"/);

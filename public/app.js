@@ -5,6 +5,8 @@ if (invitationReader && typeof AbortSignal.any==="function" && typeof AbortSigna
 }
 const confirmedReading = document.querySelector("[data-confirmed-reading]");
 if (confirmedReading) location.replace(confirmedReading.href);
+const friendenContinue = document.querySelector("[data-frienden-continue]");
+if (friendenContinue) location.replace(friendenContinue.href);
 const tabDraftPrefix = "memora:tab-memory:v1:";
 let sharedBrowser;
 try { if (typeof BroadcastChannel==="function") sharedBrowser = new BroadcastChannel("memora-browser-access"); } catch { /* Optional browser capability. */ }

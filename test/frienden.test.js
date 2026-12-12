@@ -35,6 +35,7 @@ test("Frienden verification reads only dedicated email-scope registration metada
 
 test("Frienden uses only verified email and binds explicitly without changing account ownership", async(t)=>{
   const origin = "https://memora.example.org";
+  const webOrigin = "https://www.example.org";
   const clientId = "memora-test";
   const authorizationCode = "test_authorization_code";
   const accessToken = "test-only-bearer-token";
@@ -64,16 +65,17 @@ test("Frienden uses only verified email and binds explicitly without changing ac
       return Response.json({...identity,nickname:"don't retain this",phone:"don't read this"});
     },
   };
-  const app = createApp({origin,frienden,secret:"test-only",sendCode:(_email,value)=>{code=value;}});
+  const app = createApp({origin,webOrigin,frienden,secret:"test-only",sendCode:(_email,value)=>{code=value;}});
   app.server.listen(0,"127.0.0.1");
   await once(app.server,"listening");
   const address = "http://127.0.0.1:"+app.server.address().port;
   t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();});
   function browser() {
     const jar = new Map();
-    return async (path,body)=>{
+    return async (path,body,source)=>{
       const headers = {Cookie:[...jar].map(entry=>entry.join("=")).join("; ")};
       if (body) headers.Origin = origin;
+      if (source) headers.Origin = source;
       const response = await fetch(address+path,{method:body?"POST":"GET",headers,body:body?new URLSearchParams(body):undefined,redirect:"manual"});
       for (const item of response.headers.getSetCookie()) {
         const [name,value] = item.split(";")[0].split("=");
@@ -88,8 +90,11 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   };
   const start = async (browser,body={})=>{
     const begin = await browser("/auth/frienden/start",body);
-    assert.equal(begin.status,303);
-    const to = new URL(begin.headers.get("location"));
+    assert.equal(begin.status,200);
+    assert.equal(begin.headers.get("referrer-policy"),"no-referrer");
+    assert.match(begin.headers.get("content-security-policy"),/form-action 'self'/);
+    const href=(await begin.text()).match(/data-frienden-continue href="([^"]+)"/)[1];
+    const to = new URL(href.replaceAll("&amp;","&"));
     assert.equal(to.origin,"https://frienden.example.org");
     assert.equal(to.searchParams.get("scope"),"email");
     assert.equal(to.searchParams.get("code_challenge_method"),"S256");
@@ -144,4 +149,27 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   assert.ok(result.headers.getSetCookie().every(item=>!item.includes(accessToken)));
   assert.equal(revoked,exchanged);
   assert.equal((await unrelated(edit)).status,404);
+  const fromWeb=browser();
+  const status=await fromWeb("/api/v1/session",undefined,webOrigin);
+  assert.equal(status.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await status.json(),{authenticated:false,frienden:true,challenge:false,canVerify:false,wait:0});
+  const entry=await fromWeb("/auth/frienden/web?next=create&return=https://untrusted.example/");
+  assert.equal(entry.status,200);
+  assert.deepEqual(entry.headers.getSetCookie(),[]);
+  const form=await entry.text();
+  assert.match(form,/name="entry" value="web"/);
+  assert.match(form,/name="next" value="create"/);
+  assert.doesNotMatch(form,/untrusted\.example|client_id|code_challenge/);
+  assert.equal((await fromWeb("/auth/frienden/start",{entry:"web"},webOrigin)).status,403);
+  path=await start(fromWeb,{entry:"web",next:"create",return:"https://untrusted.example/"});
+  const cancelled=await fromWeb(path+"&error=access_denied");
+  assert.equal(cancelled.status,400);
+  assert.ok((await cancelled.text()).includes('href="'+webOrigin+'/start/?next=create"'));
+  path=await start(fromWeb,{entry:"web",next:"create"});
+  identity={email:"pages@example.org",email_verified:true,sub:"sermo:1:45"};
+  assert.equal((await fromWeb(path)).headers.get("location"),webOrigin+"/start/?next=create");
+  assert.deepEqual(await (await fromWeb("/api/v1/session",undefined,webOrigin)).json(),{authenticated:true});
+  const returning=browser();
+  path=await start(returning,{entry:"web"});
+  assert.equal((await returning(path)).headers.get("location"),webOrigin+"/spaces/");
 });

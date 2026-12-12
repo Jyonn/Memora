@@ -25,7 +25,7 @@ async function freePort() {
   return port;
 }
 
-async function open(t,{webOrigin,webInviteReading}={}) {
+async function open(t,{webOrigin,webInviteReading,frienden}={}) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
   if (!port) {
     port = await freePort();
@@ -34,7 +34,7 @@ async function open(t,{webOrigin,webInviteReading}={}) {
   const outbox = new Map();
   const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
   const dbPath = resolve(tempDir,"app.sqlite");
-  const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({dbPath,origin,webOrigin,webInviteReading,frienden,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{
@@ -1381,6 +1381,7 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
+  const consentPath="/fixture/frienden";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
     "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp","/assets/evening-lamp.webp":"assets/evening-lamp.webp"};
@@ -1388,6 +1389,15 @@ test("static Pages signs in across origins and creates a private memorial",{time
     requestsToPages.push(req.url);
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     try {
+      if (path===consentPath) {
+        const query=new URL(req.url,webOrigin).searchParams, callback=new URL(query.get("redirect_uri"));
+        if (callback.href!==origin+"/auth/frienden/callback"||query.get("scope")!=="email"||query.get("code_challenge_method")!=="S256"||
+            !/^[A-Za-z\d_-]{32}$/.test(query.get("state")||"")) {res.writeHead(400);return res.end();}
+        callback.searchParams.set("state",query.get("state"));
+        const approve=callback.href+"&code=fixture-authorization-code", deny=callback.href+"&error=access_denied";
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});
+        return res.end('<h1>合成友间授权</h1><a href="'+approve.replaceAll("&","&amp;")+'">同意邮箱授权</a> <a href="'+deny.replaceAll("&","&amp;")+'">拒绝授权</a>');
+      }
       const file=Object.hasOwn(files,path)?files[path]:null;
       if (!file) {res.writeHead(404); return res.end();}
       const content=await readFile(resolve(output,file));
@@ -1400,7 +1410,13 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await once(website,"listening");
   t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
   const webOrigin="http://127.0.0.1:"+website.address().port;
-  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin,webInviteReading:true});
+  const authURL=webOrigin+consentPath;
+  const frienden={clientId:"memora-fixture",authorize:authURL,api:"https://frienden-api.example.org",async fetch(url){
+    if (url.pathname.endsWith("/token")) return Response.json({access_token:"synthetic-test-token",token_type:"Bearer",scope:"email"});
+    if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
+    return Response.json({email:"pages-frienden@example.org",email_verified:true,sub:"sermo:1:81"});
+  }};
+  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin,webInviteReading:true,frienden});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1542,4 +1558,18 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.goto(webOrigin+"/spaces/");
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
+  const start=webOrigin+"/start/?next=create";
+  await page.goto(start);
+  await page.getByRole("link",{name:"使用友间登录"}).click();
+  assert.equal(page.url(),origin+"/auth/frienden/web?next=create");
+  await page.getByRole("button",{name:"前往友间授权"}).click();
+  await page.getByRole("link",{name:"拒绝授权"}).click();
+  await page.getByRole("heading",{name:"未完成授权"}).waitFor();
+  await page.getByRole("link",{name:"返回念归",exact:true}).click();
+  assert.equal(page.url(),start);
+  await page.getByRole("link",{name:"使用友间登录"}).click();
+  await page.getByRole("button",{name:"前往友间授权"}).click();
+  await page.getByRole("link",{name:"同意邮箱授权"}).click();
+  await page.getByLabel("纪念的人 · 必填").waitFor();
+  assert.equal(page.url(),start);
 });

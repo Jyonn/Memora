@@ -62,8 +62,8 @@ export function problem(title, message) {
   return page("念归 · MEMORA",h(title),h(message),link("/","回到念归","outline","back"),"narrow");
 }
 
-export function authProblem(title,message,email) {
-  return page("友间登录",h(title),h(message),link(email?"/spaces":"/login","返回念归","outline","back"),"narrow auth-page");
+export function authProblem(title,message,email,returnTo) {
+  return page("友间登录",h(title),h(message),link(h(returnTo||(email?"/spaces":"/login")),"返回念归","outline","back"),"narrow auth-page");
 }
 
 function authFolio(title,intro,content) {
@@ -76,13 +76,25 @@ export function pagesStart(api) {
   return authFolio("为想念留个地方","用邮箱登录即可创建私密纪念空间，不用设置密码。",
     '<div data-pages-start data-api="'+h(api)+'">'+feedback+
     '<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>'+
+    '<div class="auth-choice" hidden data-start-frienden>'+link(api+"/auth/frienden/web","使用友间登录","outline","arrow")+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>'+
     '<form class="stack" hidden data-step="code">'+input("六位验证码","code","","inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required")+button("登入念归","primary")+
     '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
     '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
     '<form class="stack" hidden data-step="create"><p class="quiet">只有你能看到刚创建的空间，以后再决定是否分享。</p>'+fields({})+
     button("保存私密空间","primary","arrow")+'<p class="quiet" hidden data-server-draft>另有一份已保存的草稿。此次创建不会覆盖它。'+link(api+"/spaces/new?draft=open","打开原草稿","quiet-button")+'</p></form>'+
-    '<p class="form-help">'+link(api+"/login","改用原登录或友间入口","quiet-button")+'</p></div>');
+    '<p class="form-help">'+link(api+"/login","改用原登录入口","quiet-button")+'</p></div>');
+}
+
+export function friendenWeb(next,back) {
+  return authFolio("使用友间登录","接下来将在友间确认授权。念归只读取你的已验证邮箱，不会读取聊天或通讯录。",
+    form("/auth/frienden/start",hidden("entry","web")+hidden("next",next?"create":"")+button("前往友间授权","primary","arrow"),'class="stack"')+
+    '<div class="page-actions">'+link(h(back),"返回邮箱登录","quiet-button")+'</div>');
+}
+
+export function friendenContinue(address,back) {
+  return page("友间登录","即将打开友间","如果没有自动打开，可以手动继续。",
+    '<div class="page-actions"><a class="button primary" data-frienden-continue href="'+h(address)+'">继续到友间</a>'+link(h(back),"返回念归","outline")+'</div>',"narrow auth-page");
 }
 
 export function pagesDirectory(api) {

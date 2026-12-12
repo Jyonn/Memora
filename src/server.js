@@ -463,7 +463,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       if (path==="/api/session" && api) {
         if (email) return apiReply(200,{authenticated:true});
         const flow = browserLogin();
-        return apiReply(200,{authenticated:false,challenge:Boolean(flow),canVerify:Boolean(flow?.issued && flow.attempts<6),
+        return apiReply(200,{authenticated:false,...(frienden&&webOrigin?{frienden:true}:{}),challenge:Boolean(flow),canVerify:Boolean(flow?.issued && flow.attempts<6),
           wait:flow?.issued?Math.max(0,Math.ceil((flow.issued+60000-now)/1000)):0});
       }
 
@@ -530,12 +530,22 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden),syntheticEmails:rehearsalCode?[...pilotOrganizers]:undefined,
           canContinue:!url.searchParams.has("change") && resume && enrolled(resume.email) ? (resume.issued?"verify":"resend") : ""}));
       }
+      const webLogin = next => webOrigin+"/start/"+(next?"?next=create":"");
+      if (frienden && webOrigin && method==="GET" && path==="/auth/frienden/web") {
+        const next=url.searchParams.get("next")==="create";
+        if (email) return go(next?webLogin(true):webOrigin+"/spaces/");
+        // A same-origin form POST needs its Origin header; omit the path from the referrer.
+        res.setHeader("Referrer-Policy","strict-origin");
+        return html("使用友间登录",view.friendenWeb(next,webLogin(next)));
+      }
       if (frienden && method==="POST" && path==="/auth/frienden/start") {
         const data = await getForm();
         const linking = data.get("mode")==="link";
         if (linking!==Boolean(email)) return go(email?"/spaces":"/login");
         const account = linking ? email : "";
-        const destination = data.get("next")==="create" ? "/spaces/new" : "/spaces";
+        const next=data.get("next")==="create";
+        const fromWeb=Boolean(!linking&&webOrigin&&data.get("entry")==="web");
+        const destination=fromWeb?(next?"web-create":"web-spaces"):next?"/spaces/new":"/spaces";
         limit("frienden-start",client,30,3600000,now);
         const previous = cookieToken(current[oauthName]);
         const attempt = token(), state = token(), verifier = token(48);
@@ -543,13 +553,14 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         db.run("INSERT INTO frienden_attempts VALUES(?,?,?,?,?,?)",digest(attempt),state,verifier,account,destination,now+600000);
         issue(oauthName,attempt,600);
         res.setHeader("Referrer-Policy","no-referrer");
-        return go(authorizationUrl(frienden,callbackUrl,state,verifier));
+        return html("即将打开友间",view.friendenContinue(authorizationUrl(frienden,callbackUrl,state,verifier),fromWeb?webLogin(next):account?"/spaces":"/login"));
       }
       if (frienden && method==="GET" && path===friendenCallback) {
         res.setHeader("Referrer-Policy","no-referrer");
         const attempt = cookieToken(current[oauthName]);
         const pending = attempt && db.get("SELECT * FROM frienden_attempts WHERE digest=? AND expires>?",digest(attempt),now);
-        const invalid = (title,message,status=400) => html(title,view.authProblem(title,message,email),status);
+        const returnToWeb=webOrigin && ["web-spaces","web-create"].includes(pending?.destination);
+        const invalid = (title,message,status=400) => html(title,view.authProblem(title,message,email,returnToWeb?webLogin(pending.destination==="web-create"):undefined),status);
         if (!pending || pending.state!==url.searchParams.get("state") || pending.account!==email) {
           return invalid("这次登录未能继续","请回到念归，重新发起友间登录。");
         }
@@ -584,7 +595,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           signIn(identity.email);
           db.run("INSERT OR IGNORE INTO frienden_accounts VALUES(?,?)",identity.subject,identity.email);
         });
-        return go(pending.account?"/spaces?done=linked":pending.destination);
+        return go(pending.account?"/spaces?done=linked":returnToWeb?(pending.destination==="web-create"?webLogin(true):webOrigin+"/spaces/"):
+          pending.destination==="/spaces/new"?"/spaces/new":"/spaces");
       }
       if (method === "POST" && ["/login/send","/login/verify"].includes(path)) {
         await getForm();

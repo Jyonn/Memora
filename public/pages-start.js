@@ -4,10 +4,14 @@ if (root) {
   const createNext = new URLSearchParams(location.search).get("next")==="create";
   const panels = Object.fromEntries([...root.querySelectorAll("[data-step]")].map(panel=>[panel.dataset.step,panel]));
   const error = root.querySelector("[data-start-error]"), status = root.querySelector("[data-start-status]");
+  const frienden=root.querySelector("[data-start-frienden]");
+  let friendenAvailable=false;
+  if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";
   const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
   let active = false, ticket = "", timer, until = 0, canVerify = false;
   function show(name,moveFocus=false) {
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
+    frienden.hidden=name!=="email"||!friendenAvailable;
     if (moveFocus) panels[name].querySelector("input:not([disabled]),button:not([disabled])")?.focus();
   }
   function controls() {
@@ -127,9 +131,10 @@ if (root) {
     show("email");
     const reply=await request("session");
     if (reply.authenticated) return signedIn();
+    friendenAvailable=reply.frienden===true;
     if (reply.challenge) {
       challenge(reply);
       status.textContent=reply.canVerify?"可以继续输入之前发送的验证码。":"原验证码已失效，请重新发送。";
-    } else status.textContent="";
+    } else {show("email");status.textContent="";}
   });
 }
