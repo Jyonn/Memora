@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-const [raw,...flags] = process.argv.slice(2);
-if (!raw || flags.some(flag=>!["--pilot","--invite-stdin","--public-page-stdin","--invite-revocation-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin | --public-page-stdin | --invite-revocation-stdin]");
+const [raw,...args] = process.argv.slice(2);
+const pagesOptions = args.filter(flag=>flag.startsWith("--pages-origin="));
+const flags = args.filter(flag=>!flag.startsWith("--pages-origin="));
+if (!raw || flags.some(flag=>!["--pilot","--invite-stdin","--public-page-stdin","--invite-revocation-stdin"].includes(flag)) || new Set(flags).size!==flags.length) {
+  throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin | --public-page-stdin | --invite-revocation-stdin [--pages-origin=https://memora.jyonn.space]]");
+}
 let target;
 try { target = new URL(raw); }
 catch { throw new Error("Use the exact canonical HTTPS origin, with no path."); }
@@ -13,6 +17,17 @@ const inviteProbe = flags.includes("--invite-stdin") || revokeProbe;
 const publicProbe = flags.includes("--public-page-stdin");
 if ((inviteProbe && publicProbe) || (pilot && publicProbe) || (revokeProbe && flags.includes("--invite-stdin"))) {
   throw new Error("Choose one compatible, disposable share check.");
+}
+let pages;
+if (pagesOptions.length) {
+  const value=pagesOptions[0].slice("--pages-origin=".length);
+  if (!revokeProbe || pagesOptions.length!==1) throw new Error("Use one --pages-origin with --invite-revocation-stdin.");
+  try { pages=new URL(value); } catch { throw new Error("Use a canonical HTTPS Pages origin."); }
+  const official=target.origin==="https://api.memora.jyonn.space"&&pages.origin==="https://memora.jyonn.space";
+  const local=target.hostname==="127.0.0.1"&&pages.hostname==="127.0.0.1";
+  if (value!==pages.origin || pages.protocol!=="https:" || pages.origin===target.origin || !(official||local)) {
+    throw new Error("Use the dedicated Memora Pages/API pair or two isolated HTTPS loopback origins.");
+  }
 }
 // Stream two bounded lines without echoing credentials or waiting for the terminal to send EOF.
 async function* inputLines() {
@@ -71,6 +86,38 @@ function notIndexed(reply) {
 
 function noCookie(reply) {
   assert.ok(!reply.headers.has("set-cookie"),"An anonymous read must not set a cookie.");
+}
+
+async function checkReadingShell() {
+  const shell=await fetch(pages.origin+"/remember/",{credentials:"omit",redirect:"error",signal:AbortSignal.timeout(8000)});
+  assert.equal(shell.status,200);
+  assert.match(shell.headers.get("content-type")||"",/^text\/html/);
+  const markup=await shell.text();
+  assert.ok(markup.includes('<meta name="robots" content="noindex, nofollow">'));
+  assert.ok(markup.includes('<meta name="referrer" content="no-referrer">'));
+  assert.ok(markup.includes("img-src 'self' blob:; connect-src "+target.origin+";"));
+  assert.ok(markup.includes('<div data-reading-content hidden></div>'));
+  const asset=markup.match(/<script src="(\/pages-reading\.js\?v=([a-f0-9]{16}))" defer>/);
+  assert.ok(asset);
+  const script=await fetch(pages.origin+asset[1],{credentials:"omit",redirect:"error",signal:AbortSignal.timeout(8000)});
+  assert.equal(script.status,200);
+  assert.match(script.headers.get("content-type")||"",/^(?:text|application)\/javascript\b/);
+  assert.equal(createHash("sha256").update(Buffer.from(await script.arrayBuffer())).digest("hex").slice(0,16),asset[2]);
+}
+
+async function getReading(path,{cookie,origin=pages.origin,expected}={}) {
+  const result=await get(path,{headers:{Origin:origin,...(cookie?{Cookie:cookie}:{})}});
+  assert.equal(result.status,expected);
+  notCached(result);
+  notIndexed(result);
+  noCookie(result);
+  assert.equal(result.headers.get("access-control-allow-origin"),expected===403?null:pages.origin);
+  if (expected!==403) {
+    assert.equal(result.headers.get("access-control-allow-credentials"),"true");
+    assert.equal(result.headers.get("referrer-policy"),"no-referrer");
+    assert.match(result.headers.get("vary")||"",/(?:^|,\s*)Origin(?:\s*,|$)/i);
+  }
+  return result;
 }
 
 try {
@@ -164,6 +211,7 @@ if (inviteProbe) {
 if (revokeProbe) {
   let timer;
   try {
+    if (pages) await checkReadingShell();
     const admitted=await get(suppliedPath,{method:"POST",headers:{origin:target.origin},body:new URLSearchParams({check_browser:"yes"})});
     assert.equal(admitted.status,303);
     notCached(admitted);
@@ -218,11 +266,49 @@ if (revokeProbe) {
       assert.match(viewed.headers.get("content-type")||"",destination===album?/^text\/html/:/^image\/webp/);
       await viewed.arrayBuffer();
     }
+    const readingPath="/api/v1/memorials/"+path.split("/").at(-1);
+    const readingMedia=readingPath+"/photos/"+photo.split("/").at(-1);
+    const destinations=[readingPath,readingMedia];
+    if (pages) {
+      const opted=await get(receipt+"?reader=web",{headers:{cookie}});
+      assert.equal(opted.status,200);
+      notCached(opted);
+      notIndexed(opted);
+      noCookie(opted);
+      assert.equal(opted.headers.get("referrer-policy"),"no-referrer");
+      const markup=await opted.text();
+      assert.ok(markup.includes('data-confirmed-reading href="'+pages.origin+"/remember/#"+path.split("/").at(-1)+'"'));
+      assert.ok(!markup.includes(suppliedPath) && !markup.includes("念归撤销验收"));
+      const anonymous=await get(receipt+"?reader=web");
+      assert.equal(anonymous.status,200);
+      assert.ok(!(await anonymous.text()).includes("data-confirmed-reading"));
+      for (const route of destinations) {
+        const denied=await getReading(route,{expected:404});
+        assert.doesNotMatch(await denied.text(),/念归撤销验收/);
+      }
+      const rejected=await getReading(readingPath,{cookie,origin:"null",expected:403});
+      await rejected.text();
+      const summary=await getReading(readingPath,{cookie,expected:200});
+      const data=await summary.json();
+      assert.equal(data.visibility,"private");
+      assert.equal(data.name,"念归撤销验收");
+      assert.ok(data.photos.some(item=>readingMedia.endsWith("/"+item.id)));
+      const picture=await getReading(readingMedia,{cookie,expected:200});
+      assert.match(picture.headers.get("content-type")||"",/^image\/webp$/);
+      assert.ok((await picture.arrayBuffer()).byteLength>0);
+    }
     console.log("Synthetic visitor access verified. Revoke the invitation now, then enter revoked.");
     const expired=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("The operator did not confirm in time.")),10*60*1000);});
     const reply=await Promise.race([input.next(),expired]);
     assert.equal(reply.value,"revoked");
     for (const destination of [suppliedPath,receipt,path,...views]) await deny(destination,cookie);
+    if (pages) {
+      await deny(receipt+"?reader=web",cookie);
+      for (const route of destinations) {
+        const denied=await getReading(route,{cookie,expected:404});
+        assert.doesNotMatch(await denied.text(),/念归撤销验收/);
+      }
+    }
   } catch {
     throw new Error("The disposable invitation did not pass admission and revocation checks. No invitation, page address, cookie, or content was logged.");
   } finally {
@@ -250,6 +336,7 @@ if (publicProbe) {
     throw new Error("The disposable public page did not pass anonymous share checks. No page address or content was logged.");
   }
 }
-console.log(revokeProbe?"HTTPS share access checks passed:":"Read-only HTTPS checks passed:",target.origin,revokeProbe?"(disposable invitation revoked for the original visitor)":
+console.log(revokeProbe?"HTTPS share access checks passed:":"Read-only HTTPS checks passed:",target.origin,revokeProbe?
+  (pages?"(disposable invitation revoked for the original visitor on both origins)":"(disposable invitation revoked for the original visitor)"):
   inviteProbe?"(disposable invitation preview checked)":
   publicProbe?"(disposable public share checked)":"(no share link checked)");

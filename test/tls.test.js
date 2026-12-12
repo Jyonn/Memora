@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 import { unzipSync } from "fflate";
 import { createApp } from "../src/server.js";
+import { buildPages } from "../ops/build-pages.js";
 
 const exec = promisify(execFile);
 const run = async server => {
@@ -93,8 +94,19 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
     "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1","-keyout",key,"-out",crt,
   ]);
   const pem = await readFile(crt);
+  const tls = {cert:pem,key:await readFile(key)};
+  const pagesFiles=new Map(), requestsToPages=[];
+  const website=createServer(tls,(req,res)=>{
+    requestsToPages.push({url:req.url,cookie:req.headers.cookie,referrer:req.headers.referer});
+    const path=new URL(req.url,"https://127.0.0.1").pathname;
+    const contents=pagesFiles.get(path);
+    res.writeHead(contents?200:404,{"Content-Type":path==="/remember/"?"text/html; charset=utf-8":"text/javascript; charset=utf-8"});
+    res.end(contents);
+  });
+  const pages="https://127.0.0.1:"+await run(website);
+  t.after(()=>close(website));
   let appPort;
-  const proxy = createServer({cert:pem,key:await readFile(key)},(req,res)=>{
+  const proxy = createServer(tls,(req,res)=>{
     const upstream = forward({
       hostname:"127.0.0.1",port:appPort,path:req.url,method:req.method,
       headers:{...req.headers,"x-real-ip":req.socket.remoteAddress,"x-forwarded-proto":"https"},
@@ -108,9 +120,13 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   const port = nginx ? await availablePort() : await run(proxy);
   if (!nginx) t.after(()=>close(proxy));
   const origin = "https://127.0.0.1:"+port;
+  const siteDir=join(dir,"site");
+  await buildPages(siteDir,{api:origin,enableStart:true});
+  pagesFiles.set("/remember/",await readFile(join(siteDir,"remember/index.html")));
+  pagesFiles.set("/pages-reading.js",await readFile(join(siteDir,"pages-reading.js")));
   let otp = "";
   const email = "family@example.org";
-  const app = createApp({origin,secret:"local-https-fixture-secret",trustProxy:true,stage,support:"support@example.org",policy:{operator:"演练单位 & 家人",backupDays:30},
+  const app = createApp({origin,webOrigin:pages,webInviteReading:true,secret:"local-https-fixture-secret",trustProxy:true,stage,support:"support@example.org",policy:{operator:"演练单位 & 家人",backupDays:30},
     pilotOrganizers:new Set([email]),sendCode:(_email,code)=>{otp=code;}});
   appPort = await run(app.server);
   t.after(async()=>{await close(app.server);app.close();});
@@ -219,8 +235,22 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.equal((await once(check,"close"))[0],0,report);
   assert.match(report,/disposable invitation preview checked/);
   assert.ok(!report.includes(invitation));
+  const pagesArgs=["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-revocation-stdin","--pages-origin="+pages];
+  const savedScript=pagesFiles.get("/pages-reading.js");
+  pagesFiles.set("/pages-reading.js",Buffer.from("// different asset"));
+  const stale=spawn(process.execPath,pagesArgs,{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+  const staleEnd=once(stale,"close");
+  let staleOutput="";
+  stale.stdout.on("data",chunk=>{staleOutput+=chunk;});
+  stale.stderr.on("data",chunk=>{staleOutput+=chunk;});
+  stale.stdin.end(origin+invitation+"\n");
+  assert.equal((await staleEnd)[0],1);
+  assert.match(staleOutput,/did not pass admission and revocation checks/);
+  assert.doesNotMatch(staleOutput,/Synthetic visitor access verified/);
+  assert.ok(!staleOutput.includes(invitation));
+  pagesFiles.set("/pages-reading.js",savedScript);
   async function checkRevocation(revokeDuringCheck) {
-    const child=spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-revocation-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+    const child=spawn(process.execPath,pagesArgs,{env:sslEnv,stdio:["pipe","pipe","pipe"]});
     const done=once(child,"close");
     t.after(async()=>{if (child.exitCode===null) child.kill(); await done;});
     let output="";
@@ -246,7 +276,9 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.match(noRevocation.output,/did not pass admission and revocation checks/);
   const revokedAccess = await checkRevocation(true);
   assert.equal(revokedAccess.code,0,revokedAccess.output);
-  assert.match(revokedAccess.output,/revoked for the original visitor/);
+  assert.match(revokedAccess.output,/revoked for the original visitor on both origins/);
+  assert.ok(requestsToPages.length>=6);
+  assert.ok(requestsToPages.every(({url,cookie,referrer})=>!cookie&&!referrer&&(/^\/remember\/$/.test(url)||/^\/pages-reading\.js\?v=[a-f0-9]{16}$/.test(url))));
   assert.equal((await guest(path)).status,404);
   if (media) assert.equal((await guest(media)).status,404);
   const rejected = spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
