@@ -394,7 +394,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await picker.focus();
   const chooser = family.waitForEvent("filechooser");
   await family.keyboard.press("Space");
-  const windowFile = {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")};
+  const windowFile = {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill.webp")};
   await (await chooser).setFiles(windowFile);
   await family.getByLabel("第 1 张说明 · 选填").fill("窗边的枝叶");
   const localPreview = family.locator(".selection-print img").first();
@@ -605,6 +605,9 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
     friend.setDefaultTimeout(22000);
     friend.setDefaultNavigationTimeout(25000);
   }
+  const visitingImages = new Set();
+  const rememberImage = request=>{if(request.resourceType()==="image") visitingImages.add(request.url());};
+  friend.on("request",rememberImage);
   const entry = await friend.goto(scanned);
   assert.equal(await entry.headerValue("referrer-policy"),"strict-origin");
   assert.equal(await friend.getByText("周静宜",{exact:true}).count(),0);
@@ -617,6 +620,15 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(inviteHeaders.origin,origin);
   assert.equal(inviteHeaders.referer,origin+"/");
   await friend.getByRole("heading",{name:"周静宜"}).waitFor();
+  const cover = friend.locator(".memorial-print img");
+  await friend.waitForFunction(()=>document.querySelector(".memorial-print img")?.naturalWidth>0);
+  const coverSrc = await cover.getAttribute("src");
+  assert.match(coverSrc,/\?size=cover$/);
+  const coverPath = new URL(coverSrc,origin).href.split("?")[0];
+  assert.equal(await cover.evaluate(image=>image.currentSrc),coverPath+"?size=preview");
+  assert.ok(visitingImages.has(coverPath+"?size=preview"));
+  assert.ok(!visitingImages.has(coverPath));
+  friend.off("request",rememberImage);
   await checkLayout(friend);
   await checkAccessibility(friend);
   await narrow.goto(origin+memorial);

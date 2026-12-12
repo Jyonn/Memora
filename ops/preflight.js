@@ -185,12 +185,14 @@ if (revokeProbe) {
     noCookie(read);
     const page=await read.text();
     assert.ok(page.includes("<h1>念归撤销验收</h1>"),"Use the dedicated synthetic test space.");
-    const media=[...page.matchAll(/src="(\/m\/[A-Za-z\d_-]{16}\/photo\/[A-Za-z\d_-]{16}(?:\?size=preview)?)"/g)]
+    const media=[...page.matchAll(/src="(\/m\/[A-Za-z\d_-]{16}\/photo\/[A-Za-z\d_-]{16}(?:\?size=(?:preview|cover))?)"/g)]
       .map(match=>match[1]).find(candidate=>candidate.startsWith(path+"/photo/"));
     assert.ok(media,"The synthetic fixture needs a photo.");
     const photo=media.split("?")[0];
     const album=path+"/album/"+photo.split("/").at(-1);
-    for (const destination of [photo,photo+"?size=preview",album]) {
+    const views = [photo,photo+"?size=preview",album];
+    if (media.endsWith("?size=cover")) views.push(media);
+    for (const destination of views) {
       await deny(destination);
       const viewed=await get(destination,{headers:{cookie}});
       assert.equal(viewed.status,200);
@@ -204,7 +206,7 @@ if (revokeProbe) {
     const expired=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("The operator did not confirm in time.")),10*60*1000);});
     const reply=await Promise.race([input.next(),expired]);
     assert.equal(reply.value,"revoked");
-    for (const destination of [suppliedPath,path,photo,photo+"?size=preview",album]) await deny(destination,cookie);
+    for (const destination of [suppliedPath,path,...views]) await deny(destination,cookie);
   } catch {
     throw new Error("The disposable invitation did not pass admission and revocation checks. No invitation, page address, cookie, or content was logged.");
   } finally {

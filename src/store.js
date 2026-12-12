@@ -167,6 +167,9 @@ function initialize(db) {
   if (!db.prepare("PRAGMA table_info(photos)").all().some(col=>col.name==="description")) {
     db.exec("ALTER TABLE photos ADD COLUMN description TEXT NOT NULL DEFAULT '';");
   }
+  if (!db.prepare("PRAGMA table_info(photo_previews)").all().some(col=>col.name==="cover_image")) {
+    db.exec("ALTER TABLE photo_previews ADD COLUMN cover_image BLOB;");
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS space_purge ON spaces(deleted_at) WHERE deleted_at IS NOT NULL;
     CREATE VIEW IF NOT EXISTS active_spaces AS SELECT * FROM spaces WHERE deleted_at IS NULL;`);
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");

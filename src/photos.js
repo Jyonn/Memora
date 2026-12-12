@@ -51,7 +51,7 @@ export async function preparePhotos(queue) {
   const cleaned = [];
   // Decode sequentially; a batch is written only after all images have passed.
   for (const {file,caption,label} of queue) {
-    let image, preview, format;
+    let image, preview, coverImage, format;
     try {
       const source = sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:40000000,failOn:"error"});
       const info = await source.metadata();
@@ -63,11 +63,15 @@ export async function preparePhotos(queue) {
         const small = await sharp(image).resize(480,480,{fit:"inside",withoutEnlargement:true}).webp({quality:75}).timeout({seconds:4}).toBuffer();
         if (small.length<image.length) preview = small;
       }
+      if (preview && Math.max(info.width,info.height)>900) {
+        const display = await sharp(image).resize(900,900,{fit:"inside",withoutEnlargement:true}).webp({quality:78}).timeout({seconds:4}).toBuffer();
+        if (display.length<image.length) coverImage = display;
+      }
     } catch {
       const appleFormat = format==="heif" || /^image\/(?:heic|heif)(?:-sequence)?$/i.test(file.type) || /\.(?:heic|heif)$/i.test(file.name);
       throw new InputError("无法处理"+label+"。"+(appleFormat?"如果这是 HEIC 照片，请先另存为 JPG 或 PNG 再上传。":"请选择可正常打开的 JPG、PNG 或静态 WebP。")+"本次没有保存任何照片。");
     }
-    cleaned.push({caption,image,preview});
+    cleaned.push({caption,image,preview,coverImage});
   }
   return cleaned;
 }

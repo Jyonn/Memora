@@ -278,7 +278,7 @@ function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
     ["details","补写故事",s.story?"已保存一段故事，可以继续编辑。":"先从一件你还记得的小事写起。"],
   ].filter(([key])=>role==="owner" || key==="photos" || key==="moderation");
   return '<div class="workspace-overview"><div><h2>'+(role==="owner"?"从这里开始":"与你的家人一起整理")+'</h2><p class="quiet">'+(role==="owner"?"不必一次整理完成。你可以随时回来。":"你可以整理相册和审核回忆。分享与空间设置由负责人管理。")+'</p></div>'+
-    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+'" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
+    (cover?'<figure class="workspace-print"><div class="print-image"><img src="'+memorial+'/photo/'+cover.id+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面")+'"></div><figcaption>当前封面</figcaption></figure>':"")+
     '<ul class="workspace-index">'+rows.map(([key,label,description],index)=>'<li><a href="'+href(key)+'"><span class="print-number" aria-hidden="true">0'+(index+1)+'</span><span><strong>'+label+'</strong><small>'+description+'</small></span>'+icon("arrow")+'</a></li>').join("")+'</ul></div>'+
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
@@ -520,7 +520,10 @@ export function withdrawMemory(s, item) {
 export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
-  const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
+  const media = cover ? (cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id) : "";
+  const art = cover ? '<figure class="memorial-print"><div class="print-image"><picture>'+
+    (cover.coverImage&&cover.preview?'<source media="(max-width: 560px)" srcset="'+media+'?size=preview 1x, '+media+'?size=cover 2x">':'')+
+    '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   const entries = mine.length ? '<p class="quiet">这里只显示你用当前浏览器提交过、仍然保留的回忆。更换设备或清除浏览器数据后，如需撤回，请联系空间负责人。</p><ul class="entry-list">'+mine.map(m=>record(m,
     '<div class="receipt-tools"><span class="badge">'+(m.approved?"已展示":"待家人审核")+'</span>'+link(base+'/memory/'+m.id+'/withdraw',"撤回这条回忆","quiet-button")+'</div>')).join("")+'</ul>' : "";

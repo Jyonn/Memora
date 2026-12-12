@@ -655,7 +655,7 @@ test("deletion hides all entry points before deferred database cleanup", async t
   for (const table of ["photos","invites","grants","handovers","collaborations"]) assert.equal(db.get("SELECT count(*) n FROM "+table).n,0,table);
 });
 
-test("smaller photo previews obey the same invite and removal rules as the full image",async t=>{
+test("cover and thumbnail variants obey the same invite and removal rules as the full image",async t=>{
   const {client,outbox} = await setup(t);
   const owner = client(), guest = client(), stranger = client(), email = addresses[0];
   responseCode(await owner("/login/send",{email}),200);
@@ -668,26 +668,41 @@ test("smaller photo previews obey the same invite and removal rules as the full 
   responseCode(await owner(base+"/photos",data),303);
   const html = await (await owner(memorial)).text();
   const path = html.match(/src="(\/m\/[^"]+\/photo\/[A-Za-z\d_-]+)\?size=preview"/)[1];
-  const full = await owner(path), small = await owner(path+"?size=preview");
+  const coverPath = path+"?size=cover";
+  assert.ok(html.includes('src="'+coverPath+'"'));
+  assert.ok((await (await owner(base+"/preview")).text()).includes('src="'+coverPath+'"'));
+  assert.ok((await (await owner(base+"/edit")).text()).includes('src="'+coverPath+'"'));
+  const full = await owner(path), small = await owner(path+"?size=preview"), cover = await owner(coverPath);
   assert.equal(small.headers.get("cache-control"),"no-store");
-  const fullBytes = Buffer.from(await full.arrayBuffer()), smallBytes = Buffer.from(await small.arrayBuffer());
-  const [large,preview] = await Promise.all([sharp(fullBytes).metadata(),sharp(smallBytes).metadata()]);
+  assert.equal(cover.headers.get("cache-control"),"no-store");
+  const [fullBytes,smallBytes,coverBytes] = await Promise.all([full,small,cover].map(async response=>Buffer.from(await response.arrayBuffer())));
+  const [large,preview,display] = await Promise.all([fullBytes,smallBytes,coverBytes].map(bytes=>sharp(bytes).metadata()));
   assert.equal(large.width,1200);
   assert.equal(preview.width,480);
   assert.equal(preview.height,320);
   assert.equal(preview.exif,undefined);
+  assert.equal(display.width,900);
+  assert.equal(display.height,600);
+  assert.equal(display.exif,undefined);
+  assert.ok(coverBytes.length<fullBytes.length);
   assert.ok(smallBytes.length<fullBytes.length);
+  const single = memorial+"/album/"+path.split("/").at(-1);
+  assert.ok((await (await owner(single)).text()).includes('src="'+path+'"'));
   const invitation = await (await issueInvite(owner,base)).text();
   const invite = invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   const revoke = invitation.match(/href="([^"]+\/revoke)"/)[1];
   responseCode(await stranger(path+"?size=preview"),404);
+  responseCode(await stranger(coverPath),404);
   responseCode(await guest(invite,{}),303);
   responseCode(await guest(path+"?size=preview"),200);
+  responseCode(await guest(coverPath),200);
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   responseCode(await guest(path+"?size=preview"),404);
+  responseCode(await guest(coverPath),404);
   const remove = base+"/photos/"+path.split("/").at(-1)+"/delete";
   responseCode(await owner(remove,await removalForm(owner,remove,{remove:"yes"})),303);
   responseCode(await owner(path+"?size=preview"),404);
+  responseCode(await owner(coverPath),404);
 });
 
 test("operators can restrict and release sharing; an independent backup preserves restrictions and private content", async(t)=>{

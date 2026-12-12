@@ -163,7 +163,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   {
     const boundary = "memora-proxy-fixture";
     const type = "multipart/form-data; boundary="+boundary;
-    const png = await sharp({create:{width:16,height:16,channels:3,background:"#678"}}).png().toBuffer();
+    const png = await sharp({create:{width:1200,height:800,channels:3,background:"#678"}}).png().toBuffer();
     const multipart = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n`),
       png, Buffer.from(`\r\n--${boundary}--\r\n`),
@@ -193,6 +193,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   const deleteForm = await owner(base+"/delete");
   assert.match(deleteForm.body,/加密备份最多保留 <strong>30 天<\/strong>/);
   const media = privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1];
+  assert.match(media,/\?size=cover$/);
   if (media) {
     assert.equal((await stranger(media)).status,404);
     const image = await guest(media);
