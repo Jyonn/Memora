@@ -184,6 +184,71 @@ if (invite) {
   invite.scrollIntoView({ block: "center" });
 }
 
+const memoryForm = document.querySelector("[data-memory-form]");
+if (memoryForm && typeof XMLHttpRequest === "function") {
+  const body = memoryForm.elements.memory;
+  const author = memoryForm.elements.author;
+  const action = memoryForm.querySelector("button[type=submit]");
+  const error = memoryForm.querySelector("[data-memory-error]");
+  const status = memoryForm.querySelector("[data-memory-status]");
+  const beforeExit = event => { event.preventDefault(); event.returnValue = true; };
+  let active = false;
+  function guard() {
+    if (body.value.trim() || author.value.trim()) window.addEventListener("beforeunload",beforeExit);
+    else window.removeEventListener("beforeunload",beforeExit);
+  }
+  function settle() {
+    action.disabled = false;
+    author.readOnly = false;
+    body.readOnly = false;
+    status.textContent = "";
+    active = false;
+  }
+  memoryForm.addEventListener("input",guard);
+  guard();
+  const uncertain = "没有确认这段回忆是否已交给家人。文字仍在这里，可以再次提交；同一次提交不会重复保存。";
+  const fail = message => {
+    settle();
+    error.textContent = message;
+    error.hidden = false;
+    error.focus();
+  };
+  memoryForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    if (active) return;
+    active = true;
+    const payload = new URLSearchParams(new FormData(memoryForm));
+    action.disabled = true;
+    author.readOnly = true;
+    body.readOnly = true;
+    error.hidden = true;
+    status.textContent = "正在提交回忆。";
+    const request = new XMLHttpRequest();
+    request.open("POST",memoryForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      const next = request.response?.location;
+      const path = new URL(memoryForm.action).pathname.replace(/\/memory$/,"");
+      if (request.status===200 && ["memory","accepted","memoryReceived"].some(value=>next===path+"?done="+value+"#my-memories")) {
+        window.removeEventListener("beforeunload",beforeExit);
+        body.value = "";
+        author.value = "";
+        location.assign(next);
+      } else if (request.status===404 && !request.response?.error) {
+        fail("现在无法打开纪念空间。这次未确认提交，请先复制文字，再打开亲友发来的邀请。");
+      } else {
+        fail(request.response?.error || uncertain);
+      }
+    });
+    request.addEventListener("error",()=>fail(uncertain));
+    request.addEventListener("timeout",()=>fail(uncertain));
+    request.send(payload);
+  });
+  window.addEventListener("pageshow",event=>{ if (event.persisted) { settle(); guard(); } });
+}
+
 const notice = document.querySelector(".notice, [data-notice-focus]");
 if (notice && !invite) {
   const section = location.hash && document.getElementById(location.hash.slice(1));

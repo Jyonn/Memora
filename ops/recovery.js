@@ -58,6 +58,7 @@ export async function recover({snapshot, current, output}) {
       DELETE FROM handovers;
       DELETE FROM collaborations;
       DELETE FROM story_drafts;
+      DELETE FROM memory_submissions;
       DELETE FROM limits;
       DELETE FROM lights;
       DELETE FROM spaces WHERE deleted_at IS NOT NULL OR NOT EXISTS(SELECT 1 FROM policy.${live} current WHERE current.id=spaces.id);

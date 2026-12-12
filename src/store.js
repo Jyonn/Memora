@@ -70,6 +70,12 @@ export function openStore(path) {
       receipt TEXT
     );
     CREATE INDEX IF NOT EXISTS memory_space ON memories(space, approved, created);
+    CREATE TABLE IF NOT EXISTS memory_submissions (
+      space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      digest TEXT NOT NULL, content_proof TEXT NOT NULL, expires INTEGER NOT NULL,
+      PRIMARY KEY(space,digest)
+    );
+    CREATE INDEX IF NOT EXISTS memory_submission_expiry ON memory_submissions(expires);
     CREATE TABLE IF NOT EXISTS lights (
       space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
       visitor TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (space, visitor, day)

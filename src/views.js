@@ -360,7 +360,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft}) {
+export function memorial(s, {owner, manager, example = false, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, status, error, panel, draft, submission}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -384,8 +384,8 @@ export function memorial(s, {owner, manager, example = false, photos, memories, 
     '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker">'+icon("flame")+' 留一盏灯</span><h3'+(lit&&lightNotice?' data-notice-focus tabindex="-1"':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么，也可以留下一份想念。")+'</p>'+
     (lit?'<span class="light-state">已点亮</span>':example?'<span class="light-state">示例空间 · 不保存</span>':form(base+'/light',button("点亮这盏灯","light-button")))+'</div></div>'+
     '<h3 class="entry-title" id="memories">亲友留下的回忆</h3>'+(memories.length?'<ul class="entry-list">'+memories.map(m=>record(m)).join("")+'</ul>'+pagination:'<p class="quiet">还没有展示的回忆。</p>')+
-    (!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。</p>'+(panel==="memory"?notice(error,"error"):"")+
-    form(base+'/memory',area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5"')+input("署名 · 选填","author",draft?.author,'maxlength="40" placeholder="留空将显示为「一位亲友」"')+button(owner?"发布留言":"提交给家人","primary","arrow"),'class="stack pen-form"')+'</div>'+
+    (!example?'<div class="write-panel" id="write"><h3 class="entry-title">写一段回忆</h3><p class="quiet">'+(owner?"你的留言会直接显示在纪念空间里。":"这段文字会先交给空间负责人，审核通过后才会展示。")+'请不要写下联系方式等私人信息。未提交的文字不会保存，关闭页面前可自行复制。</p>'+(panel==="memory"?notice(error,"error"):"")+
+    form(base+'/memory',hidden("submission",submission)+area("你记得的事","memory",draft?.body,'required maxlength="1500" rows="5" autocomplete="off"')+input("署名 · 选填","author",draft?.author,'maxlength="40" autocomplete="off" placeholder="留空将显示为「一位亲友」"')+'<p class="notice error" role="alert" tabindex="-1" hidden data-memory-error></p><div class="page-actions">'+button(owner?"发布留言":"提交给家人","primary","arrow")+'<span class="quiet" role="status" data-memory-status></span></div>','class="stack pen-form" autocomplete="off" data-memory-form')+'</div>'+
     '<div id="my-memories" class="own-memories">'+(status==="反馈已提交。谢谢你告诉我们。"?"":notice(status))+(entries?'<h3 class="entry-title">我的回忆</h3>'+entries:"")+'</div>':"")+'</section>'+
     (!example?'<details class="report" id="report"'+(panel==="report" || status==="反馈已提交。谢谢你告诉我们。"?" open":"")+'><summary>反馈此空间的问题</summary>'+
       (status==="反馈已提交。谢谢你告诉我们。"?notice(status):"")+(panel==="report"?notice(error,"error"):"")+

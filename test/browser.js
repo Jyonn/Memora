@@ -233,8 +233,23 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await friend.getByRole("link",{name:"写一段回忆",exact:true}).click();
   assert.match(friend.url(),/#write$/);
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
+  const action = origin+memorial+"/memory";
+  await friend.route(action,async route=>{
+    const response = await route.fetch();
+    assert.equal(response.status(),200);
+    await route.abort();
+  },{times:1});
   await friend.getByRole("button",{name:"提交给家人"}).click();
-  await friend.getByRole("status").filter({hasText:"回忆已交给家人"}).waitFor();
+  await friend.getByRole("alert").filter({hasText:"没有确认这段回忆"}).waitFor();
+  assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我还记得她温好的茶。");
+  await friend.getByLabel("你记得的事").fill("我想改成这句话。");
+  await friend.getByRole("button",{name:"提交给家人"}).click();
+  await friend.getByRole("alert").filter({hasText:"这次修改没有保存"}).waitFor();
+  assert.equal(await friend.getByLabel("你记得的事").inputValue(),"我想改成这句话。");
+  await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
+  await friend.getByRole("button",{name:"提交给家人"}).click();
+  await friend.getByRole("status").filter({hasText:"不会重复保存"}).waitFor();
+  assert.equal(await friend.locator("#my-memories li").filter({hasText:"我还记得她温好的茶。"}).count(),1);
   await friend.getByText("待家人审核",{exact:true}).waitFor();
   assert.equal(await narrow.getByText("我还记得她温好的茶。",{exact:true}).count(),0);
   await friend.getByLabel("你记得的事").fill("这段我想先留在心里。");

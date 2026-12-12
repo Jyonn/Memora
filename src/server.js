@@ -35,6 +35,7 @@ const feedback = {
   caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
+  memoryReceived:"这次提交已处理，不会重复保存。你可以在「我的回忆」查看仍保留的内容。",
   withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
   report:"反馈已提交。谢谢你告诉我们。",
   handover:"交接请求已发出。对方确认之前，仍由你管理。",
@@ -213,7 +214,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return html(s.name,view.memorial(pilot?{...s,visibility:"private"}:s,{
         owner:s.owner===email,manager:Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
-        memoryPage,pages,
+        memoryPage,pages, submission:token(),
         mine,
         lit:browser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,browser,chinaDay(now)),
         lightNotice:url.searchParams.get("done")==="light",
@@ -237,6 +238,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         for (const table of ["codes","sessions","invites","limits","handovers","frienden_attempts"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM collaborations WHERE accepted=0 AND expires<=?",now);
         db.run("DELETE FROM story_drafts WHERE expires<=?",now);
+        db.run("DELETE FROM memory_submissions WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -837,9 +839,15 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
         }
+        const memoryJson = action==="memory" && req.headers.accept==="application/json";
+        function submitMemoryReply(code,payload) {
+          res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
+          return res.end(JSON.stringify(payload));
+        }
         renderError = (err) => {
           s = spaceById(id);
           if (!accessible(s)) return notFound();
+          if (memoryJson) return submitMemoryReply(err.status,{error:err.message});
           return remembrance(s,{error:err.message,panel:action,
             draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
         };
@@ -851,19 +859,36 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (action==="memory") {
           await getForm();
           s = spaceById(id);
-          if (!accessible(s)) return notFound();
-          limit("memory-ip",client,30,3600000,now);
+          if (!accessible(s)) return memoryJson ? submitMemoryReply(404,{error:"现在没有访问权限，未保存这次回忆。可以先复制文字，再重新打开亲友发来的邀请。"}) : notFound();
+          const submission = form.get("submission");
+          if (submission!==null && !/^[A-Za-z\d_-]{32}$/.test(submission)) throw new InputError("这次提交标识无效，请重新打开纪念空间。");
+          const submissionKey = submission && digest(submission);
+          const finish = result => {
+            const location = base+"?done="+result+"#my-memories";
+            return memoryJson ? submitMemoryReply(200,{location}) : go(location);
+          };
           const body = field(form,"memory",{min:1,max:1500,label:"你记得的事"});
           const author = field(form,"author",{max:40,label:"署名"}) || "一位亲友";
+          const proof = submissionKey && createHmac("sha256",secret).update(JSON.stringify([id,submissionKey,author,body])).digest("hex");
+          const prior = submissionKey && db.get("SELECT content_proof FROM memory_submissions WHERE space=? AND digest=? AND expires>?",id,submissionKey,now);
+          if (prior) {
+            if (equals(prior.content_proof,proof)) return finish("memoryReceived");
+            throw new InputError("先前版本已交给家人，这次修改没有保存。可先复制当前文字，再到「我的回忆」查看或撤回先前版本。",409);
+          }
+          limit("memory-ip",client,30,3600000,now);
           const visitorKey = identify();
           limit("memory-viewer",visitorKey+id,8,3600000,now);
           if (db.get("SELECT count(*) n FROM memories WHERE space=?",id).n>=500) throw new InputError("留言已满，暂时不能添加新的回忆。");
           db.transaction(()=>{
+            if (submissionKey) {
+              db.run("DELETE FROM memory_submissions WHERE space=? AND digest=? AND expires<=?",id,submissionKey,now);
+              db.run("INSERT INTO memory_submissions VALUES(?,?,?,?)",id,submissionKey,proof,now+dayMs);
+            }
             db.run("INSERT INTO memories(id,space,author,body,approved,created,receipt) VALUES(?,?,?,?,?,?,?)",token(12),id,author,body,s.owner===email?1:0,now,receiptFor(id,visitorKey));
             if (s.owner===email) db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
           if (visitor) issue(visitorName,visitor,35*86400);
-          return go(base+"?done="+(s.owner===email?"accepted":"memory")+"#my-memories");
+          return finish(s.owner===email?"accepted":"memory");
         }
         if (action==="report") {
           await getForm();
