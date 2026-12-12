@@ -260,7 +260,7 @@ const chapters = document.querySelectorAll(".folio-index a");
 if (chapters.length) {
   function showCurrentChapter() {
     const hash = location.hash;
-    const current = ["#album", "#story", "#remember"].includes(hash) ? hash : (hash ? "#remember" : "#story");
+    const current = /^#print-[A-Za-z\d_-]+$/.test(hash) ? "#album" : ["#album", "#story", "#remember"].includes(hash) ? hash : (hash ? "#remember" : "#story");
     for (const link of chapters) {
       if (link.hash===current) link.setAttribute("aria-current","location");
       else link.removeAttribute("aria-current");
@@ -268,4 +268,13 @@ if (chapters.length) {
   }
   window.addEventListener("hashchange",showCurrentChapter);
   showCurrentChapter();
+}
+
+const albumTurns = document.querySelector("[data-album-turns]");
+if (albumTurns) {
+  document.addEventListener("keydown",event=>{
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target?.closest?.("a, button, input, textarea, select, [contenteditable]")) return;
+    const link = event.key==="ArrowLeft" ? albumTurns.querySelector("[data-album-previous]") : event.key==="ArrowRight" ? albumTurns.querySelector("[data-album-next]") : null;
+    if (link) { event.preventDefault(); location.assign(link.href); }
+  });
 }

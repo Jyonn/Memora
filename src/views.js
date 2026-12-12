@@ -163,7 +163,7 @@ export function create({stored,loaded,status,error,entered,current} = {}) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+
     (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (manage ? '<div class="photo-tools">'+
       '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+
@@ -183,12 +183,19 @@ export function confirmPhotoRemoval(s, photo) {
 
 export function album(s, photos, index, {example=false} = {}) {
   const base = example ? "/example" : "/m/"+s.id, photo = photos[index];
-  return page("纪念相册",h(s.name),"照片 "+(index+1)+" / "+photos.length,
-    '<div class="page-actions">'+link(base+'#album',"返回相册","outline","back")+'</div>'+
-    '<figure class="album-photo"><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"纪念照片")+'">'+
-    (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
-    '<nav class="page-actions" aria-label="翻阅照片">'+(index>0?link(base+'/album/'+photos[index-1].id,"上一张","outline","back"):"")+
-    (index+1<photos.length?link(base+'/album/'+photos[index+1].id,"下一张","outline","arrow"):"")+'</nav>',"album");
+  const numbering = "第 "+(index+1)+" 张 / 共 "+photos.length+" 张";
+  const turn = (neighbor, label, direction, art) => neighbor ?
+    '<a class="button outline album-turn" data-album-'+direction+' href="'+base+'/album/'+neighbor.id+'">'+(direction==="previous"?icon(art):"")+label+(direction==="next"?icon(art):"")+'</a>' : '<span aria-hidden="true"></span>';
+  return '<section class="shell contact-album" aria-labelledby="album-title"><header class="contact-header">'+
+    '<div>'+dash(example?"示例相册":"纪念相册")+'<h1 id="album-title">'+h(s.name)+'</h1></div>'+link(base+'#print-'+photo.id,"返回相册","outline","back")+'</header>'+
+    '<nav class="contact-turns" aria-label="翻阅照片" data-album-turns>'+turn(photos[index-1],"上一张","previous","back")+
+    '<p>'+numbering+'</p>'+turn(photos[index+1],"下一张","next","arrow")+'</nav>'+
+    '<figure class="contact-print"><div class="contact-window"><img src="'+(photo.asset?"/assets/"+photo.asset:base+'/photo/'+photo.id)+'" alt="'+h(photo.caption||"第 "+(index+1)+" 张纪念照片")+'" fetchpriority="high"></div>'+
+    '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure></section>';
+}
+
+export function albumUnavailable(s) {
+  return page("纪念相册","这张照片暂时无法打开。","相册可能更新了，你可以回去看看其他照片。",link("/m/"+s.id+"#album","返回相册","outline","back"),"narrow");
 }
 
 export function confirmPublic(s, expires, proof) {

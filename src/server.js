@@ -830,7 +830,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (album) {
             const photos = listPhotos(id);
             const index = photos.findIndex(photo=>photo.id===album[1]);
-            if (index<0) return notFound();
+            if (index<0) return html("照片无法打开",view.albumUnavailable(s),404);
             return html("相册 · "+s.name,view.album(s,photos,index));
           }
           const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);

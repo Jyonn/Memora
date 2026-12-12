@@ -230,7 +230,21 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .folio .photo-grid.single-print { grid-template-columns: minmax(0,22rem); }
 .folio .photo-grid a { padding: .33rem; border: 1px solid var(--line); background: var(--ivory); }
 .folio .photo-grid a:hover { border-color: var(--forest); }
+.folio .photo-grid a[id] { scroll-margin-block-start: 5.5rem; }
+.folio .photo-grid a:target { border-color: var(--forest); outline: 2px solid var(--forest); outline-offset: 3px; }
 .folio .photo-grid figcaption { color: var(--muted); font-size: .86rem; padding-inline: .2rem; }
+.contact-album { max-width: 62rem; padding-block: clamp(1.35rem,4vw,3.8rem); }
+.contact-header { display: flex; justify-content: space-between; align-items: end; gap: .8rem 1.2rem; flex-wrap: wrap; }
+.contact-header h1 { overflow-wrap: anywhere; font-size: clamp(1.8rem,5vw,3.3rem); line-height: 1.18; margin-top: .3rem; }
+.contact-turns { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .36rem; margin-block: 1.15rem .7rem; border-block: 1px solid var(--line); padding-block: .6rem; }
+.contact-turns p { text-align: center; color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.contact-turns .button { justify-self: start; padding-inline: clamp(.4rem,2vw,.9rem); }
+.contact-turns .button:last-child { justify-self: end; }
+.contact-print { display: grid; gap: .65rem; background: var(--ivory); border: 1px solid var(--line); padding: clamp(.5rem,2vw,1rem); }
+.contact-window { display: grid; place-items: center; background: radial-gradient(ellipse at center,#efe7dc,var(--soft)); }
+.contact-window img { width: 100%; height: auto; max-height: min(62svh,44rem); object-fit: contain; }
+.contact-print figcaption { overflow-wrap: anywhere; display: flex; gap: .8rem; align-items: baseline; color: var(--muted); font-size: .92rem; }
+.contact-print .print-number { white-space: nowrap; }
 .light-panel { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); color: #fff2dc; background: #202b34; border: 1px solid #47515a; margin-block: 1.1rem clamp(2rem,4vw,3rem); }
 .light-photo { position: relative; min-height: 12.5rem; background: #252d35; }
 .light-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 50%; opacity: .67; }

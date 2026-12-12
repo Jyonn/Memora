@@ -132,6 +132,16 @@ test("private content and photos are protected; guests can remember and lose acc
   const info = await sharp(Buffer.from(await media.arrayBuffer())).metadata();
   assert.equal(info.format,"webp");
   assert.equal(info.exif,undefined);
+  const photoId = photo.split("/").at(-1);
+  const folio = await owner(path+"/album/"+photoId);
+  assert.match(await folio.text(),new RegExp("#print-"+photoId));
+  const missingFolio = path+"/album/"+token(12);
+  const missing = await owner(missingFolio);
+  responseCode(missing,404);
+  assert.match(await missing.text(),/相册可能更新了/);
+  const outside = await outsider(missingFolio);
+  responseCode(outside,404);
+  assert.doesNotMatch(await outside.text(),/相册可能更新了|周静宜/);
 
   const invitation = await owner(base+"/invites",{});
   responseCode(invitation,201);
