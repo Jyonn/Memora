@@ -199,6 +199,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .public-share { border-block: 1px solid var(--line); padding-block: .65rem 1rem; margin-bottom: 1.35rem; }
 .public-share .field { max-width: 36rem; margin-block: .75rem; }
 .invite-form .notice { margin: 0; }
+[data-compose-note] { border-inline-start: 2px solid var(--line); padding-inline-start: .8rem; }
 .invite-duration { max-width: 12rem; }
 .invite-list-title { padding-top: .9rem; }
 .invite-form { max-width: 32rem; }

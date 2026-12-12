@@ -7,9 +7,11 @@ if (workspace) {
   const title=workspace.querySelector("[data-share-name]"), publicHint=workspace.querySelector("[data-public-hint]");
   const expired=workspace.querySelector("[data-expired-invites]"), expiredList=expired.querySelector("[data-expired-list]");
   const renewal=workspace.querySelector("[data-renew-expiry]");
+  const compose=form.querySelector('[type="submit"]'), composeLabel=compose.querySelector("[data-compose-action]");
+  const note=form.querySelector("[data-compose-note]"), newInvitation=form.querySelector("[data-new-invitation]");
   const expiry=new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"});
   const idPattern=/^[A-Za-z\d_-]{16}$/;
-  let id,ticket,active,shown,controller,counter=0;
+  let id,ticket,attempt,active,shown,controller,counter=0;
   function node(tag,text,style) {
     const item=document.createElement(tag);
     if (text!==undefined) item.textContent=text;
@@ -33,6 +35,7 @@ if (workspace) {
     counter++;
     controller?.abort();
     ticket=undefined;
+    attempt=undefined;
     hideLink();
     main.hidden=fallback.hidden=true;
     fallback.removeAttribute("href");
@@ -50,6 +53,17 @@ if (workspace) {
       if (item===address) continue;
       item.disabled=value;
     }
+    const phase=attempt?.phase;
+    form.elements.label.readOnly=Boolean(phase);
+    form.elements.days.disabled=value||Boolean(phase);
+    compose.disabled=value||!ticket||phase==="review";
+    composeLabel.textContent=phase==="uncertain"?"按原内容重试":"生成邀请链接";
+    newInvitation.hidden=!attempt?.nextTicket;
+    note.hidden=!phase;
+    note.textContent=phase==="review"?(attempt.nextTicket?"请先核对下方的有效邀请。如已找到，可再次分享；只有确实需要另一条链接时，再准备一份新邀请。":"这次不能继续。请先刷新列表，核对是否已有可用链接。"):
+      phase==="uncertain"?"还没确认这次是否生成。可先刷新有效邀请，也可按原备注和有效期重试。重试不会为同一次操作生成第二条链接。":"";
+    if (phase) compose.setAttribute("aria-describedby",note.id);
+    else compose.removeAttribute("aria-describedby");
   }
   function fail(message) {
     status.textContent="";
@@ -142,7 +156,7 @@ if (workspace) {
     if (!response.ok) throw {status:response.status,message:payload.error};
     return payload;
   }
-  async function run(message,work) {
+  async function run(message,work,onError,{checking=false}={}) {
     if (active) return;
     const current=counter;
     error.hidden=true;
@@ -151,9 +165,10 @@ if (workspace) {
     try {await work(current);}
     catch (cause) {
       if (current!==counter) return;
-      if (cause.status===401) clear();
-      if (cause.status===404) hideLink();
-      fail(cause.message&&cause.status?cause.message:"没收到确认。可以原样重试，或打开完整权限管理核对。");
+      if (cause.status===401||(checking&&cause.status===404)) clear();
+      else if (cause.status===404) hideLink();
+      const message=onError?.(cause);
+      fail(message||(cause.message&&cause.status?cause.message:"没收到确认。可以原样重试，或打开完整权限管理核对。"));
     } finally {if (current===counter) setBusy(false);}
   }
   function load() {
@@ -175,22 +190,58 @@ if (workspace) {
       main.hidden=false;
     });
   }
+  function refresh() {
+    run("正在刷新有效邀请。",async current=>{
+      const data=await request("");
+      if (current!==counter) return;
+      if (!attempt) ticket=data.ticket;
+      if (attempt?.phase==="review") attempt.nextTicket=data.ticket;
+      title.textContent=data.name;
+      publicHint.hidden=!data.public;
+      draw(data);
+      status.textContent="已刷新有效邀请，没有生成新链接。";
+      status.tabIndex=-1;
+      status.focus();
+    },cause=>!cause.status||cause.status>=500?"暂时无法刷新列表。原表单没有改动，可以再试。":null,{checking:true});
+  }
   form.addEventListener("submit",event=>{
     event.preventDefault();
-    if (!ticket) return;
-    const body=new URLSearchParams(new FormData(form));
-    body.set("invite_ticket",ticket);
+    if (active||!ticket||attempt?.phase==="review") return;
+    if (!attempt) {
+      const body=new URLSearchParams(new FormData(form));
+      body.set("invite_ticket",ticket);
+      attempt={body};
+      hideLink();
+    }
     run("正在生成邀请。",async current=>{
-      const data=await request("/create",body);
+      const data=await request("/create",attempt.body);
       if (current!==counter) return;
-      ticket=data.ticket;
       draw(data);
       show(data.invite);
+      ticket=data.ticket;
+      attempt=undefined;
       form.elements.label.value="";
       status.textContent="邀请链接已就绪。";
+    },cause=>{
+      if (!attempt) return;
+      if (cause.status===409) attempt.phase="review";
+      else if (!cause.status||cause.status>=500||attempt.phase==="uncertain") {
+        attempt.phase="uncertain";
+        return "没收到生成邀请的确认。可以刷新列表，或按原内容重试。";
+      } else attempt=undefined;
     });
   });
-  workspace.querySelector("[data-refresh-invites]").addEventListener("click",load);
+  workspace.querySelector("[data-refresh-invites]").addEventListener("click",refresh);
+  newInvitation.addEventListener("click",()=>{
+    if (active||!attempt?.nextTicket) return;
+    ticket=attempt.nextTicket;
+    attempt=undefined;
+    form.reset();
+    hideLink();
+    setBusy(false);
+    status.textContent="可以填写新邀请。还没有生成链接。";
+    form.elements.label.focus();
+  });
   document.querySelector('a.skip[href="#main"]')?.addEventListener("click",event=>{event.preventDefault();document.querySelector("#main")?.focus();});
   window.addEventListener("hashchange",load);
   window.addEventListener("pagehide",clear);
