@@ -4,6 +4,11 @@ import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { createApp } from "../src/server.js";
 import { verifyFriendenRegistration } from "../src/frienden.js";
+import { buildPages } from "../ops/build-pages.js";
+import { checkFriendenIngress } from "../ops/check-frienden.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("Frienden verification reads only dedicated email-scope registration metadata",async()=>{
   const origin = "https://memora.example.org", clientId = "memora";
@@ -176,4 +181,44 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   const returning=browser();
   path=await start(returning,{entry:"web"});
   assert.equal((await returning(path)).headers.get("location"),webOrigin+"/spaces/");
+});
+
+test("the read-only OAuth launch check verifies the built entry, backend configuration and callback guard",async t=>{
+  const api="https://memora.example.org", site="https://www.example.org";
+  const tmp=await mkdtemp(join(tmpdir(),"memora-frienden-ingress-"));
+  t.after(()=>rm(tmp,{recursive:true,force:true}));
+  await buildPages(join(tmp,"site"),{api,enableStart:true});
+  const markup=await readFile(join(tmp,"site","start","index.html"),"utf8");
+  const app=createApp({origin:api,webOrigin:site,secret:"test-only",frienden:{clientId:"memora",authorize:"https://frienden.example.org/oauth/authorize",
+    api:"https://frienden-api.example.org",fetch:()=>assert.fail("No OAuth credentials may be exchanged")},sendCode:()=>assert.fail("No email may be sent")});
+  app.server.listen(0,"127.0.0.1");
+  await once(app.server,"listening");
+  t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();});
+  const address="http://127.0.0.1:"+app.server.address().port;
+  const run=async fault=>{
+    const output=[], calls=[];
+    const ready=await checkFriendenIngress({api,site,async fetchPage(url,options) {
+      const {origin,pathname,search}=new URL(url);
+      assert.equal(options.method,undefined);
+      assert.equal(options.redirect,"error");
+      assert.equal(options.credentials,"omit");
+      assert.equal(options.headers?.Cookie,undefined);
+      calls.push(pathname);
+      if (origin===site) return new Response(fault==="wrong API"?markup.replaceAll(api,"https://other.example.org"):markup,{headers:{"content-type":"text/html"}});
+      assert.equal(origin,api);
+      const reply=await fetch(address+pathname+search,options);
+      if (fault==="callback cookie"&&pathname.endsWith("/callback")) {
+        const headers=new Headers(reply.headers);
+        headers.set("set-cookie","synthetic-never-log");
+        return new Response(await reply.text(),{status:reply.status,headers});
+      }
+      return reply;
+    }},line=>output.push(line));
+    assert.deepEqual(calls,["/start/","/api/v1/session","/auth/frienden/web","/auth/frienden/callback"]);
+    assert.doesNotMatch(output.join(" "),/synthetic-never-log/);
+    return {ready,pending:output.filter(line=>line.startsWith("PENDING"))};
+  };
+  assert.deepEqual(await run(),{ready:true,pending:[]});
+  assert.deepEqual(await run("wrong API"),{ready:false,pending:["PENDING Website offers Frienden via the expected API"]});
+  assert.deepEqual(await run("callback cookie"),{ready:false,pending:["PENDING Callback rejects a request without an authorization attempt"]});
 });
