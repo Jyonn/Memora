@@ -230,7 +230,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .photo-upload .single-caption, .photo-selection { width: 100%; min-width: 0; }
 .photo-upload ::file-selector-button { font: inherit; font-size: .88rem; border: 1px solid var(--line); background: var(--fern); color: var(--ink); padding: .38rem .58rem; margin-right: .6rem; cursor: pointer; }
 .photo-upload-enhanced .photo-picker { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .55rem 1rem; padding: clamp(1.25rem,3.5vw,3.1rem) 1rem; border: 1px dashed var(--control); background: var(--ivory); cursor: pointer; }
-.photo-upload-enhanced .photo-picker input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
+/* WebKit includes the native file button in scroll width even when clipped. */
+.photo-upload-enhanced .photo-picker { overflow: hidden; }
+.photo-upload-enhanced .photo-picker input { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
 .photo-upload-enhanced .photo-picker > span { display: inline-flex; align-items: center; gap: .6rem; min-height: 2.8rem; padding: .4rem 1rem; border: 1px solid var(--control); border-radius: 2rem; color: var(--forest-deep); }
 .photo-picker > span::before { content: "+"; font: 1.35rem/1 var(--editorial); }
 .photo-picker:is(.dragging,:hover) { background: var(--fern); border-color: var(--ink); }
