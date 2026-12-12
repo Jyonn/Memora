@@ -249,7 +249,32 @@ export function album(s, photos, index, {example=false,preview,publish} = {}) {
     '<figcaption><span class="print-number" aria-hidden="true">FOLIO '+String(index+1).padStart(2,"0")+'</span><span>'+h(photo.caption||"未添加照片说明")+'</span></figcaption></figure>'+
     '<div class="contact-recovery" hidden data-album-recovery><p class="quiet" role="status" data-album-status></p><button type="button" class="button outline" data-album-retry>重新加载大图</button></div>'+
     (photo.description && photo.description!==photo.caption?'<details class="photo-description"><summary>画面描述</summary><p>'+h(photo.description)+'</p></details>':"")+
-    (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+'</section>';
+    (photos.length>1?'<p class="album-gesture-hint quiet" data-album-hint hidden>在照片上左右滑动，或用上方按钮翻页。</p>':"")+
+    (!example&&!preview?'<div class="contact-feedback">'+link(base+'/album/'+photo.id+'/report',"反馈这张照片","outline")+'</div>':"")+'</section>';
+}
+
+function feedbackForm(action, ticket, reason, photo=false) {
+  return form(action,hidden("report_ticket",ticket)+area("说明问题","reason",reason,'required maxlength="1000" rows="3" autocomplete="off"')+
+    '<p class="notice error" role="alert" tabindex="-1" hidden data-report-error></p><div class="page-actions">'+button("提交反馈","outline")+'<span class="quiet" role="status" data-report-status></span></div>',
+    'class="stack" autocomplete="off" data-report-form'+(photo?' data-photo-feedback':''));
+}
+
+export function photoFeedback(base,id,photo,{ticket,reason,error,reported}={}) {
+  const album = base+'/album/'+id;
+  let content = error?notice(error,"error"):"";
+  if (reported) {
+    content = notice("反馈已提交给念归。你不需要重复提交。");
+  } else if (photo) {
+    content += (photo.caption?'<p class="quiet photo-report-caption">照片说明：'+h(photo.caption)+'</p>':"")+
+      '<p class="quiet">反馈会关联这张照片，不用另写编号。只有念归处理人员能看到反馈，不会显示给空间负责人或其他访客。请不要填写证件或联系方式。</p>'+
+      feedbackForm(album+"/report",ticket,reason,true);
+  } else {
+    if (!error) content += '<p class="quiet">这张照片已无法打开。你仍可以向念归反馈这个纪念空间的问题。</p>';
+    if (reason) content += area("未提交的说明，可复制","saved_reason",reason,'readonly rows="3" autocomplete="off"');
+  }
+  const back = photo?link(album,"返回照片","outline","back"):link(base+"?feedback=space#report","返回纪念空间反馈","outline","back");
+  return page("纪念相册","反馈这张照片",photo&&!reported?"如果这张照片涉及隐私、未经同意公开，或有其他问题，可以告诉念归。":"",
+    '<div id="report" class="stack">'+content+'<div class="page-actions">'+back+'</div></div>',"narrow");
 }
 
 export function albumUnavailable(s,preview) {
@@ -623,8 +648,7 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
     (!example&&!preview?'<details class="report" id="report"'+(panel==="report" || reported?" open":"")+'><summary>反馈此空间的问题</summary>'+
       (reported?notice(status):"")+(panel==="report"?notice(error,"error"):"")+
       '<p class="quiet">反馈交给念归处理，不会显示给空间负责人或其他访客。请说明是哪张照片、哪段内容或什么权限出了问题，不必提供身份证件或联系方式。</p>'+
-      form(base+'/report',hidden("report_ticket",reportTicket)+area("说明问题","reason",draft?.reason,'required maxlength="1000" rows="3" autocomplete="off"')+
-      '<p class="notice error" role="alert" tabindex="-1" hidden data-report-error></p><div class="page-actions">'+button("提交反馈","outline")+'<span class="quiet" role="status" data-report-status></span></div>','class="stack" autocomplete="off" data-report-form')+'</details>':"")+'</div></div></article>';
+      feedbackForm(base+'/report',reportTicket,draft?.reason)+'</details>':"")+'</div></div></article>';
 }
 
 export function privacy(support,policy) {

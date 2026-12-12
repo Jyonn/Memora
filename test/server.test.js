@@ -886,6 +886,57 @@ test("a feedback retry is private and only queues a single report and notificati
   responseCode(await guest(read+"/report",form,json),404);
 });
 
+test("photo feedback only links the original photo, even after removal",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-photo-report-"));
+  const dbPath = join(temp,"memora.sqlite"), notified = [];
+  const {client,outbox} = await setup(t,{dbPath,notifyReport:id=>{notified.push(id);}});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close(); return rm(temp,{recursive:true,force:true});});
+  const owner = client(), guest = client(), outsider = client(), email = addresses[0];
+  await owner("/login/send",{email});
+  await owner("/login/verify",{email,code:outbox.get(email)});
+  const base = location(await owner("/spaces",{name:"照片反馈测试空间"})).split("/edit")[0];
+  const sibling = location(await owner("/spaces",{name:"另一个空间"})).split("/edit")[0];
+  const id = base.split("/").at(-1), otherSpace = sibling.split("/").at(-1), read = "/m/"+id;
+  const [first,second,other] = [token(12),token(12),token(12)];
+  for (const [photo,space,caption] of [[first,id,"原照片说明"],[second,id,"同一空间的另一张"],[other,otherSpace,"其他空间的照片"]]) {
+    db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",photo,space,caption,Buffer.from("fixture"),Date.now());
+  }
+  const album = read+"/album/"+first, endpoint = album+"/report";
+  const selection = await (await issueInvite(owner,base)).text();
+  const invite = selection.match(/value="https:\/\/memora\.example\.org(\/i\/[^\"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  const unopened = await outsider(endpoint);
+  responseCode(unopened,404);
+  assert.doesNotMatch(await unopened.text(),/原照片说明|report_ticket/);
+  responseCode(await owner(read+"/album/"+other+"/report"),404);
+  assert.match(await (await guest(album)).text(),/反馈这张照片/);
+  const formPage = await (await guest(endpoint)).text();
+  assert.match(formPage,/照片说明：原照片说明/);
+  const form = {reason:"请核对照片授权",report_ticket:formPage.match(/name="report_ticket" value="([^\"]+)"/)[1]};
+  responseCode(await guest(read+"/album/"+second+"/report",form),409);
+  responseCode(await guest(read+"/report",form),409);
+  responseCode(await guest(endpoint,{reason:form.reason}),409);
+  const completed = await guest(endpoint,form);
+  responseCode(completed,303);
+  assert.equal(location(completed),endpoint+"?done=report#report");
+  const report = db.get("SELECT report,photo FROM report_photos");
+  assert.equal(report.photo,first);
+  assert.deepEqual(notified,[report.report]);
+  assert.doesNotMatch(await (await owner(album)).text(),/请核对照片授权/);
+  const run = (command,...args) => promisify(execFile)(process.execPath,["ops/reports.js",command,...args],{env:{...process.env,DATABASE_PATH:dbPath}});
+  assert.doesNotMatch((await run("list")).stdout,new RegExp(first+"|请核对照片授权"));
+  assert.equal(JSON.parse((await run("show",report.report)).stdout).photoAvailable,1);
+  db.run("DELETE FROM photos WHERE id=?",first);
+  assert.equal(JSON.parse((await run("show",report.report)).stdout).photoAvailable,0);
+  responseCode(await guest(endpoint,form),303);
+  assert.match(await (await guest(location(completed))).text(),/反馈已提交给念归/);
+  const missing = await guest(endpoint);
+  responseCode(missing,404);
+  assert.match(await missing.text(),/返回纪念空间反馈/);
+  assert.equal(db.get("SELECT count(*) n FROM reports").n,1);
+});
+
 test("handover requires the chosen account and independently shared proof; existing access is revoked", async(t)=>{
   const {client,outbox} = await setup(t);
   const owner = client(), recipient = client(), guest = client(), outsider = client();

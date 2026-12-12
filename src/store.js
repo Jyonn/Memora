@@ -131,6 +131,10 @@ function initialize(db) {
       id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
       reason TEXT NOT NULL, created INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS report_photos (
+      report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+      photo TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS report_reviews (
       report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
       reviewed INTEGER NOT NULL

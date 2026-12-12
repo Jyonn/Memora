@@ -22,9 +22,12 @@ try {
       WHERE v.report IS NULL ORDER BY r.created,r.id LIMIT 100`).all();
     console.log(JSON.stringify(reports,null,2));
   } else if (command==="show") {
+    const scoped = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='report_photos'").get();
     const report = db.prepare(`SELECT r.id,r.space,r.reason,r.created,s.visibility,v.reviewed,
+      ${scoped?"rp.photo, CASE WHEN rp.photo IS NOT NULL THEN p.id IS NOT NULL END AS photoAvailable,":""}
       EXISTS(SELECT 1 FROM restrictions x WHERE x.space=s.id) AS restricted
       FROM reports r JOIN active_spaces s ON s.id=r.space LEFT JOIN report_reviews v ON r.id=v.report
+      ${scoped?"LEFT JOIN report_photos rp ON rp.report=r.id LEFT JOIN photos p ON p.id=rp.photo AND p.space=r.space":""}
       WHERE r.id=?`).get(id);
     if (!report) throw new Error("Report not found.");
     // Display bidirectional formatting controls as escapes in the operator's terminal.

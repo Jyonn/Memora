@@ -632,6 +632,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("link",{name:"窗边的枝叶",exact:true}).click();
   await family.getByText("第 1 张 / 共 2 张").waitFor();
   assert.match(family.url(),/\/preview\/album\//);
+  assert.equal(await family.getByRole("link",{name:"反馈这张照片",exact:true}).count(),0);
   await family.getByRole("link",{name:"下一张",exact:true}).click();
   await family.getByText("第 2 张 / 共 2 张").waitFor();
   assert.equal(await family.getByAltText(picture,{exact:true}).count(),1);
@@ -799,6 +800,17 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await friend.getByRole("link",{name:"上一张",exact:true}).count(),0);
   await checkLayout(friend);
   await checkAccessibility(friend);
+  await friend.getByRole("link",{name:"反馈这张照片",exact:true}).click();
+  await friend.getByRole("heading",{name:"反馈这张照片",exact:true}).waitFor();
+  await friend.getByText("照片说明：窗边的枝叶",{exact:true}).waitFor();
+  await checkLayout(friend);
+  await checkAccessibility(friend);
+  await friend.getByLabel("说明问题").fill("请核对这一张的分享授权。");
+  await friend.getByRole("button",{name:"提交反馈"}).click();
+  await friend.getByRole("status").filter({hasText:"反馈已提交给念归"}).waitFor();
+  assert.equal(await friend.getByLabel("说明问题").count(),0);
+  await friend.getByRole("link",{name:"返回照片",exact:true}).click();
+  await friend.getByText("第 1 张 / 共 2 张",{exact:true}).waitFor();
   if (!slowMobile) {
     const albumImage = friend.locator("[data-album-image]");
     const full = await albumImage.evaluate(img=>img.src);

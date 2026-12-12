@@ -906,7 +906,8 @@ if (reportForm && typeof XMLHttpRequest==="function") {
     request.responseType = "json";
     request.timeout = 15000;
     request.addEventListener("load",()=>{
-      const success = new URL(reportForm.action).pathname.replace(/\/report$/,"")+"?done=report#report";
+      const endpoint = new URL(reportForm.action).pathname;
+      const success = (reportForm.hasAttribute("data-photo-feedback")?endpoint:endpoint.replace(/\/report$/,""))+"?done=report#report";
       if (request.status===200 && request.response?.location===success) {
         reason.value = "";
         location.assign(success);

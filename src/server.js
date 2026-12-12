@@ -297,12 +297,19 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         status:result,...extra,
       }),code,{localPhoto:section==="photos",resume:method==="POST"?"/spaces/"+s.id+"/edit?section="+section:undefined});
     }
+    function reportProof(id,expires,nonce,photo) {
+      return creationProof(secret,photo ? ["photo-report-ticket-v1",id,photo,expires,nonce] : ["report-ticket-v1",id,expires,nonce]);
+    }
+    function reportFormTicket(id,expires,photo) {
+      const nonce = token(12);
+      return [expires,nonce,reportProof(id,expires,nonce,photo)].join(".");
+    }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
       const publicShare = !preview && !pilot && s.visibility==="public" && method!=="POST" && code===200 ?
         {address:origin+"/m/"+s.id,title:s.name+" · 念归"} : undefined;
-      const reportExpires = Date.now()+dayMs, reportNonce = preview?"":token(12);
-      const reportTicket = preview?"":[reportExpires,reportNonce,creationProof(secret,["report-ticket-v1",s.id,reportExpires,reportNonce])].join(".");
+      const reportExpires = Date.now()+dayMs;
+      const reportTicket = preview?"":reportFormTicket(s.id,reportExpires);
       const lightNonce = !preview && !lightBrowser ? token(12) : "";
       const lightTicket = lightNonce ? [reportExpires,lightNonce,lightProof(secret,s.id,reportExpires,lightNonce)].join(".") : "";
       const perPage = 12;
@@ -1322,8 +1329,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           });
           return go(base+"?done=withdrawn#my-memories");
         }
+        const photoReport = action?.match(/^album\/([A-Za-z\d_-]{16})\/report$/)?.[1];
+        const reportPath = photoReport ? base+"/album/"+photoReport+"/report" : base+"/report";
+        const reportTarget = () => db.get("SELECT caption FROM photos WHERE id=? AND space=?",photoReport,id);
+        function photoFeedback(photo,extra={},code=200) {
+          return html("反馈这张照片",view.photoFeedback(base,photoReport,photo,extra),code);
+        }
         if (method !== "POST") {
-          if (!action) return remembrance(s);
+          if (!action) return remembrance(s,url.searchParams.get("feedback")==="space"?{panel:"report"}:{});
+          if (photoReport) {
+            const photo = reportTarget();
+            if (url.searchParams.get("done")==="report") return photoFeedback(photo,{reported:true});
+            if (!photo) return photoFeedback(null,{},404);
+            return photoFeedback(photo,{ticket:reportFormTicket(id,Date.now()+dayMs,photoReport)});
+          }
           const album = action.match(/^album\/([A-Za-z\d_-]{16})$/);
           if (album) {
             const photos = listPhotos(id);
@@ -1343,7 +1362,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         const lightJson = action==="light" && req.headers.accept==="application/json";
         const memoryJson = action==="memory" && req.headers.accept==="application/json";
-        const reportJson = action==="report" && req.headers.accept==="application/json";
+        const isReport = action==="report" || Boolean(photoReport);
+        const reportJson = isReport && req.headers.accept==="application/json";
         function remembranceReply(code,payload) {
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
@@ -1359,6 +1379,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           s = recheckRemembrance(Date.now());
           if (!s) return notFound();
           if (lightJson || memoryJson || reportJson) return remembranceReply(err.status,{error:err.message});
+          if (photoReport) return photoFeedback(reportTarget(),{error:err.message,ticket:bounded(form,"report_ticket",100),reason:bounded(form,"reason",1000)},err.status);
           return remembrance(s,{error:err.message,panel:action,
             ...(action==="report"&&form.has("report_ticket")?{reportTicket:bounded(form,"report_ticket",100)}:{}),
             draft:{author:bounded(form,"author",40),body:bounded(form,"memory",1500),reason:bounded(form,"reason",1000)}},err.status);
@@ -1432,24 +1453,24 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           if (visitor) issue(visitorName,visitor,35*86400);
           return finish(s.owner===email?"accepted":"memory");
         }
-        if (action==="report") {
+        if (isReport) {
           await getForm();
           const time = Date.now();
           if (!recheckRemembrance(time)) return reportJson ? remembranceReply(404,{error:"访问权限已变化，这次反馈没有保存。请先复制文字；若无法重新打开纪念空间，可到「隐私与使用」联系念归。"}) : notFound();
           const reason = field(form,"reason",{min:1,max:1000,label:"问题说明"});
           const raw = form.get("report_ticket");
           let key, proof, expires;
-          if (raw!==null || reportJson) {
+          if (raw!==null || reportJson || photoReport) {
             const parts = raw?.match(/^(\d{13})\.([A-Za-z\d_-]{16})\.([a-f0-9]{64})$/);
             expires = Number(parts?.[1]);
-            if (!parts || expires<=time || !equals(parts[3],creationProof(secret,["report-ticket-v1",id,expires,parts[2]]))) {
+            if (!parts || expires<=time || !equals(parts[3],reportProof(id,expires,parts[2],photoReport))) {
               throw new InputError("这份反馈表单已失效。请先复制文字，再重新打开反馈。",409);
             }
             key = digest(raw);
             proof = creationProof(secret,["report-content-v1",key,reason]);
           }
           const finish = () => {
-            const location = base+"?done=report#report";
+            const location = (photoReport?reportPath:base)+"?done=report#report";
             return reportJson ? remembranceReply(200,{location}) : go(location);
           };
           const reportId = db.transaction(()=>{
@@ -1460,9 +1481,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
                 return null;
               }
             }
+            if (photoReport && !reportTarget()) throw new InputError("这张照片已无法打开，反馈未提交。你仍可以反馈空间的问题。",409);
             limit("report-ip",client,10,3600000,time);
             const report = token(12);
             db.run("INSERT INTO reports VALUES(?,?,?,?)",report,id,reason,time);
+            if (photoReport) db.run("INSERT INTO report_photos VALUES(?,?)",report,photoReport);
             if (deliveries) db.run("INSERT INTO report_delivery(report,next_at) VALUES(?,?)",report,time);
             if (key) db.run("INSERT INTO report_submissions VALUES(?,?,?,?)",key,proof,expires,report);
             return report;

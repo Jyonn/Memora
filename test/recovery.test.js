@@ -52,6 +52,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   db.run("DELETE FROM frienden_accounts");
   db.run("INSERT INTO frienden_accounts VALUES('sermo:1:2','new@example.org')");
   db.run("INSERT INTO reports VALUES('report','survives','核对内容',?)",now);
+  db.run("INSERT INTO report_photos VALUES('report','removed')");
   db.run("INSERT INTO report_reviews VALUES('report',?)",now);
   db.run("INSERT INTO report_delivery(report,attempts,first_attempt,accepted) VALUES('report',1,?,?)",now,now);
   db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES('new-photo','survives','新保存',?,?,0)",Buffer.from("new-photo"),now);
@@ -72,6 +73,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
     assert.equal(checked.prepare("SELECT count(*) AS n FROM restrictions").get().n,1);
     assert.equal(checked.prepare("SELECT count(*) AS n FROM report_reviews").get().n,1);
     assert.equal(checked.prepare("SELECT accepted FROM report_delivery WHERE report='report'").get().accepted,now);
+    assert.equal(checked.prepare("SELECT photo FROM report_photos WHERE report='report'").get().photo,"removed");
   } finally { checked.close(); }
   assert.equal(db.get("SELECT count(*) n FROM sessions").n,1,"the trusted source was not changed");
   await assert.rejects(recover({snapshot:snap,current:live,output}),{code:"EEXIST"});
