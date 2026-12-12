@@ -28,11 +28,21 @@ export async function rollout(options, host, log=console.log) {
   const {previous,candidate} = await host.inspect(commit,sha256);
   const live = await host.check(previous);
   const next = await host.check(candidate);
+  const matchingBackup = async () => {
+    const target = await host.backupTarget(candidate);
+    if (!Number.isInteger(live.retentionCeiling) || !Number.isInteger(target.keepDays) || target.keepDays>=live.retentionCeiling) {
+      throw new Error("Local backup retention needs at least one day of margin below the published ceiling. No release was selected.");
+    }
+    if (!/^[a-f0-9]{64}$/.test(target.identity||"")) throw new Error("Backup policy could not be verified. No release was selected.");
+    return target;
+  };
   if (live.stage!=="pilot" || next.stage!==live.stage || next.db!==live.db || next.version!==live.version ||
       live.version!==live.supported || next.environment!==live.environment || !Number.isInteger(next.supported) || next.supported<live.version ||
-      await host.activeEnvironment(previous)!==live.environment || await host.backupTarget(previous)!==live.db) {
+      await host.activeEnvironment(previous)!==live.environment) {
     throw new Error("Running pilot, staged release and backup target do not agree. No files or services changed.");
   }
+  const expectedBackup=await matchingBackup();
+  if (expectedBackup.db!==live.db) throw new Error("Running pilot and backup target do not agree. No files or services changed.");
   const migration = next.supported>live.version;
   log("Pilot database version "+live.version+"; candidate supports "+next.supported+".");
   if (migration && !allowUpgrade) throw new Error("Schema upgrade requires --allow-schema-upgrade and a verified recovery plan. No files or services changed.");
@@ -46,8 +56,10 @@ export async function rollout(options, host, log=console.log) {
   }
   await host.snapshot();
   const recheck = await host.check(candidate);
+  const currentBackup=await matchingBackup();
   if (recheck.db!==live.db || recheck.version!==live.version || recheck.supported!==next.supported || recheck.stage!==live.stage ||
-      recheck.environment!==live.environment || await host.activeEnvironment(previous)!==live.environment || await host.backupTarget(previous)!==live.db) {
+      recheck.environment!==live.environment || await host.activeEnvironment(previous)!==live.environment ||
+      currentBackup.db!==live.db || currentBackup.identity!==expectedBackup.identity) {
     throw new Error("The pilot configuration or database changed while the snapshot was being taken. No release was selected.");
   }
   await host.select(candidate,previous);
@@ -165,24 +177,26 @@ const linux = {
         if (!row?.id || row.stage!=='pilot') throw Error('Database stage or identity mismatch');
         const fingerprint = createHash('sha256').update(p+'\\0'+row.id).digest('hex');
         const environment = createHash('sha256').update(JSON.stringify(${JSON.stringify(webKeys)}.map(key=>process.env[key]??null))).digest('hex');
-        console.log(JSON.stringify({stage:row.stage,db:fingerprint,version,supported:databaseVersion,environment}));
+        console.log(JSON.stringify({stage:row.stage,db:fingerprint,version,supported:databaseVersion,environment,retentionCeiling:c.policy.backupDays}));
       } finally { db.close(); }
     `));
   },
-  backupTarget(path) {
-    return controllerCheck(path,backup,`
+  async backupTarget(path) {
+    return JSON.parse(await controllerCheck(path,backup,`
       import { DatabaseSync } from 'node:sqlite';
       import { createHash } from 'node:crypto';
       import { realpathSync } from 'node:fs';
+      import { localBackupPolicy } from './ops/backup-policy.js';
+      const policy=localBackupPolicy(process.env);
       const p = realpathSync(process.env.DATABASE_PATH);
       if (p!==process.env.DATABASE_PATH || !/^\\/var\\/lib\\/memora\\/[a-zA-Z0-9_-]+\\.sqlite$/.test(p) || process.env.RELEASE_STAGE!=='pilot') throw Error('Backup target mismatch');
       const db = new DatabaseSync(p,{readOnly:true});
       try {
         const row = db.prepare('SELECT id,stage FROM installation WHERE slot=1').get();
         if (!row?.id || row.stage!=='pilot') throw Error('Backup stage or identity mismatch');
-        console.log(createHash('sha256').update(p+'\\0'+row.id).digest('hex'));
+        console.log(JSON.stringify({...policy,db:createHash('sha256').update(p+'\\0'+row.id).digest('hex')}));
       } finally { db.close(); }
-    `);
+    `));
   },
   async snapshot() {
     const unit = "memora-backup.service";

@@ -15,7 +15,7 @@ const files = [
   "public/assets/windowsill-small.webp", "public/assets/windowsill.webp",
   "src/archive.js", "src/example.js", "src/frienden.js", "src/mail.js", "src/photos.js", "src/release.js", "src/report-delivery.js", "src/runtime.js", "src/security.js",
   "src/server.js", "src/store.js", "src/story-drafts.js", "src/views.js",
-  "ops/audit-backups.js", "ops/backup-alert.js", "ops/backup-sealed.js", "ops/check-config.js", "ops/check-deletions.js", "ops/check-frienden.js",
+  "ops/audit-backups.js", "ops/backup-alert.js", "ops/backup-policy.js", "ops/backup-sealed.js", "ops/check-config.js", "ops/check-deletions.js", "ops/check-frienden.js",
   "ops/check-mail.js", "ops/preflight.js", "ops/prune-backups.js", "ops/recovery.js", "ops/reports.js",
   "ops/restore-sealed.js", "ops/sealed.js",
   "ops/tencent/memora.service", "ops/tencent/memora.nginx.conf", "ops/tencent/memora-backup-alert@.service",
