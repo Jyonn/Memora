@@ -57,6 +57,7 @@ const disclosureForm = markup => ({visibility:"public",...confirmationForm(marku
 const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationForm(await (await owner(base+"/delete")).text())});
 const removalForm = async (owner,path,fields) => ({...fields,...confirmationForm(await (await owner(path)).text())});
 const photoUploadTicket = async (owner,base) => (await (await owner(base+"/edit?section=photos")).text()).match(/name="upload_ticket" value="([^"]+)"/)[1];
+const storyScope = async (owner,edit) => (await (await owner(edit+"?section=details")).text()).match(/name="story_scope" value="([a-f\d]{64})"/)[1];
 const sharingPath = base => base+"/edit?section=sharing";
 const inviteForm = async (owner,base,fields) => {
   const page = await (await owner(sharingPath(base))).text();
@@ -1045,7 +1046,8 @@ test("saving a concurrent story edit never silently replaces the newer version",
   };
   const formVersion = await readForm();
   const json = {accept:"application/json"};
-  const first = {name:"周静宜",story:"甲设备先保存\r\n第二段",revision:formVersion};
+  const story_scope = await storyScope(owner,edit);
+  const first = {name:"周静宜",story:"甲设备先保存\r\n第二段",revision:formVersion,story_scope};
   const initial = await owner(edit,first,json);
   responseCode(initial,200);
   assert.equal((await initial.json()).location,edit+"?section=details&done=saved");
@@ -1055,7 +1057,7 @@ test("saving a concurrent story edit never silently replaces the newer version",
   const invalid = await owner(edit,{name:"",story:"乙设备稍后保存",revision:formVersion});
   responseCode(invalid,400);
   assert.equal((await invalid.text()).match(/name="revision" value="(\d+)"/)[1],formVersion);
-  const clash = await owner(edit,{name:"周静宜",story:"乙设备稍后保存",revision:formVersion});
+  const clash = await owner(edit,{name:"周静宜",story:"乙设备稍后保存",revision:formVersion,story_scope});
   assert.equal(clash.status,409);
   const diff = await clash.text();
   assert.match(diff,/确认保存为新版本/);
@@ -1065,14 +1067,42 @@ test("saving a concurrent story edit never silently replaces the newer version",
   assert.doesNotMatch(await (await owner(memorial)).text(),/乙设备稍后保存/);
   const reviewedVersion = diff.match(/name="revision" value="(\d+)"/)[1];
   assert.notEqual(reviewedVersion,formVersion);
-  const conflict = await owner(edit,{name:"周静宜",story:"第二个版本",revision:formVersion},json);
+  const conflict = await owner(edit,{name:"周静宜",story:"第二个版本",revision:formVersion,story_scope},json);
   responseCode(conflict,409);
   assert.deepEqual((await conflict.json()).current,{name:"周静宜",years:"",story:"甲设备先保存\n第二段",revision:Number(savedVersion)});
   const outsider=client();
   responseCode(await outsider(edit,first,json),404);
-  responseCode(await owner(edit,{name:"周静宜",story:"比较后保留的版本",revision:reviewedVersion}),303);
+  responseCode(await owner(edit,{name:"周静宜",story:"比较后保留的版本",revision:reviewedVersion,story_scope}),303);
   responseCode(await owner(edit,first,json),409);
   assert.match(await (await owner(memorial)).text(),/比较后保留的版本/);
+});
+
+test("story updates review the current audience without publishing private drafts",async t=>{
+  const {client,outbox}=await setup(t);
+  const owner=client(), visitor=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const edit=location(await owner("/spaces",{name:"周静宜",story:"原始故事"})).split("?")[0];
+  const action=edit.replace(/\/edit$/,"/visibility"), draft=edit.replace(/\/edit$/,"/draft"), read=edit.replace("/spaces/","/m/").replace(/\/edit$/,"");
+  const old={name:"周静宜",story:"这段需要重新核对。",revision:"1",story_scope:await storyScope(owner,edit)};
+  const publish=await owner(action,{visibility:"public"});
+  responseCode(await owner(action,disclosureForm(await publish.text())),303);
+  const pending=await owner(edit,old,{accept:"application/json"});
+  responseCode(pending,409);
+  const review=await pending.json();
+  assert.match(review.audience,/任何人都能看到正文/);
+  assert.equal(review.current,undefined);
+  const direct=await owner(edit,old);
+  responseCode(direct,409);
+  const reviewMarkup=await direct.text();
+  assert.match(reviewMarkup,/核对范围后更新正文/);
+  assert.match(reviewMarkup,/这段需要重新核对/);
+  responseCode(await owner(draft,old),303);
+  assert.doesNotMatch(await (await visitor(read)).text(),/这段需要重新核对/);
+  responseCode(await owner(edit,{...old,story_scope:review.proof}),303);
+  assert.match(await (await visitor(read)).text(),/这段需要重新核对/);
+  responseCode(await owner(edit,old),303);
+  responseCode(await owner(edit,{...old,story:"旧页不能另写一篇。"}),409);
 });
 
 test("a public confirmation cannot approve a changed version or undo a later privacy change", async(t)=>{
@@ -1086,7 +1116,7 @@ test("a public confirmation cannot approve a changed version or undo a later pri
   const preview = async () => disclosureForm(await (await owner(action,{visibility:"public"})).text());
   const old = await preview();
   const revision = (await (await owner(edit+"?section=details")).text()).match(/name="revision" value="(\d+)"/)[1];
-  responseCode(await owner(edit,{name:"周静宜",story:"暂不公开的故事",revision}),303);
+  responseCode(await owner(edit,{name:"周静宜",story:"暂不公开的故事",revision,story_scope:await storyScope(owner,edit)}),303);
   const retry = await owner(action,old);
   responseCode(retry,409);
   responseCode(await visitor(path),404);
@@ -1763,7 +1793,7 @@ test("family collaborators can curate but never change sharing, ownership or dat
   await sameAccount("/login/verify",{email:helperEmail,code:outbox.get(helperEmail)});
   responseCode(await sameAccount(access+"/accept",approvalForm),409);
   responseCode(await helper(access+"/accept",{proof:code}),409);
-  responseCode(await owner(base+"/edit",{name:"已核对更新后的名称",revision:"1"}),303);
+  responseCode(await owner(base+"/edit",{name:"已核对更新后的名称",revision:"1",story_scope:await storyScope(owner,base+"/edit")}),303);
   responseCode(await helper(access+"/accept",approvalForm),409);
   const latest = await helper(access+"/verify",{proof:code});
   const latestApproval = confirmationForm(await latest.text());
@@ -1895,7 +1925,7 @@ test("private story drafts never publish themselves and preserve concurrent copi
   const savedToken = response.match(/name="reviewed_draft" value="([A-Za-z\d_-]{16})"/)[1];
   assert.match(response,/name="draft_version" value=""/);
   responseCode(await owner(base+"/draft",{name:"空间名字",story:"另一台设备的新草稿",revision:"1",reviewed_draft:savedToken}),303);
-  responseCode(await owner(edit,{name:"空间名字",story:"另外保存的正文",revision:"1"}),303);
+  responseCode(await owner(edit,{name:"空间名字",story:"另外保存的正文",revision:"1",story_scope:await storyScope(owner,edit)}),303);
   const late = await (await owner(edit+"?section=details&draft=open")).text();
   assert.match(late,/<dd>另外保存的正文<\/dd>/);
   assert.match(late,/>另一台设备的新草稿<\/textarea>/);

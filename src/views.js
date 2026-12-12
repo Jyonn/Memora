@@ -283,20 +283,27 @@ function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
 
-function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftConflict,draftMissing}, base, href) {
+export function storyAudience(scope) {
+  return scope==="public" ? "公开空间：更新后，任何人都能看到正文，也可能被搜索引擎收录。" :
+    scope==="restricted" ? "分享已暂停：目前只有负责人能看到更新后的正文。" :
+    "私密空间：更新后，仅负责人、协管和持有效邀请的亲友能看到正文。";
+}
+
+function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftConflict,draftMissing,restricted,storyScope,storyAudienceChanged}, base, href) {
   const stale = loaded && !draft && loaded.revision!==s.revision;
   const values = draft || loaded || s;
   const saved = conflict || stale ? '<details class="saved-copy" open><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd>'+h(s.name)+'</dd><dt>年份</dt><dd>'+h(s.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(s.story||"未填写")+'</dd></dl></details>' : "";
-  return '<p class="quiet">更新正文会同步到纪念空间；保存私人草稿只留给自己。</p>'+
+  return '<p class="quiet">私人草稿只留给自己，不会更新纪念页。</p>'+
     draftNotice(stored,loaded,href("details")+"&draft=open",base+"/draft/discard")+
     (stale?'<p class="quiet">保存草稿之后，空间正文有过变化。请核对已保存的版本，再决定如何更新正文。</p>':"")+
     saved+(draftConflict?draftComparison(draftConflict):"")+
-    form(base+'/edit',hidden("revision",draftRevision??loaded?.revision??s.revision)+
+    form(base+'/edit',hidden("revision",draftRevision??loaded?.revision??s.revision)+hidden("story_scope",storyScope)+
       hidden("draft_version",values.version??"")+hidden("reviewed_draft",draftConflict?.version??"")+
       '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
+      '<p class="quiet" data-story-audience>'+storyAudience(restricted?"restricted":s.visibility)+'</p>'+
       '<details class="saved-copy" hidden data-story-current><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd data-story-name></dd><dt>年份</dt><dd data-story-years></dd><dt>故事</dt><dd data-story-body></dd></dl></details>'+
       privateDraftFeedback()+fields(values)+
-      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict),draftMissing)+
+      '<div class="page-actions">'+button(storyAudienceChanged?"核对范围后更新正文":conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict),draftMissing)+
       '<a class="button outline" href="'+href("details")+'" target="_blank" rel="noopener" hidden data-story-review>在新标签页核对</a>'+
       (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+
       '<span class="quiet" role="status" data-story-status></span></div>',

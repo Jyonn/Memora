@@ -93,6 +93,7 @@ const photoTextProof = (secret,space,session,photo) =>
   creationProof(secret,["photo-text-v1",space,session,photo.id,photo.caption,photo.description]);
 const removalProof = (secret,s,session,kind,expires,item) =>
   creationProof(secret,["remove-item-v1",kind,s.id,s.owner,session,expires,item]);
+const storyAudienceProof = (secret,space,session,scope) => creationProof(secret,["story-audience-v1",space,session,scope]);
 const inviteCreationProof = (secret,s,session,expires,nonce) =>
   creationProof(secret,["invite-ticket-v1",s.id,s.scope_revision,session,expires,nonce]);
 const lightProof = (secret,id,expires,nonce) => creationProof(secret,["light-ticket-v1",id,expires,nonce]);
@@ -272,6 +273,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       return html("管理「"+s.name+"」",view.manage(s,{
         section,totals,pilot,role,stored,loaded,policy,inviteTicket,fresh,
+        storyScope:section==="details"?storyAudienceProof(secret,s.id,session,restricted?"restricted":s.visibility):"",
         publicAddress:section==="sharing" && !pilot && !restricted && s.visibility==="public" ? origin+"/m/"+s.id : "",
         invites:section==="sharing"?db.all("SELECT id,space,label,expires,digest FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now)
           .map(i=>({id:i.id,label:i.label,expires:i.expires,reusable:replayable(i)})):[],
@@ -870,6 +872,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return management(s,{section,error:err.message,status:"",
             draft:section==="details"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000),version:bounded(form,"draft_version",16)}:undefined,
             draftRevision:section==="details"?bounded(form,"revision",12):undefined,
+            ...(action==="edit"?{storyScope:bounded(form,"story_scope",64)}:{}),
             inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
             ...(keptInviteTicket?{inviteTicket:keptInviteTicket,inviteDays:form.get("days")}:{}),
             photoCaption:upload?bounded(form,"caption",240):undefined,
@@ -896,22 +899,30 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const revision = /^\d{1,12}$/.test(rawRevision)?Number(rawRevision):0;
           const result = db.transaction(()=>{
             if (!stillAuthorized()) return "gone";
+            const scope = db.get("SELECT 1 FROM restrictions WHERE space=?",id)?"restricted":s.visibility;
             if (revision>0 && revision<=s.revision && value.name===s.name && value.years===s.years &&
                 value.story===s.story.replace(/\r\n?/g,"\n")) {
-              if (revision===s.revision) discardDraft(db,email,id,data.get("draft_version"));
+              if (revision===s.revision && equals(data.get("story_scope")||"",storyAudienceProof(secret,id,session,scope))) discardDraft(db,email,id,data.get("draft_version"));
               return "saved";
             }
-            if (revision!==s.revision) return "conflict";
+            const contentChanged = revision!==s.revision;
+            const audienceProof = storyAudienceProof(secret,id,session,scope);
+            const audienceChanged = !equals(data.get("story_scope")||"",audienceProof);
+            if (contentChanged || audienceChanged) return {contentChanged,audienceChanged,scope,audienceProof};
             db.run("UPDATE spaces SET name=?,years=?,story=?,revision=revision+1 WHERE id=? AND owner=?",value.name,value.years,value.story,id,email);
             discardDraft(db,email,id,data.get("draft_version"));
             return "saved";
           });
           if (result==="gone") return notFound();
-          if (result==="conflict") {
+          if (typeof result==="object") {
             if (!stillAuthorized()) return notFound();
-            const error = "这段时间里，另一处操作保存了新版本。你的输入仍在下面，尚未覆盖任何内容。";
-            if (storyJson) return managementReply(409,{error,current:{name:s.name,years:s.years,story:s.story,revision:s.revision}});
-            return management(s,{section,draft:{...value,version:bounded(data,"draft_version",16)},conflict:true,status:"",
+            const {contentChanged,audienceChanged,scope,audienceProof} = result;
+            const error = (audienceChanged?"请先重新核对正文的可见范围。":"")+
+              (contentChanged?"这段时间里，另一处操作保存了新版本。":"")+"你的输入仍在下面，尚未覆盖任何内容。";
+            if (storyJson) return managementReply(409,{error,
+              ...(contentChanged?{current:{name:s.name,years:s.years,story:s.story,revision:s.revision}}:{}),
+              ...(audienceChanged?{audience:view.storyAudience(scope),proof:audienceProof}:{})});
+            return management(s,{section,draft:{...value,version:bounded(data,"draft_version",16)},conflict:contentChanged,storyAudienceChanged:audienceChanged,status:"",
               error},409);
           }
           return storyJson ? managementReply(200,{location:edit+"?section=details&done=saved"}) : after("saved");

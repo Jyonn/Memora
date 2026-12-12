@@ -136,6 +136,7 @@ if (storyForm && typeof XMLHttpRequest==="function") {
   const error = storyForm.querySelector("[data-story-error]");
   const status = storyForm.querySelector("[data-story-status]");
   const compared = storyForm.querySelector("[data-story-current]");
+  const audience = storyForm.querySelector("[data-story-audience]");
   const review = storyForm.querySelector("[data-story-review]");
   const target = new URL(storyForm.action).pathname+"?section=details&done=saved";
   let active = false, reviewedRevision;
@@ -159,6 +160,7 @@ if (storyForm && typeof XMLHttpRequest==="function") {
       status.textContent = "";
       const data = request.response;
       const current = data?.current;
+      const changedScope = request.status===409 && /^[a-f\d]{64}$/.test(data?.proof||"") && typeof data?.audience==="string";
       if (request.status===409 && Number.isSafeInteger(current?.revision) && current.revision>0) {
         for (const [key,value] of [["name",current.name],["years",current.years],["body",current.story]]) {
           compared.querySelector("[data-story-"+key+"]").textContent = value || "未填写";
@@ -168,10 +170,16 @@ if (storyForm && typeof XMLHttpRequest==="function") {
         reviewedRevision = String(current.revision);
         submit.textContent = "确认保存为新版本";
       }
+      if (changedScope) {
+        storyForm.elements.story_scope.value = data.proof;
+        audience.textContent = data.audience;
+        submit.textContent = "核对范围后更新正文";
+      }
       review.hidden = Boolean(data?.error) && request.status!==409;
       error.textContent = data?.error || ([403,404].includes(request.status) ?
         "现在无法管理这个空间。你的文字仍在，可以先复制，再回到「我的空间」核对。" :
         "暂时无法确认修改是否已保存。文字仍在，可原样重试，或在新标签页查看已保存版本。");
+      if (changedScope) error.textContent += " "+data.audience;
       error.hidden = false;
       if (storyForm.contains(document.activeElement) || document.activeElement===document.body) error.focus();
     }
