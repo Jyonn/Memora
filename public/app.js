@@ -191,6 +191,73 @@ if (storyForm && typeof XMLHttpRequest==="function") {
   },{capture:true});
 }
 
+const saveDraftButton = document.querySelector("[data-keep-private-draft]");
+if (saveDraftButton && typeof XMLHttpRequest==="function") {
+  const form = saveDraftButton.form;
+  const fields = [...form.querySelectorAll("input:not([type=hidden]),textarea")];
+  const buttons = [...form.querySelectorAll("button[type=submit]")];
+  const error = form.querySelector("[data-private-draft-error]");
+  const current = form.querySelector("[data-private-draft-current]");
+  const status = form.querySelector("[data-private-draft-status]");
+  const action = new URL(saveDraftButton.formAction).pathname;
+  const target = action==="/spaces/new/draft" ? "/spaces/new?draft=open&done=draftSaved" :
+    action.replace(/\/draft$/,"/edit")+"?section=details&draft=open&done=draftSaved";
+  let active = false, reviewedDraft;
+  function lock(value) {
+    active = value;
+    for (const field of fields) field.readOnly = value;
+    for (const button of buttons) button.disabled = value;
+  }
+  form.addEventListener("submit",event=>{
+    if (event.submitter!==saveDraftButton) return;
+    event.preventDefault();
+    if (active) return;
+    const data = new URLSearchParams(new FormData(form));
+    if (reviewedDraft!==undefined) {
+      data.delete("reviewed_draft");
+      data.set("draft_version",reviewedDraft);
+    }
+    error.hidden = true;
+    lock(true);
+    status.textContent = "正在保存私人草稿。";
+    const request = new XMLHttpRequest();
+    function fail() {
+      lock(false);
+      status.textContent = "";
+      const result = request.response;
+      if (request.status===409 && /^[A-Za-z\d_-]{16}$/.test(result?.current?.version || "")) {
+        for (const key of ["name","years","story"]) current.querySelector("[data-draft-"+key+"]").textContent = result.current[key] || "未填写";
+        reviewedDraft = result.current.version;
+        current.hidden = false;
+        current.open = true;
+        saveDraftButton.textContent = "确认替换私人草稿";
+      } else if (request.status===409 && result?.missing===true) {
+        reviewedDraft = "";
+        current.hidden = true;
+        saveDraftButton.textContent = "确认保存为新草稿";
+      }
+      error.textContent = result?.error || ([403,404].includes(request.status)?
+        "现在不能保存这份草稿。文字仍在，可以先复制，再回到「我的空间」核对。":
+        "还没收到私人草稿的保存确认。文字仍在，可以原样重试。");
+      error.hidden = false;
+      if (form.contains(document.activeElement) || document.activeElement===document.body) error.focus();
+    }
+    request.open("POST",action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      if (request.status===200 && request.response?.location===target) {
+        form.dispatchEvent(new Event("draftconfirmed"));
+        location.assign(target);
+      } else fail();
+    });
+    request.addEventListener("error",fail);
+    request.addEventListener("timeout",fail);
+    request.send(data);
+  },{capture:true});
+}
+
 const inviteForm = document.querySelector("[data-invite-form]");
 if (inviteForm && typeof XMLHttpRequest==="function") {
   const submit = inviteForm.querySelector("button[type=submit]");

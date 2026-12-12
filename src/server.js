@@ -647,6 +647,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return html("创建空间",view.create({stored,loaded,ticket,status:status(),...extra}),code);
         }
         const createJson = path==="/spaces/create" && req.headers.accept==="application/json";
+        const draftJson = path==="/spaces/new/draft" && req.headers.accept==="application/json";
         function creationReply(code,payload) {
           res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"});
           return res.end(JSON.stringify(payload));
@@ -655,7 +656,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (path === "/spaces/new") return notFound();
         await getForm();
         if (!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now())) return notFound();
-        renderError = (err) => createJson ? creationReply(err.status,{error:err.message}) : creation({error:err.message,status:"",
+        renderError = (err) => createJson || draftJson ? creationReply(err.status,{error:err.message}) : creation({error:err.message,status:"",
           ticket:path==="/spaces/create"?bounded(form,"creation_ticket",100):undefined,
           entered:{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000),version:bounded(form,"draft_version",16)}},err.status);
         if (path==="/spaces/new/draft/discard") {
@@ -663,8 +664,11 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (path==="/spaces/new/draft") {
           const result = saveDraft(db,email,"new",form);
+          const target = "/spaces/new?draft=open&done=draftSaved";
+          if (draftJson) return result.saved ? creationReply(200,{location:target}) :
+            creationReply(result.status,{error:result.error,current:result.current,missing:result.missing});
           if (!result.saved) return creation({...result,status:""},result.status);
-          return go("/spaces/new?draft=open&done=draftSaved");
+          return go(target);
         }
         const value = choose(form);
         let key, contentProof, expiry;
@@ -727,6 +731,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const uploadJson = upload && req.headers.accept==="application/json";
         const inviteJson = action==="invites" && req.headers.accept==="application/json";
         const storyJson = action==="edit" && req.headers.accept==="application/json";
+        const draftJson = action==="draft" && req.headers.accept==="application/json";
         let keptInviteTicket;
         function managementReply(status,payload) {
           res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
@@ -824,7 +829,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         renderError = (err) => {
           if (!stillAuthorized()) return notFound();
-          if (uploadJson || inviteJson || storyJson) return managementReply(err.status,{error:err.message});
+          if (uploadJson || inviteJson || storyJson || draftJson) return managementReply(err.status,{error:err.message});
           return management(s,{section,error:err.message,status:"",
             draft:section==="details"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000),version:bounded(form,"draft_version",16)}:undefined,
             draftRevision:section==="details"?bounded(form,"revision",12):undefined,
@@ -839,9 +844,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const data = await managementForm();
           if (action==="draft/discard") return after(discardDraft(db,email,id,data.get("draft_version"))?"draftDiscarded":"draftChanged");
           const result = saveDraft(db,email,id,data);
+          const target = edit+"?section=details&draft=open&done=draftSaved";
+          if (draftJson) return result.saved ? managementReply(200,{location:target}) :
+            managementReply(result.status,{error:result.error,current:result.current,missing:result.missing});
           if (!result.saved) return management(s,{section,status:"",draft:result.entered,draftRevision:result.entered.revision,
-            draftConflict:result.current,error:result.error},result.status);
-          return go(edit+"?section=details&draft=open&done=draftSaved");
+            draftConflict:result.current,draftMissing:result.missing,error:result.error},result.status);
+          return go(target);
         }
         if (action==="edit") {
           const data = await managementForm();

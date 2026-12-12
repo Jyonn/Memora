@@ -161,19 +161,28 @@ function draftComparison(stored) {
   return '<details class="saved-copy" open><summary>查看另一份已保存的私人草稿</summary><dl><dt>名字</dt><dd>'+h(stored.name||"未填写")+'</dd><dt>年份</dt><dd>'+h(stored.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(stored.story||"未填写")+'</dd></dl></details>';
 }
 
-function keepDraft(path, replacing) {
-  return '<button class="button outline" type="submit" formnovalidate formaction="'+path+'">'+(replacing?"确认替换私人草稿":"保存私人草稿")+'</button>';
+function keepDraft(path, replacing,missing) {
+  return '<button class="button outline" type="submit" formnovalidate data-keep-private-draft formaction="'+path+'">'+
+    (replacing?"确认替换私人草稿":missing?"确认保存为新草稿":"保存私人草稿")+'</button>';
 }
 
-export function create({stored,loaded,status,error,entered,current,ticket} = {}) {
+function privateDraftFeedback() {
+  return '<p class="notice error" role="alert" tabindex="-1" hidden data-private-draft-error></p>'+
+    '<details class="saved-copy" hidden data-private-draft-current><summary>查看另一份已保存的私人草稿</summary><dl>'+
+    '<dt>名字</dt><dd data-draft-name></dd><dt>年份</dt><dd data-draft-years></dd><dt>故事</dt><dd data-draft-story></dd></dl></details>'+
+    '<p class="quiet" role="status" data-private-draft-status></p>';
+}
+
+export function create({stored,loaded,status,error,entered,current,missing,ticket} = {}) {
   const values = entered || loaded || {};
   const draftPath="/spaces/new/draft";
   return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
     notice(error,"error")+notice(status)+draftNotice(stored,loaded,"/spaces/new?draft=open",draftPath+"/discard")+
     (current?draftComparison(current):"")+
-    form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",current?.version??values.version??"")+fields(values)+
+    form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",values.version??"")+
+      hidden("reviewed_draft",current?.version??"")+privateDraftFeedback()+fields(values)+
       '<p class="notice error" role="alert" tabindex="-1" hidden data-create-error></p><div class="page-actions">'+
-      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current))+link("/spaces","返回","quiet-button")+
+      button("保存私密空间","primary","arrow")+keepDraft(draftPath,Boolean(current),missing)+link("/spaces","返回","quiet-button")+
       '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>','class="stack" data-guard-draft data-create-form'+(entered?' data-unsaved':"")),"narrow");
 }
 
@@ -272,7 +281,7 @@ function workspaceOverview(s, {totals,cover,restricted,role}, memorial, href) {
     (role==="collaborator"?link(href("overview").replace(/\/edit$/,"/team/leave"),"退出协管","quiet-button"):"");
 }
 
-function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftConflict}, base, href) {
+function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftConflict,draftMissing}, base, href) {
   const stale = loaded && !draft && loaded.revision!==s.revision;
   const values = draft || loaded || s;
   const saved = conflict || stale ? '<details class="saved-copy" open><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd>'+h(s.name)+'</dd><dt>年份</dt><dd>'+h(s.years||"未填写")+'</dd><dt>故事</dt><dd>'+h(s.story||"未填写")+'</dd></dl></details>' : "";
@@ -281,11 +290,11 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
     (stale?'<p class="quiet">保存草稿之后，空间正文有过变化。请核对已保存的版本，再决定如何更新正文。</p>':"")+
     saved+(draftConflict?draftComparison(draftConflict):"")+
     form(base+'/edit',hidden("revision",draftRevision??loaded?.revision??s.revision)+
-      hidden("draft_version",draftConflict?.version??values.version??"")+
+      hidden("draft_version",values.version??"")+hidden("reviewed_draft",draftConflict?.version??"")+
       '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
       '<details class="saved-copy" hidden data-story-current><summary>查看服务器上已保存的版本</summary><dl><dt>名字</dt><dd data-story-name></dd><dt>年份</dt><dd data-story-years></dd><dt>故事</dt><dd data-story-body></dd></dl></details>'+
-      fields(values)+
-      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict))+
+      privateDraftFeedback()+fields(values)+
+      '<div class="page-actions">'+button(conflict?"确认保存为新版本":"保存修改","primary")+keepDraft(base+"/draft",Boolean(draftConflict),draftMissing)+
       '<a class="button outline" href="'+href("details")+'" target="_blank" rel="noopener" hidden data-story-review>在新标签页核对</a>'+
       (conflict?'<a class="button quiet-button" href="'+href("details")+'" data-discard-draft>放弃我的改动</a>':"")+
       '<span class="quiet" role="status" data-story-status></span></div>',
