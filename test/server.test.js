@@ -231,7 +231,7 @@ test("Pages invitation management never lists secrets and can safely recover and
   responseCode(await guest("/m/"+id),200);
   responseCode(await query(manage+"/revoke",{}),400);
   responseCode(await guest("/m/"+id),200);
-  assert.deepEqual(await (await query(manage+"/revoke",{confirm:"yes"})).json(),{revoked:true,invites:[],expired:[]});
+  assert.deepEqual(await (await query(manage+"/revoke",{confirm:"yes"})).json(),{revoked:true,invites:[],expired:[],public:false});
   responseCode(await guest("/m/"+id),404);
   responseCode(await guest(invitation),404);
   responseCode(await query(manage+"/show",{}),404);

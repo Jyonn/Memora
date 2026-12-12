@@ -1652,6 +1652,27 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const inviteLabel=page.getByLabel("邀请备注 · 仅你可见"), inviteDays=page.locator("[data-invite-compose]").getByLabel("邀请有效期");
   await inviteLabel.fill("合成双域邀请");
   await inviteDays.selectOption("30");
+  const sharingReview=page.getByRole("region",{name:"发出之前，先看看"});
+  await sharingReview.getByText(/还没有有效邀请/).waitFor();
+  const previewLink=sharingReview.getByRole("link",{name:"预览亲友看到的页面（新标签页）"});
+  const previewPageOpened=page.waitForEvent("popup");
+  await previewLink.click();
+  const previewPage=await previewPageOpened;
+  const previewAddress=origin+"/spaces/"+id+"/preview/overview";
+  await previewPage.waitForURL(previewAddress);
+  await previewPage.getByLabel("访客预览",{exact:true}).waitFor();
+  await previewPage.getByText("已经审核的合成回忆",{exact:true}).waitFor();
+  assert.equal(await previewPage.getByText("不应展示的合成回忆",{exact:true}).count(),0);
+  assert.equal(await previewPage.getByRole("button",{name:"点一盏灯"}).count(),0);
+  assert.equal(await previewPage.getByRole("textbox").count(),0);
+  assert.equal((await outsider.goto(previewAddress)).status(),404);
+  const previewedSpace=openStore(dbPath);
+  try {assert.equal(previewedSpace.get("SELECT count(*) AS n FROM invites WHERE space=?",id).n,0);}
+  finally {previewedSpace.close();}
+  await previewPage.close();
+  await page.bringToFront();
+  assert.equal(await inviteLabel.inputValue(),"合成双域邀请");
+  assert.equal(await inviteDays.inputValue(),"30");
   const createPath="/api/v1/spaces/"+id+"/invites/create";
   const droppedCreate=dropNextPostReply(createPath);
   await page.getByRole("button",{name:"生成邀请链接"}).click();
@@ -1676,6 +1697,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await retryCreate.click();
   await page.getByLabel("邀请链接",{exact:true}).waitFor();
   assert.equal(await duringRetry.count(),1);
+  await sharingReview.getByText(/有 1 条有效邀请/).waitFor();
   assert.equal(await inviteLabel.inputValue(),"");
   const invitationAddress=page.getByLabel("邀请链接",{exact:true});
   const oldInvitation=await invitationAddress.inputValue();
@@ -2245,11 +2267,24 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await writerInBackground.getByLabel("你记得的事").fill("公开前写下的合成回忆，不自动发表。");
   await writerInBackground.getByRole("checkbox",{name:"暂存在此标签页"}).check();
   const audiencePath=origin+"/spaces/"+id+"/edit?section=sharing";
+  const sharingTab=await familyContext.newPage();
+  await sharingTab.goto(sharing);
+  const sharingAudience=sharingTab.locator("[data-sharing-audience]");
+  await sharingAudience.filter({hasText:"私密空间"}).waitFor();
+  const setAudienceBackground=hidden=>sharingTab.evaluate(value=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+  await setAudienceBackground(true);
   await page.goto(audiencePath);
   await page.getByRole("radio",{name:/^公开/}).check();
   await page.getByRole("button",{name:"保存访问设置"}).click();
   await page.getByRole("button",{name:"确认公开",exact:true}).click();
   await page.getByRole("status").filter({hasText:"访问设置已更新"}).waitFor();
+  await setAudienceBackground(false);
+  await sharingAudience.filter({hasText:"公开空间 · 任何人都可以访问"}).waitFor();
+  await sharingTab.getByText(/撤销邀请不会关闭公开地址/).waitFor();
+  await sharingTab.close();
   await writerInBackground.bringToFront();
   await writerInBackground.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await writerInBackground.getByRole("alert").filter({hasText:"家人已将此空间设为公开"}).waitFor();

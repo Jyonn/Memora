@@ -637,20 +637,20 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (!email) return apiReply(401,{error:"请先登录念归。"});
         const initial=spaceById(id);
         if (!allowed(initial)) return denied();
-        const lists=(time=Date.now())=>({invites:activeInvites(id,time),expired:recentlyExpiredInvites(id,time)});
-        if (method==="GET") return apiReply(200,{name:initial.name,...lists(),ticket:inviteTicketFor(initial),public:!pilot&&initial.visibility==="public"});
+        const lists=(space,time=Date.now())=>({invites:activeInvites(id,time),expired:recentlyExpiredInvites(id,time),public:!pilot&&space.visibility==="public"});
+        if (method==="GET") return apiReply(200,{name:initial.name,...lists(initial),ticket:inviteTicketFor(initial)});
         const data=await getForm();
         const result=db.transaction(()=>{
           const s=spaceById(id);
           const time=Date.now();
           if (!allowed(s)||!db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,time)) return null;
-          if (create) return {invite:createInvitation(s,data),ticket:inviteTicketFor(s),...lists()};
-          if (operation==="renew") return {invite:renewInvitation(s,inviteId,data,time),...lists(time)};
+          if (create) return {invite:createInvitation(s,data),ticket:inviteTicketFor(s),...lists(s)};
+          if (operation==="renew") return {invite:renewInvitation(s,inviteId,data,time),...lists(s,time)};
           const invite=db.get("SELECT * FROM invites WHERE id=? AND space=? AND expires>?",inviteId,id,time);
           if (operation==="show") return invite&&replayable(invite)?{invite:inviteResult(invite)}:null;
           if (data.get("confirm")!=="yes") throw new InputError("请先确认撤销这条邀请。",400);
           if (invite) db.run("DELETE FROM invites WHERE id=? AND space=?",inviteId,id);
-          return {revoked:true,...lists(time)};
+          return {revoked:true,...lists(s,time)};
         });
         return result?apiReply(200,result):denied();
       }

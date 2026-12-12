@@ -70,6 +70,7 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.doesNotMatch(story,/story_scope|revision=|draft_version/);
   const sharing=await readFile(join(output,"sharing/index.html"),"utf8");
   assert.match(sharing,/data-pages-sharing/);
+  assert.match(sharing,/target="_blank" rel="noopener noreferrer" data-sharing-preview/);
   assert.doesNotMatch(sharing,/\/i\/[A-Za-z\d_-]{32}|invite_ticket/);
   const invitation=await readFile(join(output,"invite/index.html"),"utf8");
   assert.match(invitation,/data-pages-invite/);

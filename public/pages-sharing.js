@@ -5,6 +5,7 @@ if (workspace) {
   const list=workspace.querySelector("[data-invite-list]"), ready=workspace.querySelector("[data-share-result]");
   const address=ready.querySelector("input"), fallback=workspace.querySelector("[data-share-settings]");
   const title=workspace.querySelector("[data-share-name]"), publicHint=workspace.querySelector("[data-public-hint]");
+  const audience=workspace.querySelector("[data-sharing-audience]"), preview=workspace.querySelector("[data-sharing-preview]");
   const expired=workspace.querySelector("[data-expired-invites]"), expiredList=expired.querySelector("[data-expired-list]");
   const renewal=workspace.querySelector("[data-renew-expiry]");
   const compose=form.querySelector('[type="submit"]'), composeLabel=compose.querySelector("[data-compose-action]");
@@ -13,6 +14,7 @@ if (workspace) {
   const expiry=new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"});
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   let id,ticket,attempt,active,shown,controller,counter=0;
+  let publiclyVisible=false;
   let visibilityEpoch=0, needsCheck=false, queuedCheck=false;
   function node(tag,text,style) {
     const item=document.createElement(tag);
@@ -43,6 +45,9 @@ if (workspace) {
     hideLink();
     main.hidden=fallback.hidden=true;
     fallback.removeAttribute("href");
+    preview.removeAttribute("href");
+    audience.textContent="";
+    publiclyVisible=false;
     list.replaceChildren();
     expired.hidden=true;
     expired.open=false;
@@ -87,8 +92,11 @@ if (workspace) {
     ready.querySelector("h3").focus();
     return true;
   }
-  function draw({invites,expired:old=[]}) {
+  function draw({invites,expired:old=[],public:visible}) {
+    if (typeof visible==="boolean") publiclyVisible=visible;
+    publicHint.hidden=!publiclyVisible;
     list.replaceChildren();
+    audience.textContent=publiclyVisible?"公开空间 · 任何人都可以访问。":invites.length?"私密空间 · 有 "+invites.length+" 条有效邀请。亲友凭邀请访问。":"私密空间 · 还没有有效邀请，仅负责人和协管可以访问。";
     drawExpired(old);
     if (shown&&!invites.some(item=>item.id===shown)) hideLink();
     if (!invites.length) {list.append(node("p","没有有效邀请。","quiet"));return;}
@@ -193,7 +201,7 @@ if (workspace) {
       if (current!==counter) return;
       ticket=data.ticket;
       title.textContent=data.name;
-      publicHint.hidden=!data.public;
+      preview.href=api+"/spaces/"+id+"/preview/overview";
       draw(data);
       status.textContent="";
       if (visibility===visibilityEpoch&&!document.hidden) {main.hidden=false;needsCheck=false;}
@@ -210,7 +218,7 @@ if (workspace) {
       if (!attempt) ticket=data.ticket;
       if (attempt?.phase==="review") attempt.nextTicket=data.ticket;
       title.textContent=data.name;
-      publicHint.hidden=!data.public;
+      preview.href=api+"/spaces/"+id+"/preview/overview";
       draw(data);
       needsCheck=false;
       main.hidden=false;
