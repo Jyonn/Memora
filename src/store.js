@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 
 export function openStore(path) {
   const db = new DatabaseSync(path);
@@ -6,6 +7,9 @@ export function openStore(path) {
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS installation (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS codes (
       email TEXT PRIMARY KEY, digest TEXT NOT NULL, issued INTEGER NOT NULL,
       expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
@@ -88,6 +92,7 @@ export function openStore(path) {
   }
   db.exec("CREATE INDEX IF NOT EXISTS memory_receipt ON memories(space,receipt) WHERE receipt IS NOT NULL;");
   db.exec("INSERT OR IGNORE INTO accounts SELECT DISTINCT owner FROM spaces; INSERT OR IGNORE INTO accounts SELECT DISTINCT email FROM sessions;");
+  db.prepare("INSERT OR IGNORE INTO installation VALUES(1,?)").run(randomUUID());
   return {
     get: (sql, ...params) => db.prepare(sql).get(...params),
     all: (sql, ...params) => db.prepare(sql).all(...params),

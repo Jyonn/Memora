@@ -12,6 +12,8 @@
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/browser.js",
     "backup": "node --env-file-if-exists=.env ops/backup.js",
+    "restore": "node ops/restore.js",
+    "preflight": "node ops/preflight.js",
     "reports": "node --env-file-if-exists=.env ops/reports.js"
   },
   "dependencies": {
