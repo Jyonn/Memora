@@ -41,7 +41,15 @@ if (historyPage) {
   });
 }
 
+function selectShareAddress(source) {
+  source.focus();
+  try {
+    source.select();
+    return source.selectionStart===0 && source.selectionEnd===source.value.length;
+  } catch { return false; }
+}
 for (const button of document.querySelectorAll("[data-copy]")) {
+  button.hidden = false;
   button.addEventListener("click", async () => {
     const source = document.getElementById(button.dataset.copy);
     const status = (button.closest("[data-share-tools], .invite-result") || button.parentElement).querySelector("[data-copy-status]");
@@ -49,9 +57,7 @@ for (const button of document.querySelectorAll("[data-copy]")) {
       await navigator.clipboard.writeText(source.value);
       status.textContent = button.dataset.copied || "链接已复制";
     } catch {
-      source.focus();
-      source.select();
-      status.textContent = "文字已选中，请手动复制";
+      status.textContent = selectShareAddress(source) ? "文字已选中，请手动复制" : "请长按或选中完整链接，再手动复制";
     }
   });
 }
@@ -81,9 +87,7 @@ for (const button of document.querySelectorAll("[data-share]")) {
     try { await navigator.share({title:button.dataset.shareTitle,url:address.value}); }
     catch (err) {
       if (err.name==="AbortError") return;
-      address.focus();
-      address.select();
-      status.textContent = "未能打开分享菜单，请复制链接。";
+      status.textContent = selectShareAddress(address) ? "未能打开分享菜单，链接已选中，请手动复制。" : "未能打开分享菜单，请长按或选中完整链接，再手动复制。";
     }
   });
 }

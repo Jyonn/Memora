@@ -452,6 +452,8 @@ test("private content and photos are protected; guests can remember and lose acc
   const previewBody = await preview.text();
   assert.doesNotMatch(previewBody,/周静宜|阳光很好|og:image|og:url|\/photo\//);
   assert.match(previewBody,/property="og:title" content="念归 · 亲友邀请"/);
+  assert.ok(previewBody.includes('value="'+origin+invite+'"'));
+  assert.doesNotMatch(previewBody,/property="og:url"|rel="canonical"/);
   assert.match(preview.headers.get("x-robots-tag"),/noindex/);
   assert.equal(preview.headers.get("cache-control"),"no-store");
   assert.equal(preview.headers.get("referrer-policy"),"strict-origin");

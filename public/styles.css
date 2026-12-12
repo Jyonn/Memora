@@ -345,6 +345,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invitation-lede { max-width: 27em; color: var(--muted); }
 .invitation-action { display: flex; flex-wrap: wrap; align-items: center; gap: .62rem 1rem; margin-top: 1.35rem; }
 .invitation-action span { color: var(--muted); font-size: .84rem; }
+.invitation-browser { margin-top: 1rem; color: var(--forest-deep); }
+.invitation-browser summary { min-height: 2.75rem; padding-block: .48rem; cursor: pointer; }
+.invitation-browser p { margin-block: .25rem .65rem; color: var(--muted); }
+.invitation-browser .page-actions { margin-top: .45rem; }
 .invitation-paper footer { border-top: 1px solid var(--line); margin-top: 1.45rem; padding-top: .72rem; color: var(--muted); font-size: .84rem; }
 @media (max-width: 460px) {
   .invitation-action { flex-direction: column; align-items: stretch; text-align: center; }

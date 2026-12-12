@@ -1290,7 +1290,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (method !== "POST") {
           // Keep the form's same-origin proof without sending the invitation path as a referrer.
           res.setHeader("Referrer-Policy","strict-origin");
-          return html("收到邀请",view.invited(raw),200,{invited:true});
+          return html("收到邀请",view.invited(raw,origin+path),200,{invited:true});
         }
         limit("grant",client,90,3600000,now);
         db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
