@@ -399,7 +399,7 @@ legend { padding-inline: .4rem; font-weight: 600; }
   .folio-index p { display: none; }
   .folio-index ol { display: flex; flex-wrap: wrap; column-gap: .3rem; justify-content: space-between; }
   .folio-index a { padding-inline: .15rem; }
-  .folio :is(section, #light, #write, #memories, #my-memories, #report) { scroll-margin-block-start: 4.1rem; }
+  .folio :is(section, #light, #write, #memories, #my-memories, #report, .photo-grid a[id]) { scroll-margin-block-start: calc(var(--folio-nav-height,3rem) + 1rem); }
   .workspace-grid { grid-template-columns: 1fr; gap: 1.1rem; margin-top: .6rem; }
   .workspace-nav { padding: 0 0 .55rem; border-right: 0; border-bottom: 1px solid var(--line); }
   .workspace-nav p { display: none; }

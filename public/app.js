@@ -554,18 +554,52 @@ if (notice && !invite) {
   notice.focus();
 }
 
-const chapters = document.querySelectorAll(".folio-index a");
-if (chapters.length) {
-  function showCurrentChapter() {
-    const hash = location.hash;
-    const current = /^#print-[A-Za-z\d_-]+$/.test(hash) ? "#album" : ["#album", "#story", "#remember"].includes(hash) ? hash : (hash ? "#remember" : "#story");
-    for (const link of chapters) {
-      if (link.hash===current) link.setAttribute("aria-current","location");
+const chapterNav = document.querySelector(".folio-index");
+if (chapterNav) {
+  const chapters = [...chapterNav.querySelectorAll("a")];
+  const sections = chapters.map(link=>document.getElementById(link.hash.slice(1)));
+  const folio = chapterNav.closest(".folio");
+  const stacked = matchMedia("(max-width: 48rem)");
+  let navHeight = 0;
+  let queued = false;
+  function showCurrentChapter(current) {
+    for (const [index,link] of chapters.entries()) {
+      if (index===current) link.setAttribute("aria-current","location");
       else link.removeAttribute("aria-current");
     }
   }
-  window.addEventListener("hashchange",showCurrentChapter);
-  showCurrentChapter();
+  function measure() {
+    navHeight = Math.ceil(chapterNav.getBoundingClientRect().height);
+    folio.style.setProperty("--folio-nav-height",navHeight+"px");
+  }
+  function followScroll() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(()=>{
+      queued = false;
+      const line = stacked.matches ? navHeight+28 : 80;
+      let current = 0;
+      for (const [index,section] of sections.entries()) {
+        if (section.getBoundingClientRect().top<=line) current = index;
+      }
+      showCurrentChapter(current);
+    });
+  }
+  function updateLayout() { measure(); followScroll(); }
+  function followHash() {
+    const target = document.getElementById(location.hash.slice(1));
+    const section = target?.closest(".memorial-section");
+    const index = sections.indexOf(section);
+    if (index>=0) showCurrentChapter(index);
+    followScroll();
+  }
+  measure();
+  window.addEventListener("hashchange",followHash);
+  window.addEventListener("scroll",followScroll,{passive:true});
+  window.addEventListener("resize",updateLayout);
+  window.addEventListener("pageshow",followScroll);
+  if (window.ResizeObserver) new ResizeObserver(updateLayout).observe(chapterNav);
+  followHash();
 }
 
 const albumTurns = document.querySelector("[data-album-turns]");

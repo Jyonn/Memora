@@ -414,6 +414,23 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await narrow.getByRole("button",{name:"打开纪念空间"}).click();
   await checkLayout(narrow);
   await checkLargeText(narrow,"Private memorial");
+  if (!slowMobile) {
+    const chapter = narrow.getByRole("navigation",{name:"纪念空间章节"});
+    await chapter.locator('a[aria-current="location"]').getByText("故事").waitFor();
+    await narrow.locator("#album").evaluate(section=>section.scrollIntoView());
+    await chapter.locator('a[aria-current="location"]').getByText("相册").waitFor();
+    assert.equal(new URL(narrow.url()).hash,"");
+    await narrow.locator("#remember").evaluate(section=>section.scrollIntoView());
+    await chapter.locator('a[aria-current="location"]').getByText("点灯与留言").waitFor();
+    await narrow.evaluate(()=>{document.documentElement.style.fontSize = "200%";});
+    await chapter.getByRole("link",{name:"相册",exact:true}).click();
+    await narrow.waitForFunction(()=>{
+      const bar = document.querySelector(".folio-index").getBoundingClientRect();
+      const title = document.querySelector("#album h2").getBoundingClientRect();
+      return title.top>bar.bottom && title.top<innerHeight;
+    });
+    await narrow.evaluate(()=>{document.documentElement.style.fontSize = "";});
+  }
   await friend.screenshot({path:resolve(screenshots,"memorial-mobile.png"),fullPage:true});
   const firstPhoto = friend.getByRole("link",{name:"窗边的枝叶",exact:true});
   const preview = firstPhoto.locator("img");
