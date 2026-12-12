@@ -717,6 +717,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByLabel("家人的邮箱").fill(caretaker);
   await family.getByRole("button",{name:"创建协管邀请"}).click();
   const join = await family.getByLabel("本次协管加入码").inputValue();
+  await family.goto(management+"?section=team");
+  assert.equal(await family.getByLabel("本次协管加入码").count(),0);
+  await family.getByRole("button",{name:"查看原加入码"}).click();
+  assert.equal(await family.getByLabel("本次协管加入码").inputValue(),join);
   await family.screenshot({path:resolve(screenshots,"team-desktop.png"),fullPage:true});
   const collaborator = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   collaborator.setDefaultTimeout(8000);
@@ -747,6 +751,13 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByLabel("接手人的邮箱").fill(successor);
   await family.getByRole("button",{name:"创建交接请求"}).click();
   const transferCode = await family.getByLabel("本次交接码").inputValue();
+  await family.goto(management+"?section=handover");
+  assert.equal(await family.getByLabel("本次交接码").count(),0);
+  await family.setViewportSize({width:320,height:760});
+  await checkLargeText(family,"Owner handover code reopen");
+  await family.getByRole("button",{name:"查看原交接码"}).click();
+  assert.equal(await family.getByLabel("本次交接码").inputValue(),transferCode);
+  await checkAccessibility(family);
   await friend.goto(origin+"/login");
   await friend.getByLabel("邮箱地址").fill(successor);
   await friend.getByRole("button",{name:"发送登录验证码"}).click();

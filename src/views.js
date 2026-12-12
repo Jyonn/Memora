@@ -123,11 +123,11 @@ export function collaboratorProof(request,error) {
     '<div class="page-actions">'+form(base+"/decline",button("婉拒协管","quiet-button"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
 }
 
-export function confirmCollaboration(request,proof) {
+export function confirmCollaboration(request,expires,approval) {
   const base = "/collaborate/"+request.id;
   return page("家人协管","协管「"+h(request.name)+"」？","加入以后，你可以整理相册、审核亲友留下的回忆。你不会接手这个空间。",
     '<p class="quiet">只有空间负责人可以管理邀请、公开范围、家庭交接、导出或删除空间。你可以随时退出协管。</p>'+
-    '<div class="page-actions handover-actions">'+form(base+"/accept",hidden("proof",proof)+button("确认协管","primary","arrow"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
+    '<div class="page-actions handover-actions">'+form(base+"/accept",hidden("confirmation_until",expires)+hidden("confirmation_proof",approval)+button("确认协管","primary","arrow"))+link("/spaces","稍后决定","outline")+'</div>',"narrow");
 }
 
 export function confirmTeamRemoval(s,member) {
@@ -364,16 +364,20 @@ function workspaceHandover({handover,handoverProof,error},base) {
     form(base+'/handover',input("接手人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建交接请求","outline"),'class="stack"')+'</details>';
   return '<div class="handover-card"><h3>等待对方确认</h3><p>接手邮箱：<strong>'+h(handover.recipient)+'</strong> · 有效至 '+date(handover.expires)+'</p><p>请把交接码私下发给对方。对方用这个邮箱登录后，可以在「我的空间」核对。念归不会代发交接邮件。</p>'+
     (handoverProof?'<div class="invite-result"><label class="field"><span>本次交接码</span><input id="handover-code" data-focus readonly value="'+h(handoverProof)+'"></label><button class="button outline" data-copy="handover-code" data-copied="交接码已复制">复制交接码</button><span role="status" data-copy-status></span></div>':"")+
-    '<p class="quiet">离开页面后不会再次显示交接码。若没记下，可以取消后重新发起。</p>'+form(base+'/handover/cancel',hidden("request",handover.id)+button("取消交接请求","outline"))+'</div>';
+    '<div class="page-actions">'+(!handoverProof && handover.recoverable ? form(base+'/handover/'+handover.id+'/show',button("查看原交接码","primary")):"")+
+    form(base+'/handover/cancel',hidden("request",handover.id)+button("取消交接请求","outline"))+'</div>'+
+    (!handover.recoverable?'<p class="quiet">此请求的交接码无法再次显示。若已遗失，可取消请求后重新发起。</p>':'<p class="quiet">再次查看不会延长有效期。</p>')+'</div>';
 }
 
 function workspaceTeam({team,teamProof,restricted},base) {
   return '<p>请一位家人帮忙整理相册、审核回忆。协管不能更改名字与故事、开放空间、创建链接、导出、删除或发起交接。</p>'+
     (restricted?'<p class="quiet">分享受限时，暂停新增协管及协管访问。</p>':
     form(base+'/team',input("家人的邮箱","email","","type=\"email\" maxlength=\"254\" autocomplete=\"off\" required")+button("创建协管邀请","primary","plus"),'class="stack"'))+
-    (teamProof?'<div class="invite-result"><label class="field"><span>本次协管加入码</span><input id="team-code" data-focus readonly value="'+h(teamProof)+'"></label><button class="button outline" data-copy="team-code" data-copied="加入码已复制">复制加入码</button><span role="status" data-copy-status></span><p class="quiet">请私下把加入码发给家人，请对方用指定邮箱登录，在「我的空间」核对。关闭页面后不能再次查看加入码。</p></div>':"")+
+    (teamProof?'<div class="invite-result"><p>发给 <strong>'+h(teamProof.recipient)+'</strong></p><label class="field"><span>本次协管加入码</span><input id="team-code" data-focus readonly value="'+h(teamProof.code)+'"></label><button class="button outline" data-copy="team-code" data-copied="加入码已复制">复制加入码</button><span role="status" data-copy-status></span><p class="quiet">请私下把加入码发给对方。请对方用指定邮箱登录，在「我的空间」核对。再次查看不会延长有效期。</p></div>':"")+
     (team.length?'<ul class="invite-list">'+team.map(member=>'<li><span><strong>'+h(member.recipient)+'</strong><small class="quiet">'+(member.accepted?"已加入协管":"待确认 · 有效至 "+date(member.expires))+'</small></span>'+
-      link(base+'/team/'+member.id+'/remove',member.accepted?"撤销协管":"取消这份协管邀请","quiet-button")+'</li>').join("")+'</ul>':'<p class="quiet">还没有协管或待确认的邀请。</p>');
+      '<div class="page-actions">'+(member.recoverable?form(base+'/team/'+member.id+'/show',button("查看原加入码","outline")):"")+
+      link(base+'/team/'+member.id+'/remove',member.accepted?"撤销协管":"取消这份协管邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">还没有协管或待确认的邀请。</p>')+
+    (team.some(member=>!member.accepted&&!member.recoverable)&&!restricted?'<p class="quiet">无法再次显示旧邀请的加入码。若原码已遗失，可取消对应邀请后重新发起。</p>':"");
 }
 
 export function manage(s, options) {

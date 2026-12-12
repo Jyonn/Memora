@@ -688,6 +688,17 @@ test("handover requires the chosen account and independently shared proof; exist
     const dashboard = await (await recipient("/spaces")).text();
     assert.ok(!dashboard.includes(name));
     const review = dashboard.match(/href="(\/handover\/[^"]+)"/)[1];
+    const show = base+review+"/show";
+    const normal = await (await owner(edit+"?section=handover")).text();
+    assert.doesNotMatch(normal,new RegExp('value="'+code+'"'));
+    assert.match(normal,/查看原交接码/);
+    responseCode(await owner(show),404);
+    responseCode(await recipient(show,{}),404);
+    const reopened = await owner(show,{});
+    responseCode(reopened,200);
+    assert.equal(reopened.headers.get("cache-control"),"no-store");
+    assert.equal(reopened.headers.get("referrer-policy"),"no-referrer");
+    assert.match(await reopened.text(),new RegExp('value="'+code+'"'));
     return {code,review};
   };
   let {code,review} = await start();
@@ -701,6 +712,7 @@ test("handover requires the chosen account and independently shared proof; exist
   ({code,review} = await start());
   const oldRequest = review.split("/").at(-1);
   responseCode(await owner(base+"/handover/cancel",{request:oldRequest}),303);
+  responseCode(await owner(base+review+"/show",{}),404);
   responseCode(await recipient(review+"/accept",{proof:code}),404);
   ({code,review} = await start());
   responseCode(await owner(base+"/handover/cancel",{request:oldRequest}),409);
@@ -1309,10 +1321,34 @@ test("family collaborators can curate but never change sharing, ownership or dat
   responseCode(await helper(memorial),404);
   responseCode(await helper(access+"/verify",{proof:"XXXXXXXXXXXX"}),400);
   const preview = await helper(access+"/verify",{proof:code});
-  assert.match(await preview.text(),new RegExp(name));
+  const checked = await preview.text();
+  assert.match(checked,new RegExp(name));
+  assert.doesNotMatch(checked,new RegExp('value="'+code+'"'));
+  const approvalForm = confirmationForm(checked);
+  const show = base+"/team/"+access.split("/").at(-1)+"/show";
+  const listing = await (await owner(edit+"?section=team")).text();
+  assert.match(listing,/查看原加入码/);
+  assert.doesNotMatch(listing,new RegExp('value="'+code+'"'));
+  responseCode(await owner(show),404);
+  responseCode(await helper(show,{}),404);
+  const again = await owner(show,{});
+  responseCode(again,200);
+  assert.equal(again.headers.get("cache-control"),"no-store");
+  assert.equal(again.headers.get("referrer-policy"),"no-referrer");
+  assert.match(await again.text(),new RegExp('value="'+code+'"'));
+  const sameAccount = client();
+  await sameAccount("/login/send",{email:helperEmail});
+  await sameAccount("/login/verify",{email:helperEmail,code:outbox.get(helperEmail)});
+  responseCode(await sameAccount(access+"/accept",approvalForm),409);
+  responseCode(await helper(access+"/accept",{proof:code}),409);
+  responseCode(await owner(base+"/edit",{name:"已核对更新后的名称",revision:"1"}),303);
+  responseCode(await helper(access+"/accept",approvalForm),409);
+  const latest = await helper(access+"/verify",{proof:code});
+  const latestApproval = confirmationForm(await latest.text());
   responseCode(await helper(edit),404);
-  responseCode(await helper(access+"/accept",{proof:code}),303);
-  responseCode(await helper(access+"/accept",{proof:code}),404);
+  responseCode(await helper(access+"/accept",latestApproval),303);
+  responseCode(await helper(access+"/accept",latestApproval),404);
+  responseCode(await owner(show,{}),404);
   responseCode(await helper(memorial),200);
   assert.match(await (await helper(edit)).text(),/协管 · 相册和回忆/);
   for (const action of ["sharing","details","team","handover","data"]) responseCode(await helper(edit+"?section="+action),404);
@@ -1345,7 +1381,9 @@ test("family collaborators can curate but never change sharing, ownership or dat
     responseCode(created,201);
     const proof = (await created.text()).match(/id="team-code" data-focus readonly value="([^"]+)"/)[1];
     const control = (await (await browser("/spaces")).text()).match(/href="(\/collaborate\/[^"]+)"/)[1];
-    responseCode(await browser(control+"/accept",{proof}),303);
+    const verified = await browser(control+"/verify",{proof});
+    responseCode(verified,200);
+    responseCode(await browser(control+"/accept",confirmationForm(await verified.text())),303);
   };
   await joinOverlap(helper,helperEmail);
   await joinOverlap(stranger,"other@example.org");
@@ -1358,6 +1396,38 @@ test("family collaborators can curate but never change sharing, ownership or dat
   responseCode(await stranger(edit),404);
   responseCode(await owner(edit),404);
   responseCode(await visitor(memorial),404);
+});
+
+test("legacy family codes remain valid for verification but cannot be reconstructed or shown after expiry",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-family-code-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{recursive:true,force:true});});
+  const owner=client(), relative=client();
+  for (const [browser,email] of [[owner,addresses[0]],[relative,addresses[1]]]) {
+    await browser("/login/send",{email});
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const base = location(await owner("/spaces",{name:"旧版家庭档案"})).split("/edit")[0], space=base.split("/").at(-1);
+  const now=Date.now(), expires=now+600000;
+  const transfer=token(12), membership=token(12), transferCode=token(9), joinCode=token(9);
+  db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",transfer,space,...addresses,expires,digest(transferCode));
+  db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,0)",membership,space,...addresses,now,expires,digest(joinCode));
+  for (const [kind,id,code,table,receiver] of [
+    ["handover",transfer,transferCode,"handovers","/handover/"],
+    ["team",membership,joinCode,"collaborations","/collaborate/"],
+  ]) {
+    const show=base+"/"+kind+"/"+id+"/show";
+    const conflict=await owner(show,{});
+    responseCode(conflict,409);
+    assert.doesNotMatch(await conflict.text(),new RegExp('value="'+code+'"'));
+    assert.equal(db.get("SELECT expires FROM "+table+" WHERE id=?",id).expires,expires);
+    responseCode(await relative(receiver+id+"/verify",{proof:code}),200);
+    db.run("UPDATE "+table+" SET expires=? WHERE id=?",now-1,id);
+    responseCode(await owner(show,{}),404);
+    responseCode(await relative(receiver+id+"/verify",{proof:code}),404);
+  }
 });
 
 test("private story drafts never publish themselves and preserve concurrent copies", async(t)=>{

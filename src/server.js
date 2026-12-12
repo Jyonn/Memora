@@ -77,6 +77,8 @@ const inviteDays = new Set(["1","7","30"]);
 const disclosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify([s.id,s.owner,s.revision,s.scope_revision,session,expires])).digest("hex");
 const visitorClosureProof = (secret,s,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["visitor-closure",s.id,s.scope_revision,session,expires])).digest("hex");
 const handoverApproval = (secret,request,session,expires) => createHmac("sha256",secret).update(JSON.stringify(["handover-approval-v1",request.id,request.space,request.revision,request.scope_revision,session,expires])).digest("hex");
+const collaborationApproval = (secret,request,session,expires) =>
+  creationProof(secret,["collaboration-approval-v1",request.id,request.space,request.proof,request.revision,session,expires]);
 const deletionApproval = (secret,s,session,expires,counts) => createHmac("sha256",secret).update(JSON.stringify(["delete-space-v1",s.id,s.name,s.revision,s.scope_revision,session,expires,counts])).digest("hex");
 function moderationHref(base,mode,page) {
   return base+"/edit?section=moderation"+(mode==="published"?"&queue=published":"")+(page>1?"&page="+page:"");
@@ -127,6 +129,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
   const inviteKey = secret;
   const inviteToken = (id,space) => createHmac("sha256",inviteKey).update("memora:invite:v1:"+space+":"+id).digest().subarray(0,24).toString("base64url");
   const replayable = invite => equals(invite.digest,digest(inviteToken(invite.id,invite.space)));
+  const familyCode = (kind,request) => createHmac("sha256",secret)
+    .update(JSON.stringify(["family-code-v1",kind,request.id,request.space,request.sender,request.recipient,request.expires]))
+    .digest().subarray(0,9).toString("base64url");
+  function recoverFamilyCode(kind,request) {
+    if (!request || !/^[a-f0-9]{64}$/.test(request.proof)) return "";
+    const candidate = familyCode(kind,request);
+    return equals(request.proof,digest(candidate)) ? candidate : "";
+  }
   const bundles = Object.fromEntries(["/styles.css","/app.js"].map(path=>{
     const bytes = readFileSync(new URL(assets[path][0],publicDir));
     return [path,{bytes,version:digest(bytes).slice(0,16)}];
@@ -238,6 +248,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           items:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=? ORDER BY "+order+" LIMIT 12 OFFSET ?",s.id,published?1:0,(current-1)*12)};
       }
       const restricted = Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id));
+      const handover = section==="handover"?db.get("SELECT * FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null;
+      const team = section==="team"?db.all("SELECT * FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[];
       let inviteTicket, fresh;
       if (section==="sharing" && !restricted) {
         const expires = Date.now()+dayMs, nonce = token(12);
@@ -259,8 +271,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         cover:section==="overview"?db.get("SELECT id,caption FROM photos WHERE space=? AND cover=1",s.id):null,
         moderation,
         restricted,
-        handover:section==="handover"?db.get("SELECT id,recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now):null,
-        team:section==="team"?db.all("SELECT id,recipient,expires,accepted FROM collaborations WHERE space=? AND sender=? AND (accepted>0 OR expires>?) ORDER BY accepted DESC,created,id",s.id,s.owner,now):[],
+        handover:handover && {id:handover.id,recipient:handover.recipient,expires:handover.expires,
+          recoverable:enrolled(handover.recipient) && Boolean(recoverFamilyCode("handover",handover))},
+        team:team.map(member=>({id:member.id,recipient:member.recipient,expires:member.expires,accepted:member.accepted,
+          recoverable:!restricted && !member.accepted && enrolled(member.recipient) && Boolean(recoverFamilyCode("team",member))})),
         status:result,...extra,
       }),code,{localPhoto:section==="photos",resume:method==="POST"?"/spaces/"+s.id+"/edit?section="+section:undefined});
     }
@@ -572,30 +586,41 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (!email) return go("/login");
         const [,accessId,operation] = collaboration;
         const pending = () => {
-          const entry = db.get("SELECT c.*,s.name FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.id=? AND c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space)",accessId,email,Date.now());
+          const entry = db.get("SELECT c.*,s.name,s.revision FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.id=? AND c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space)",accessId,email,Date.now());
           return entry && enrolled(entry.sender) && enrolled(email) ? entry : null;
         };
         const record = pending();
         if (!record) return notFound();
         if (method!=="POST" && !operation) return html("核对协管邀请",view.collaboratorProof(record));
         if (method!=="POST" || !operation) return notFound();
+        const data = await getForm();
+        const sessionActive = ()=>db.get("SELECT 1 FROM sessions WHERE digest=? AND email=? AND expires>?",digest(session),email,Date.now());
+        const live = pending();
+        if (!live || !sessionActive()) return notFound();
         if (operation==="decline") {
           db.run("DELETE FROM collaborations WHERE id=? AND recipient=? AND accepted=0",accessId,email);
           return go("/spaces?done=collaboratorDeclined");
         }
-        const proof = (await getForm()).get("proof")?.trim() || "";
-        const live = pending();
-        if (!live || !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) return notFound();
-        limit("collaboration-check",email,25,3600000,now);
-        if (!/^[A-Za-z\d_-]{12}$/.test(proof) || !equals(live.proof,digest(proof))) {
-          return html("核对协管邀请",view.collaboratorProof(live,"加入码不匹配，请向家人核对。"),400);
+        if (operation==="verify") {
+          const proof = data.get("proof")?.trim() || "";
+          limit("collaboration-check",email,25,3600000,now);
+          if (!/^[A-Za-z\d_-]{12}$/.test(proof) || !equals(live.proof,digest(proof))) {
+            return html("核对协管邀请",view.collaboratorProof(live,"加入码不匹配，请向家人核对。"),400);
+          }
+          const expires = String(Math.min(live.expires,Date.now()+600000));
+          return html("确认协管",view.confirmCollaboration(live,expires,collaborationApproval(secret,live,session,expires)));
         }
-        if (operation==="verify") return html("确认协管",view.confirmCollaboration(live,proof));
         const joined = db.transaction(()=>{
-          if (!pending()) return false;
-          return db.run("UPDATE collaborations SET accepted=?,proof='' WHERE id=? AND accepted=0",Date.now(),accessId).changes;
+          const current = pending();
+          if (!current || !sessionActive()) return "gone";
+          const expires = data.get("confirmation_until") || "";
+          const proof = data.get("confirmation_proof") || "";
+          if (!/^\d{13}$/.test(expires) || Number(expires)<=Date.now() || !/^[a-f0-9]{64}$/.test(proof) ||
+              !equals(proof,collaborationApproval(secret,current,session,expires))) return "stale";
+          return db.run("UPDATE collaborations SET accepted=?,proof='' WHERE id=? AND accepted=0",Date.now(),accessId).changes ? "joined" : "gone";
         });
-        return joined ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
+        if (joined==="stale") return html("重新核对协管",view.collaboratorProof(live,"这次确认已失效，没有加入协管。请重新核对加入码。"),409);
+        return joined==="joined" ? go("/spaces/"+live.space+"/edit?done=collaboratorAdded") : notFound();
       }
       if (path === "/spaces" || path === "/spaces/new" || path==="/spaces/create" || path==="/spaces/new/draft" || path==="/spaces/new/draft/discard") {
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
@@ -679,6 +704,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         const inviteAction = action.match(/^invites\/([A-Za-z\d_-]{16})\/(show|replace|revoke|renew)$/);
         const removeTeam = action.match(/^team\/([A-Za-z\d_-]{16})\/remove$/);
+        const revealFamily = action.match(/^(handover|team)\/([A-Za-z\d_-]{16})\/show$/);
         function newInvite(label,expires) {
           const inviteId = token(12);
           const raw = inviteToken(inviteId,id);
@@ -1052,16 +1078,20 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const recipient = emailField(await managementForm());
           if (recipient===email) throw new InputError("请填写另一位亲友的邮箱。");
           if (!enrolled(recipient)) throw new InputError("试用期间，只能交接给已获准管理空间的邮箱。");
-          if (db.get("SELECT 1 FROM handovers WHERE space=? AND expires>?",id,now)) {
-            throw new InputError("这个空间已发出一份交接请求。请先等待确认，或取消原请求。",409);
-          }
-          limit("handover-sender",email,10,dayMs,now);
-          limit("handover-recipient",recipient,10,dayMs,now);
-          const proof = token(9);
-          db.transaction(()=>{
+          const proof = db.transaction(()=>{
+            if (!stillAuthorized()) throw new InputError("管理权限已改变，请返回我的空间。",403);
+            if (db.get("SELECT 1 FROM handovers WHERE space=? AND expires>?",id,Date.now())) {
+              throw new InputError("已有一份交接请求。可查看原交接码，或在确认不再需要时取消原请求。",409);
+            }
+            limit("handover-sender",email,10,dayMs,now);
+            limit("handover-recipient",recipient,10,dayMs,now);
+            const entry = {id:token(12),space:id,sender:email,recipient,expires:Date.now()+7*dayMs};
+            const code = familyCode("handover",entry);
             db.run("DELETE FROM handovers WHERE space=?",id);
-            db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",token(12),id,email,recipient,now+7*dayMs,digest(proof));
+            db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",entry.id,id,email,recipient,entry.expires,digest(code));
+            return code;
           });
+          res.setHeader("Referrer-Policy","no-referrer");
           return management(s,{section,handoverProof:proof,status:feedback.handover},201);
         }
         if (action==="handover/cancel") {
@@ -1073,16 +1103,32 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           const recipient = emailField(await managementForm());
           if (recipient===email) throw new InputError("请填写另一位家人的邮箱。");
           if (!enrolled(recipient)) throw new InputError("试用期间，只能邀请已经加入试用的邮箱。");
-          limit("team-sender",email,15,dayMs,now);
-          const proof = token(9);
-          db.transaction(()=>{
+          const proof = db.transaction(()=>{
             if (!stillAuthorized() || db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时不能添加协管。",403);
             db.run("DELETE FROM collaborations WHERE space=? AND accepted=0 AND expires<=?",id,now);
             if (db.get("SELECT 1 FROM collaborations WHERE space=? AND recipient=?",id,recipient)) throw new InputError("这个邮箱已有协管或待确认邀请。",409);
             if (db.get("SELECT count(*) n FROM collaborations WHERE space=?",id).n>=5) throw new InputError("每个空间最多保留 5 位协管或待确认邀请。");
-            db.run("INSERT INTO collaborations(id,space,sender,recipient,created,expires,proof) VALUES(?,?,?,?,?,?,?)",token(12),id,email,recipient,now,now+7*dayMs,digest(proof));
+            limit("team-sender",email,15,dayMs,now);
+            const entry = {id:token(12),space:id,sender:email,recipient,expires:Date.now()+7*dayMs};
+            const code = familyCode("team",entry);
+            db.run("INSERT INTO collaborations(id,space,sender,recipient,created,expires,proof) VALUES(?,?,?,?,?,?,?)",entry.id,id,email,recipient,now,entry.expires,digest(code));
+            return {code,recipient};
           });
+          res.setHeader("Referrer-Policy","no-referrer");
           return management(s,{section,status:"加入请求已创建，请将加入码私下交给家人。",teamProof:proof},201);
+        }
+        if (revealFamily) {
+          await managementForm();
+          const [,kind,requestId] = revealFamily;
+          const table = kind==="handover"?"handovers":"collaborations";
+          const request = db.get("SELECT * FROM "+table+" WHERE id=? AND space=? AND sender=? AND expires>?"+
+            (kind==="team"?" AND accepted=0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=collaborations.space)":""),requestId,id,email,Date.now());
+          if (!request || !enrolled(request.recipient)) return notFound();
+          const proof = recoverFamilyCode(kind,request);
+          if (!proof) throw new InputError("无法再次显示此旧请求的码。如果原码已遗失，请取消请求后重新发起。",409);
+          res.setHeader("Referrer-Policy","no-referrer");
+          return management(s,kind==="handover"?{section,handoverProof:proof,status:""}:
+            {section,teamProof:{code:proof,recipient:request.recipient},status:""});
         }
         if (removeTeam) {
           const data = await managementForm();
