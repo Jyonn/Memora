@@ -225,8 +225,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       return s && ((!pilot && s.visibility==="public") || (enrolled(s.owner) &&
         (roleFor(s) || (browser && db.get("SELECT 1 FROM grants g JOIN invites i ON i.id=g.invite WHERE g.visitor=? AND i.space=? AND i.expires>?",browser,s.id,time)))));
     }
-    function listPhotos(id) { return db.all(`SELECT p.id,p.caption,p.description,p.cover,t.photo IS NOT NULL AS preview,t.cover_image IS NOT NULL AS coverImage
-      FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id`,id); }
+    function listPhotos(id) { return db.all(`SELECT p.id,p.caption,p.description,p.cover,t.photo IS NOT NULL AS preview,c.photo IS NOT NULL AS coverImage
+      FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id LEFT JOIN photo_covers c ON c.photo=p.id
+      WHERE p.space=? ORDER BY coalesce(p.position,p.created),p.created,p.id`,id); }
     function status() { return Object.hasOwn(feedback,url.searchParams.get("done")) ? feedback[url.searchParams.get("done")] : ""; }
     function inviteResult(invite) {
       return {id:invite.id,address:origin+"/i/"+inviteToken(invite.id,invite.space),label:invite.label,expires:invite.expires};
@@ -277,8 +278,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         expiredInvites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires<=? AND expires>? ORDER BY expires DESC,id LIMIT 20",s.id,now,now-expiredInviteRetention):[],
         photos:section==="photos"?listPhotos(s.id).map(photo=>({...photo,textProof:photoTextProof(secret,s.id,session,photo)})):[],
         uploadTicket:section==="photos"?photoTicket(secret,s.id,digest(session),now):null,
-        cover:section==="overview"?db.get(`SELECT p.id,p.caption,p.description,t.cover_image IS NOT NULL AS coverImage
-          FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.space=? AND p.cover=1`,s.id):null,
+        cover:section==="overview"?db.get(`SELECT p.id,p.caption,p.description,c.photo IS NOT NULL AS coverImage
+          FROM photos p LEFT JOIN photo_covers c ON c.photo=p.id WHERE p.space=? AND p.cover=1`,s.id):null,
         moderation,
         restricted,
         handover:handover && {id:handover.id,recipient:handover.recipient,expires:handover.expires,
@@ -1075,7 +1076,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             for (const [index,{caption,image,preview,coverImage}] of clean.entries()) {
               const photoId = token(12);
               db.run("INSERT INTO photos(id,space,caption,image,created,cover,position) VALUES(?,?,?,?,?,?,?)",photoId,id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0,(existing.last_position??0)+index+1);
-              if (preview) db.run("INSERT INTO photo_previews(photo,image,cover_image) VALUES(?,?,?)",photoId,preview,coverImage??null);
+              if (preview) db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,preview);
+              if (coverImage) db.run("INSERT INTO photo_covers VALUES(?,?)",photoId,coverImage);
             }
             if (ticket) db.run("INSERT INTO photo_uploads VALUES(?,?,?,?,?)",id,ticket.key,proof,clean.length,ticket.expires);
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
@@ -1287,9 +1289,9 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           }
           const match = action.match(/^photo\/([A-Za-z\d_-]{16})$/);
           const size = url.searchParams.get("size");
-          const choice = size==="preview" ? "t.image" : size==="cover" ? "t.cover_image" : null;
-          const photo = match && (choice ?
-            db.get("SELECT coalesce("+choice+",p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",match[1],id) :
+          const variants = size==="preview" ? "photo_previews" : size==="cover" ? "photo_covers" : null;
+          const photo = match && (variants ?
+            db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN "+variants+" t ON t.photo=p.id WHERE p.id=? AND p.space=?",match[1],id) :
             db.get("SELECT image FROM photos WHERE id=? AND space=?",match[1],id));
           if (!photo) return notFound();
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});

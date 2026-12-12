@@ -656,7 +656,11 @@ test("deletion hides all entry points before deferred database cleanup", async t
 });
 
 test("cover and thumbnail variants obey the same invite and removal rules as the full image",async t=>{
-  const {client,outbox} = await setup(t);
+  const temp = await mkdtemp(join(tmpdir(),"memora-cover-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{force:true,recursive:true});});
   const owner = client(), guest = client(), stranger = client(), email = addresses[0];
   responseCode(await owner("/login/send",{email}),200);
   responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
@@ -668,6 +672,10 @@ test("cover and thumbnail variants obey the same invite and removal rules as the
   responseCode(await owner(base+"/photos",data),303);
   const html = await (await owner(memorial)).text();
   const path = html.match(/src="(\/m\/[^"]+\/photo\/[A-Za-z\d_-]+)\?size=preview"/)[1];
+  const photoId = path.split("/").at(-1);
+  const thumbnail = db.get("SELECT image FROM photo_previews WHERE photo=?",photoId).image;
+  db.run("DELETE FROM photo_previews WHERE photo=?",photoId);
+  db.run("INSERT INTO photo_previews VALUES(?,?)",photoId,thumbnail); // The previous release uses positional inserts.
   const coverPath = path+"?size=cover";
   assert.ok(html.includes('src="'+coverPath+'"'));
   assert.ok((await (await owner(base+"/preview")).text()).includes('src="'+coverPath+'"'));
@@ -703,6 +711,7 @@ test("cover and thumbnail variants obey the same invite and removal rules as the
   responseCode(await owner(remove,await removalForm(owner,remove,{remove:"yes"})),303);
   responseCode(await owner(path+"?size=preview"),404);
   responseCode(await owner(coverPath),404);
+  assert.equal(db.get("SELECT 1 FROM photo_covers WHERE photo=?",photoId),undefined);
 });
 
 test("operators can restrict and release sharing; an independent backup preserves restrictions and private content", async(t)=>{
