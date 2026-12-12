@@ -41,9 +41,14 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   await buildPages(output,{enableStart:true});
   const home=await readFile(join(output,"index.html"),"utf8");
   assert.match(home,/href="\/start\/\?next=create"/);
+  assert.match(home,/href="\/spaces\/"/);
   const start=await readFile(join(output,"start/index.html"),"utf8");
   assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));
   assert.ok(start.includes('href="'+appHost+'/login"'));
   assert.match(start,/autocomplete="one-time-code"/);
   assert.doesNotMatch(start,/SESSION_COOKIE|MAIL_API_KEY|creation_ticket|value="[^"]+@/);
+  const dashboard=await readFile(join(output,"spaces/index.html"),"utf8");
+  assert.match(dashboard,/name="robots" content="noindex, nofollow"/);
+  assert.match(dashboard,/data-pages-directory/);
+  assert.doesNotMatch(dashboard,/空间的真实内容|data-space-title/);
 });

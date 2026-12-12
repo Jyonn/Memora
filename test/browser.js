@@ -1380,7 +1380,8 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
 
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
-  const files={"/":"index.html","/start/":"start/index.html","/app.js":"app.js","/pages-start.js":"pages-start.js","/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
+  const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/app.js":"app.js",
+    "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
   const website=httpServer(async(req,res)=>{
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     try {
@@ -1396,7 +1397,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await once(website,"listening");
   t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
   const webOrigin="http://127.0.0.1:"+website.address().port;
-  const {browser,origin,outbox}=await open(t,{webOrigin});
+  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1419,4 +1420,41 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const outsider=await browser.newPage();
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
   assert.equal((await outsider.goto(memorial)).status(),404);
+  const db=openStore(dbPath), collaboratorSpace=token(12);
+  try {
+    db.run("INSERT OR IGNORE INTO accounts VALUES(?)","directory-owner@example.org");
+    const own=token(12), recipient=email, owner="directory-owner@example.org", now=Date.now();
+    for (const [id,account,name,years] of [[own,email,"春日合成空间","1980–2020"],[collaboratorSpace,owner,"合成协管","1932–2016"]]) {
+      db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,account,name,years,"不应出现在目录的正文",now);
+    }
+    db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),collaboratorSpace,owner,recipient,now,now+600000,"unused",now);
+  } finally {db.close();}
+  await page.goto(webOrigin+"/spaces/");
+  await page.getByRole("heading",{name:"我负责的空间"}).waitFor();
+  await page.getByRole("heading",{name:"合成协管",exact:true}).waitFor();
+  assert.equal(await page.getByText("不应出现在目录的正文").count(),0);
+  const network=[];
+  page.on("request",request=>network.push(request.url()));
+  const search=page.getByRole("searchbox",{name:"查找空间"});
+  await search.fill("１９３２");
+  await page.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"合成协管",exact:true}).isVisible(),true);
+  assert.equal(await page.getByRole("heading",{name:"春日合成空间",exact:true}).isVisible(),false);
+  assert.deepEqual(network,[]);
+  await search.fill("");
+  await checkLayout(page);
+  await checkLargeText(page,"Pages directory");
+  await checkAccessibility(page);
+  const updated=openStore(dbPath);
+  try { updated.run("DELETE FROM collaborations WHERE space=?",collaboratorSpace); }
+  finally { updated.close(); }
+  await page.reload();
+  await page.getByRole("heading",{name:"我负责的空间"}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"合成协管",exact:true}).count(),0);
+  await page.getByRole("button",{name:"退出登录"}).click();
+  await page.getByLabel("邮箱地址").waitFor();
+  assert.equal(new URL(page.url()).pathname,"/start/");
+  await page.goto(webOrigin+"/spaces/");
+  await page.getByLabel("邮箱地址").waitFor();
+  assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
 });

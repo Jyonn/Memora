@@ -57,6 +57,18 @@ test("the separate web origin can sign in and create a private space with the ex
   const memorial=created.location.replace("/spaces/","/m/").split("/edit")[0];
   assert.equal((await another(memorial)).status,404);
   assert.match(await (await web(memorial)).text(),/双域合成纪念/);
+  const directory=await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin,Cookie:cookie}});
+  assert.equal(directory.status,200);
+  assert.equal(directory.headers.get("cache-control"),"no-store");
+  const directoryData=await directory.json();
+  assert.equal(directoryData.owned[0].name,"双域合成纪念");
+  assert.deepEqual(Object.keys(directoryData.owned[0]).sort(),["created","id","name","pending","visibility","years"]);
+  assert.deepEqual(directoryData.shared,[]);
+  assert.deepEqual(directoryData.incoming,{handover:0,collaboration:0});
+  assert.equal((await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin}})).status,401);
+  assert.equal((await web("/api/v1/logout",{},{source:"https://outside.example.org"})).status,403);
+  assert.deepEqual(await (await api(web,"logout",{})).json(),{authenticated:false});
+  assert.equal((await fetch(url+"/api/v1/spaces/mine",{headers:{Origin:webOrigin,Cookie:cookie}})).status,401);
 });
 
 export async function setup(t, options = {}) {

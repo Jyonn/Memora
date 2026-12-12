@@ -161,7 +161,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
   }
 
   const apiRoutes = {"/api/v1/session":["GET","/api/session"],"/api/v1/login/send":["POST","/login/send"],
-    "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"]};
+    "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/logout":["POST","/logout"],
+    "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"]};
   const server = createServer({requestTimeout:35000,headersTimeout:12000,maxHeaderSize:12000}, async (req,res)=>{
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
@@ -579,6 +580,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
         if (session) db.run("DELETE FROM sessions WHERE digest=?",digest(session));
         issue(sessionName,"",0);
         if (current[loginFlowName]) issue(loginFlowName,"",0);
+        if (api) return apiReply(200,{authenticated:false});
         return go("/");
       }
       if (path === "/shared-device") {
@@ -717,7 +719,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
           const linked = Boolean(frienden && db.get("SELECT 1 FROM frienden_accounts WHERE email=?",email));
           const shared = db.all("SELECT s.id,s.name,s.years,s.visibility,s.owner,c.accepted,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted>0 AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.accepted DESC",email).filter(item=>enrolled(item.owner));
           const requests = db.all("SELECT c.id,c.sender,c.expires FROM collaborations c JOIN active_spaces s ON s.id=c.space AND s.owner=c.sender WHERE c.recipient=? AND c.accepted=0 AND c.expires>? AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.space=c.space) ORDER BY c.expires",email,now).filter(item=>enrolled(item.sender));
-          return html("我的纪念空间",view.dashboard(db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM active_spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email),email,msg,incoming,frienden?{linked}:null,{shared,requests}));
+          const owned = db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM active_spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email);
+          if (api) return apiReply(200,{owned,shared:shared.map(({id,name,years,visibility,pending})=>({id,name,years,visibility,pending})),
+            incoming:{handover:incoming.length,collaboration:requests.length}});
+          return html("我的纪念空间",view.dashboard(owned,email,msg,incoming,frienden?{linked}:null,{shared,requests}));
         }
         function creation(extra={},code=200) {
           const stored = currentDraft(db,email,"new");

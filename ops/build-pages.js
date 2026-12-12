@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { album, albumSheet, home, layout, memorial, pagesStart, problem } from "../src/views.js";
+import { album, albumSheet, home, layout, memorial, pagesDirectory, pagesStart, problem } from "../src/views.js";
 import { example, examplePhotos, exampleMemories } from "../src/example.js";
 
 export const appHost = "https://api.memora.jyonn.space";
@@ -11,7 +11,7 @@ const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-ca
 function routes(html,api,enableStart) {
   return html.replace(/href="(\/[^"]*)"/g,(attribute,path)=>{
     if (enableStart && path==="/login?next=create") return 'href="/start/?next=create"';
-    if (enableStart && path==="/login") return 'href="/start/"';
+    if (enableStart && (path==="/login" || path==="/spaces/")) return 'href="/spaces/"';
     if (/^\/(?:login|spaces|privacy)(?:[/?#]|$)/.test(path)) return 'href="'+api+path+'"';
     if (!/^\/example(?:\/|[?#]|$)/.test(path)) return attribute;
     const parts = path.match(/^([^?#]*)(.*)$/);
@@ -43,16 +43,21 @@ export async function buildPages(output,{api=appHost,enableStart=false}={}) {
   await document("example/album/index.html","相册 · 虚构示例",albumSheet(example,examplePhotos,{example:true}));
   for (const [index,photo] of examplePhotos.entries()) await document("example/album/"+photo.id+"/index.html","相册 · 虚构示例",album(example,examplePhotos,index,{example:true}));
   if (enableStart) {
-    const script = await source("pages-start.js");
-    await put("pages-start.js",script);
-    const html = layout("开始 · 念归",pagesStart(api),{bundles}).replace("</head>",
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'self\'; img-src \'self\'; connect-src '+api+'; form-action \'none\'; base-uri \'none\'"><script src="/pages-start.js?v='+
-      createHash("sha256").update(script).digest("hex").slice(0,16)+'" defer></script></head>');
-    await put("start/index.html",routes(html,api,enableStart));
+    for (const [route,title,body,file] of [
+      ["start","开始",pagesStart(api),"pages-start.js"],
+      ["spaces","我的纪念空间",pagesDirectory(api),"pages-directory.js"],
+    ]) {
+      const script = await source(file);
+      await put(file,script);
+      const html = layout(title+" · 念归",body,{bundles}).replace("</head>",
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'self\'; img-src \'self\'; connect-src '+api+'; form-action \'none\'; base-uri \'none\'"><script src="/'+file+'?v='+
+        createHash("sha256").update(script).digest("hex").slice(0,16)+'" defer></script></head>');
+      await put(route+"/index.html",routes(html,api,enableStart));
+    }
   }
   await document("404.html","找不到页面",problem("这个页面暂时无法打开","如果你收到的是亲友邀请，请回到原消息，打开收到的完整链接。"));
   await put(".nojekyll","");
-  await put("robots.txt","User-agent: *\nDisallow: /example/\n");
+  await put("robots.txt","User-agent: *\nDisallow: /example/\nDisallow: /start/\nDisallow: /spaces/\n");
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]||".").href) {
