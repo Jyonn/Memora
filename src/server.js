@@ -109,7 +109,8 @@ function sectionFor(action) {
   return "data";
 }
 
-export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteReading = false, secret, sendCode, notifyReport, frienden, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers, releaseCommit}) {
+export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteReading = false, secret, sendCode, notifyReport, frienden, friendenOnly=false, development = false, rehearsal = false, rehearsalCode, support = "", policy, trustProxy = false, stage, pilotOrganizers, releaseCommit}) {
+  if (friendenOnly && !frienden) throw new Error("Frienden-only login requires a client.");
   if (!secret && !development) throw new Error("APP_SECRET is required.");
   const pilot = stage==="pilot";
   if (rehearsalCode && (!development || !rehearsal || !pilot || dbPath!==":memory:" || !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin) || frienden || trustProxy)) {
@@ -117,7 +118,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
   }
   if (pilot && !(pilotOrganizers instanceof Set && pilotOrganizers.size)) throw new Error("Pilot requires email enrollment.");
   const db = openStore(dbPath);
-  const deliveries = notifyReport ? reportDelivery(db,notifyReport) : null;
+  const deliveries = notifyReport && !friendenOnly ? reportDelivery(db,notifyReport) : null;
   try {
     db.transaction(()=>{
       const persistedStage = db.get("SELECT stage FROM installation WHERE slot=1").stage;
@@ -830,6 +831,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       }
       if (path==="/api/session" && api) {
         if (email) return apiReply(200,{authenticated:true});
+        if (friendenOnly) return apiReply(200,{authenticated:false,frienden:true,friendenOnly:true,challenge:false,canVerify:false,wait:0});
         const flow = browserLogin();
         return apiReply(200,{authenticated:false,...(frienden&&webOrigin?{frienden:true}:{}),challenge:Boolean(flow),canVerify:Boolean(flow?.issued && flow.attempts<6),
           wait:flow?.issued?Math.max(0,Math.ceil((flow.issued+60000-now)/1000)):0});
@@ -880,11 +882,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         if (index>=0) return html("相册 · 虚构示例",view.album(example,examplePhotos,index,{example:true,fromSheet}));
         return notFound();
       }
-      if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support,policy),200,{index:true});
+      if (method !== "POST" && path === "/privacy") return html("隐私与使用",view.privacy(support,policy,friendenOnly),200,{index:true});
 
       if (["/login","/login/code"].includes(path) && method !== "POST") {
         const next = url.searchParams.get("next")==="create"?"create":"";
         if (email) return go(next?"/spaces/new":"/spaces");
+        if (friendenOnly) return html("登录",view.friendenLogin(next));
         const flow = cookieToken(current[loginFlowName]);
         const resume = flow && db.get(`SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f
           LEFT JOIN codes c ON c.email=f.email AND c.expires>? WHERE f.digest=? AND f.expires>?`,now,digest(flow),now);
@@ -935,18 +938,18 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         }
         db.run("DELETE FROM frienden_attempts WHERE digest=?",pending.digest);
         issue(oauthName,"",0);
-        const needsVerification = ()=>invalid("请先完成友间账号验证","请在友间的「账号安全」完成账号验证，再回念归重新登录。念归只读取已验证邮箱，不读取手机号。你也可以使用邮箱验证码登录。",403);
+        const needsVerification = ()=>invalid("请先完成友间账号验证","请在友间的「账号安全」完成账号验证，再回念归重新登录。念归只读取已验证邮箱，不读取手机号。"+(friendenOnly?"":"你也可以使用邮箱验证码登录。"),403);
         if (url.searchParams.get("error")==="verification_required") return needsVerification();
-        if (url.searchParams.has("error")) return invalid("未完成授权","没有修改你的念归账号。你可以重新发起，或使用邮箱验证码。");
+        if (url.searchParams.has("error")) return invalid("未完成授权","没有修改你的念归账号。你可以重新发起友间登录。");
         const authorizationCode = url.searchParams.get("code");
         if (!/^[A-Za-z0-9_-]{16,512}$/.test(authorizationCode||"")) return invalid("这次登录未能继续","授权凭据无效，请重新发起友间登录。");
         let identity;
         try { identity = await friendenIdentity(frienden,callbackUrl,authorizationCode,pending.verifier); }
         catch (error) {
           if (error instanceof FriendenVerificationRequired) return needsVerification();
-          return invalid("暂时无法连接友间","请稍后再试，或使用邮箱验证码登录。",502);
+          return invalid("暂时无法连接友间","请稍后再试。",502);
         }
-        if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱，或使用念归的邮箱验证码。");
+        if (!identity) return invalid("友间邮箱尚未验证","请在友间验证邮箱并允许念归读取邮箱。");
         if (!enrolled(identity.email)) return invalid("这个邮箱尚未加入试用","如受邀试用管理功能，请联系试用组织者。受邀访客可直接使用纪念空间邀请链接。",403);
         if (pending.account && !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) {
           return invalid("念归登录已过期","请重新登录念归，再发起绑定。");
@@ -955,9 +958,10 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         const existing = db.get("SELECT email FROM frienden_accounts WHERE subject=?",identity.subject);
         const other = db.get("SELECT subject FROM frienden_accounts WHERE email=?",identity.email);
         if ((existing && existing.email!==identity.email) || (other && other.subject!==identity.subject)) {
-          return invalid("友间账号已有不同的绑定","不会更改你已有的绑定或转移纪念空间。请使用原来的邮箱验证码登录。",409);
+          return invalid("友间账号已有不同的绑定","不会更改你已有的绑定或转移纪念空间。"+(friendenOnly?"请使用原来绑定的友间账号和邮箱。":"请使用原来的邮箱验证码登录。"),409);
         }
         if (!existing && !pending.account && db.get("SELECT 1 FROM accounts WHERE email=?",identity.email)) {
+          if (friendenOnly) return invalid("原账号尚未绑定友间","念归不会自动合并账号。请通过隐私页联系念归核对。",409);
           return invalid("先登录原来的念归账号","请先用邮箱验证码登录念归，再从「我的空间」绑定友间。念归不会自动合并账号。",409);
         }
         db.transaction(()=>{
@@ -968,6 +972,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           pending.destination==="/spaces/new"?"/spaces/new":"/spaces");
       }
       if (method === "POST" && ["/login/send","/login/verify"].includes(path)) {
+        if (friendenOnly) return api ? apiReply(403,{error:"请使用友间登录。",restart:true}) : go("/login");
         await getForm();
         const verify = path.endsWith("/verify");
         if (api && email) return apiReply(200,{authenticated:true});
@@ -1079,6 +1084,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         return go("/account/security?done=sessionsEnded");
       }
       if (["/account/frienden/unlink","/account/frienden/unlink/send","/account/frienden/unlink/confirm"].includes(path)) {
+        if (friendenOnly) return notFound();
         if (!email) return go("/login");
         const base="/account/frienden/unlink", key=digest(session);
         const binding=()=>db.get("SELECT subject FROM frienden_accounts WHERE email=?",email)?.subject;
@@ -1244,7 +1250,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const owned = db.all("SELECT s.id,s.name,s.years,s.visibility,s.created,(SELECT count(*) FROM memories m WHERE m.space=s.id AND m.approved=0) AS pending FROM active_spaces s WHERE s.owner=? ORDER BY s.created DESC,s.id",email);
           if (api) return apiReply(200,{owned,shared:shared.map(({id,name,years,visibility,pending})=>({id,name,years,visibility,pending})),
             incoming:{handover:incoming.length,collaboration:requests.length}});
-          return html("我的纪念空间",view.dashboard(owned,email,msg,incoming,frienden||linked?{linked}:null,{shared,requests}));
+          return html("我的纪念空间",view.dashboard(owned,email,msg,incoming,frienden||linked?{linked,friendenOnly}:null,{shared,requests}));
         }
         function creation(extra={},code=200) {
           const stored = currentDraft(db,email,"new");
@@ -2054,18 +2060,18 @@ function installedRelease() {
 }
 
 function start(env) {
-  const {production,port,host,origin,webOrigin,webInviteReading,release,frienden,support,policy,dbPath,trustProxy} = runtimeConfig(env);
+  const {production,port,host,origin,webOrigin,webInviteReading,release,frienden,friendenOnly,support,policy,dbPath,trustProxy} = runtimeConfig(env);
   process.umask(0o077);
   if (production) privateDatabaseFile(dbPath);
   mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});
-  const mail = production ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
-  const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,...release,
+  const mail = production && !friendenOnly ? makeMailer({key:env.MAIL_API_KEY,from:env.MAIL_FROM}) : null;
+  const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:env.APP_SECRET||undefined,development:!production,support,policy,frienden,friendenOnly,...release,
     releaseCommit:production?installedRelease():undefined,
     trustProxy,
-    sendCode:production?(to,value,purpose)=>purpose==="frienden-unlink"?
+    sendCode:friendenOnly?undefined:production?(to,value,purpose)=>purpose==="frienden-unlink"?
       mail(to,"念归解除友间绑定验证码",value+" 用于解除念归与友间的绑定，不用于登录。10 分钟内有效。若非本人操作，请忽略。"):
       mail(to,"念归登录验证码",value+" 是你的念归验证码。10 分钟内有效。若非本人操作，请忽略。"):(to,value)=>console.log("本地验证码："+value+"（"+to+"）"),
-    notifyReport:production?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,
+    notifyReport:mail?(reportId,spaceId,idempotencyKey)=>mail(support,"念归收到一条空间反馈","反馈编号："+reportId+"\n空间编号："+spaceId+"。请在内部管理流程中查阅。",{idempotencyKey}):undefined,
   });
   app.server.listen(port,host,()=>console.log("念归："+origin));
   for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>app.server.close(()=>app.close()));

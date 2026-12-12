@@ -20,6 +20,15 @@ const production = {
   FRIENDEN_CLIENT_ID:"memora-test", DATABASE_PATH:"/tmp/memora-unused.sqlite",
 };
 
+test("only an explicitly enabled Frienden-only site may omit delivery credentials",()=>{
+  const noMail={...production,MAIL_API_KEY:"",MAIL_FROM:"",FRIENDEN_ONLY:"1"};
+  assert.equal(runtimeConfig(noMail).friendenOnly,true);
+  assert.throws(()=>runtimeConfig({...noMail,FRIENDEN_CLIENT_ID:""}),/FRIENDEN_CLIENT_ID/);
+  assert.throws(()=>runtimeConfig({...noMail,FRIENDEN_ONLY:"0"}),/MAIL_API_KEY/);
+  assert.throws(()=>runtimeConfig({...noMail,FRIENDEN_ONLY:"yes"}),/FRIENDEN_ONLY/);
+  assert.throws(()=>runtimeConfig({...noMail,SUPPORT_EMAIL:""}),/SUPPORT_EMAIL/);
+});
+
 test("production config rejects invalid settings without echoing the supplied values",()=>{
   const cases = [
     [{HOST:"0.0.0.0"},/HOST/], [{PORT:"65536"},/PORT/],

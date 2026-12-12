@@ -9,7 +9,7 @@ if (root) {
   const stepCopy={code:["查看你的邮箱","输入最新的六位验证码。回到这个页面时，不需要重新发信。"],
     ready:["欢迎回到念归",""],create:["先写下一个名字","只有你能看到刚创建的空间。照片、年份和故事可以以后再补。"]};
   const frienden=root.querySelector("[data-start-frienden]"), fallback=root.querySelector("[data-start-fallback]");
-  let friendenAvailable=false;
+  let friendenAvailable=false, friendenOnly=false;
   if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";
   const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
   const create=panels.create, createLabel=create.querySelector("[data-create-submit]"), createSubmit=createLabel.closest("button");
@@ -26,9 +26,10 @@ if (root) {
     intro.hidden=!intro.textContent;
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
     frienden.hidden=name!=="email"||!friendenAvailable;
-    fallback.hidden=name==="create"||name==="ready";
+    if (friendenOnly) panels.email.hidden=true;
+    fallback.hidden=friendenOnly||name==="create"||name==="ready";
     if (moveFocus) {
-      (name==="email"?panels.email.elements.email:heading).focus();
+      (name==="email"&&!friendenOnly?panels.email.elements.email:heading).focus();
     }
   }
   function controls() {
@@ -282,10 +283,17 @@ if (root) {
     location.replace("/");
   });
   perform("正在确认登录状态。",async()=>{
-    show("email");
     const reply=await request("session");
     if (reply.authenticated) return signedIn();
     friendenAvailable=reply.frienden===true;
+    friendenOnly=reply.friendenOnly===true;
+    if (friendenOnly) {
+      if (!friendenAvailable) throw new Error("Missing identity provider");
+      frienden.querySelector("a").classList.replace("outline","primary");
+      show("email");
+      status.textContent="";
+      return;
+    }
     if (reply.challenge) {
       challenge(reply);
       status.textContent=reply.canVerify?"可以继续输入之前发送的验证码。":"原验证码已失效，请重新发送。";

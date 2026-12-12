@@ -81,7 +81,8 @@ export async function watchPublic(mode,{probe=fetchPublic,now=Date.now(),report=
   await check("Anonymous session does not grant access",async()=>{
     const reply=await get(appHost,"/api/v1/session",web);
     const body=JSON.parse(reply.body);
-    const fields=["authenticated","frienden","challenge","canVerify","wait"];
+    const fields=["authenticated","frienden","friendenOnly","challenge","canVerify","wait"];
+    if ("friendenOnly" in body && !(body.friendenOnly===true&&body.frienden===true&&body.challenge===false&&body.canVerify===false&&body.wait===0)) return false;
     return reply.status===200&&exact(reply)&&privateReply(reply)&&body.authenticated===false&&Object.keys(body).every(key=>fields.includes(key));
   });
   await check("API rejects a different origin",async()=>{

@@ -59,16 +59,21 @@ export function runtimeConfig(env) {
   const friendenId = env.FRIENDEN_CLIENT_ID;
   if (friendenId && !validFriendenClientId(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
   const frienden = friendenId ? {...friendenEndpoints,clientId:friendenId} : undefined;
+  if (env.FRIENDEN_ONLY && !["0","1"].includes(env.FRIENDEN_ONLY)) throw new Error("FRIENDEN_ONLY must be 0 or 1.");
+  const friendenOnly = env.FRIENDEN_ONLY==="1";
+  if (friendenOnly && !frienden) throw new Error("FRIENDEN_ONLY requires FRIENDEN_CLIENT_ID.");
   if (env.TRUST_PROXY && !["0","1"].includes(env.TRUST_PROXY)) throw new Error("TRUST_PROXY must be 0 or 1.");
   let support = env.SUPPORT_EMAIL || "";
   let policy;
   if (production) {
     if (!isAbsolute(env.DATABASE_PATH)) throw new Error("Production DATABASE_PATH must be absolute.");
     if ((env.APP_SECRET||"").length<32 || /^replace[-_ ]/i.test(env.APP_SECRET)) throw new Error("Set a randomly generated APP_SECRET of at least 32 characters.");
-    if (!env.MAIL_API_KEY || /\s/.test(env.MAIL_API_KEY)) throw new Error("Set MAIL_API_KEY to the mail provider key.");
-    const from = env.MAIL_FROM || "";
-    const wrapped = from.match(/^[^<>\r\n]+<([^<>\r\n]+)>$/);
-    mailAddress(wrapped?.[1] || from,"MAIL_FROM");
+    if (!friendenOnly) {
+      if (!env.MAIL_API_KEY || /\s/.test(env.MAIL_API_KEY)) throw new Error("Set MAIL_API_KEY to the mail provider key.");
+      const from = env.MAIL_FROM || "";
+      const wrapped = from.match(/^[^<>\r\n]+<([^<>\r\n]+)>$/);
+      mailAddress(wrapped?.[1] || from,"MAIL_FROM");
+    }
     support = mailAddress(support,"SUPPORT_EMAIL");
     const operator = (env.SERVICE_OPERATOR || "").trim();
     if (!operator || operator.length>100 || /[\p{Cc}\p{Cf}<>]/u.test(env.SERVICE_OPERATOR) || /^(?:(?:replace|example|placeholder|todo)\b|待填写|待定)/i.test(operator)) {
@@ -78,6 +83,6 @@ export function runtimeConfig(env) {
     if (!/^[1-9]\d{0,2}$/.test(retention) || Number(retention)>365) throw new Error("Set BACKUP_MAX_RETENTION_DAYS to the verified maximum across all backup copies (1–365 days).");
     policy = {operator,backupDays:Number(retention)};
   }
-  return {production,port,host,origin,webOrigin,webInviteReading,release,frienden,support,policy,
+  return {production,port,host,origin,webOrigin,webInviteReading,release,frienden,friendenOnly,support,policy,
     dbPath:resolve(env.DATABASE_PATH || "data/memora.sqlite"),trustProxy:production && env.TRUST_PROXY==="1"};
 }

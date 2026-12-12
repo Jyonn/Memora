@@ -2642,7 +2642,15 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByLabel("邮箱地址").waitFor();
   assert.equal(await page.getByText("合成协管",{exact:true}).count(),0);
   const start=webOrigin+"/start/?next=create";
+  await page.route(origin+"/api/v1/session",async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),friendenOnly:true}});
+  },{times:1});
   await page.goto(start);
+  await page.getByRole("link",{name:"使用友间登录"}).waitFor();
+  assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
+  assert.equal(await page.getByRole("link",{name:"改用备用登录页"}).count(),0);
+  await checkAccessibility(page);
   await page.getByRole("link",{name:"使用友间登录"}).click();
   assert.equal(page.url(),origin+"/auth/frienden/web?next=create");
   await page.getByRole("button",{name:"前往友间授权"}).click();

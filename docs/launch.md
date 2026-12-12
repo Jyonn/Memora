@@ -2,6 +2,10 @@
 
 ## 正式运行
 
+念归首发使用 `FRIENDEN_ONLY=1` 和 `FRIENDEN_CLIENT_ID=memora`，不配置发信密钥。下文涉及邮件发送、投递告警、验证码验收的步骤仅适用于启用邮件的版本。仅友间模式禁止验证码签发、核销和解绑唯一登录方式；亲友邀请不要求友间账号。切换已有站点前要确认所有管理者都已绑定友间，不能通过同邮箱自动接管原账号。保留真实值守邮箱用于隐私联系，站内反馈不发信，须安排人工定期执行 `npm run reports -- list` 和处理；独立运维告警仍需配置。
+
+放行前运行 `npm run check:frienden -- https://api.memora.jyonn.space memora`，在正式双域分别验收授权拒绝、授权成功、重新登录、创建和退出，确认登录页没有验证码入口，授权只读取已验证邮箱。官网互动版发布后追加 `--website=https://memora.jyonn.space` 复核。仅客户端登记成功不代表真实授权成功。备份和恢复仍按下文单独验收。
+
 使用专用系统用户、Node.js 24+、HTTPS 反向代理和单实例的持久存储。不要用共享网络文件系统来放 SQLite。数据库目录及备份只允许服务和指定的运维用户访问。
 
 1. 复制 .env.example 中的配置，设置 NODE_ENV 为 production，并明确设置 RELEASE_STAGE=pilot 或 RELEASE_STAGE=public。APP_ORIGIN 是用户看到的 HTTPS 源，不带尾部斜杠。为 APP_SECRET 生成至少 32 字符的随机值，不纳入 Git，每次部署保留同一正式密钥。轮换后，已发邀请在到期或撤销之前仍可用，但负责人需要明确更换才能再次复制某条旧邀请。将 DATABASE_PATH 设在持久卷，各模式各用一份数据库。

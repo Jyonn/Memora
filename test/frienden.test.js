@@ -224,6 +224,51 @@ test("Frienden uses only verified email and binds explicitly without changing ac
   assert.equal((await detached(edit)).status,200);
 });
 
+test("Frienden-only entry can sign in but cannot issue, redeem, or unlink via email",async t=>{
+  const origin="https://api.example.org", webOrigin="https://www.example.org";
+  let deliveries=0;
+  const app=createApp({origin,webOrigin,secret:"test-only",friendenOnly:true,sendCode:()=>deliveries++,
+    frienden:{clientId:"memora",authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
+      async fetch(url) {
+        if (url.pathname.endsWith("/token")) return Response.json({access_token:"test-only-bearer-token",token_type:"Bearer",scope:"email"});
+        if (url.pathname.endsWith("/revoke")) return new Response(null,{status:204});
+        return Response.json({email:"example@example.org",email_verified:true,sub:"sermo:1:55"});
+      }}});
+  app.server.listen(0,"127.0.0.1");
+  await once(app.server,"listening");
+  t.after(async()=>{await new Promise(done=>app.server.close(done));app.close();});
+  const jar=new Map();
+  async function visit(path,form) {
+    const response=await fetch("http://127.0.0.1:"+app.server.address().port+path,{
+      method:form?"POST":"GET",redirect:"manual",body:form?new URLSearchParams(form):undefined,
+      headers:{Origin:path.startsWith("/api/")?webOrigin:origin,Cookie:[...jar].map(pair=>pair.join("=")).join("; ")}});
+    for (const cookie of response.headers.getSetCookie()) {
+      const [key,value]=cookie.split(";")[0].split("=");
+      jar.set(key,value);
+    }
+    return response;
+  }
+  const login=await (await visit("/login/code?next=create")).text();
+  assert.match(login,/使用友间登录/);
+  assert.doesNotMatch(login,/验证码|login\/send/);
+  assert.equal((await (await visit("/api/v1/session")).json()).friendenOnly,true);
+  for (const path of ["/login/send","/login/verify"]) {
+    const data={email:"example@example.org",code:"123456"};
+    assert.equal((await visit(path,data)).headers.get("location"),"/login");
+    assert.equal((await visit("/api/v1"+path,data)).status,403);
+  }
+  const start=await (await visit("/auth/frienden/start",{entry:"web",next:"create"})).text();
+  const state=new URL(start.match(/data-frienden-continue href="([^"]+)"/)[1].replaceAll("&amp;","&")).searchParams.get("state");
+  const reply=await visit("/auth/frienden/callback?code=test_authorization_code&state="+state);
+  assert.equal(reply.headers.get("location"),webOrigin+"/start/?next=create");
+  assert.equal((await (await visit("/api/v1/session")).json()).authenticated,true);
+  const home=await (await visit("/spaces")).text();
+  assert.match(home,/已绑定友间/);
+  assert.doesNotMatch(home,/验证码|解除友间绑定/);
+  for (const suffix of ["","/send","/confirm"]) assert.equal((await visit("/account/frienden/unlink"+suffix,suffix?{}:undefined)).status,404);
+  assert.equal(deliveries,0);
+});
+
 test("the read-only OAuth launch check verifies the built entry, backend configuration and callback guard",async t=>{
   const api="https://memora.example.org", site="https://www.example.org";
   const tmp=await mkdtemp(join(tmpdir(),"memora-frienden-ingress-"));

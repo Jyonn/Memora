@@ -85,7 +85,7 @@ function authFolio(title,intro,content) {
 
 export function pagesStart(api) {
   const feedback = '<p class="notice error" role="alert" tabindex="-1" hidden data-start-error></p><p class="quiet" role="status" data-start-status></p>';
-  return authFolio("为想念留个地方","用邮箱登录即可创建私密纪念空间，不用设置密码。",
+  return authFolio("为想念留个地方","登录后即可创建私密纪念空间。受邀亲友凭链接就能访问。",
     '<div data-pages-start data-api="'+h(api)+'">'+feedback+
     '<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>'+
     '<div class="auth-choice" hidden data-start-frienden>'+link(api+"/auth/frienden/web","使用友间登录","outline","arrow")+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>'+
@@ -105,10 +105,16 @@ export function pagesStart(api) {
     '<p class="form-help" data-start-fallback>'+link(api+"/login","改用备用登录页","quiet-button")+'</p></div>');
 }
 
+export function friendenLogin(next) {
+  return authFolio(next?"为想念留个地方":"欢迎回到念归","使用友间账号创建和管理纪念空间。受邀亲友凭链接就能访问。",
+    form("/auth/frienden/start",hidden("next",next?"create":"")+button("使用友间登录","primary","arrow"),'class="stack"')+
+    '<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p>');
+}
+
 export function friendenWeb(next,back) {
   return authFolio("使用友间登录","接下来将在友间确认授权。念归只读取你的已验证邮箱，不会读取聊天或通讯录。",
     form("/auth/frienden/start",hidden("entry","web")+hidden("next",next?"create":"")+button("前往友间授权","primary","arrow"),'class="stack"')+
-    '<div class="page-actions">'+link(h(back),"返回邮箱登录","quiet-button")+'</div>');
+    '<div class="page-actions">'+link(h(back),"返回念归","quiet-button")+'</div>');
 }
 
 export function friendenContinue(address,back) {
@@ -203,7 +209,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
       (s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s)+'</li>').join("")+'</ul></section>' : (shared.length?"":'<div class="empty">'+icon("book")+'<h2>你还没有管理纪念空间</h2><p>先写下一个名字。照片和故事，可以慢慢补上。</p></div>'))+
     (shared.length?'<section class="shared-spaces" data-space-group><h2>与家人一起管理</h2><ul class="space-list">'+shared.map(s=>'<li data-space-title="'+h(s.name)+'" data-space-years="'+h(s.years)+'"><div><span class="badge">协管</span><h3>'+h(s.name)+'</h3>'+(s.years?'<span class="quiet">'+h(s.years)+'</span>':'')+(s.pending?'<a class="dashboard-queue" href="/spaces/'+s.id+'/edit?section=moderation">'+s.pending+' 条待审核回忆</a>':"")+'</div>'+manageLink(s,true)+'</li>').join("")+'</ul></section>':"")+
     '<p class="quiet account-note">当前账号：'+h(email)+' · <a href="/account/security">账号安全</a></p>'+
-    (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>'+link("/account/frienden/unlink","解除友间绑定","outline"):
+    (frienden?'<div class="auth-choice"><h2>登录方式</h2>'+(frienden.linked&&frienden.friendenOnly?'<p class="quiet">已绑定友间。请继续使用同一友间账号登录。</p>':frienden.linked?'<p class="quiet">已绑定友间；也可以继续使用邮箱验证码。</p>'+link("/account/frienden/unlink","解除友间绑定","outline"):
       '<p class="quiet">绑定后，下次可以直接使用友间登录。两个账号的已验证邮箱需要一致。</p>'+form("/auth/frienden/start",'<input type="hidden" name="mode" value="link">'+button("绑定友间","outline","arrow")))+'</div>':""));
 }
 
@@ -908,8 +914,9 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
       feedbackForm(base+'/report',reportTicket,draft?.reason)+'</details>':"")+'</div></div></article>';
 }
 
-export function privacy(support,policy) {
-  const service = policy ? '<h2>运营与联系</h2><dl class="privacy-contact" data-service-disclosure><dt>服务运营者</dt><dd data-service-operator>'+h(policy.operator)+'</dd><dt>隐私与使用反馈</dt><dd><a data-support-contact href="mailto:'+h(support)+'">'+h(support)+'</a></dd></dl>' : "";
+export function privacy(support,policy,friendenOnly=false) {
+  const service = (policy ? '<h2>运营与联系</h2><dl class="privacy-contact" data-service-disclosure><dt>服务运营者</dt><dd data-service-operator>'+h(policy.operator)+'</dd><dt>隐私与使用反馈</dt><dd><a data-support-contact href="mailto:'+h(support)+'">'+h(support)+'</a></dd></dl>' : "")+
+    (friendenOnly?'<p>登录时，念归保存友间账号标识和已验证邮箱，用于识别你的账号。念归不发送邮件。站内反馈由运营者在后台查阅。</p>':"");
   return page("使用说明","隐私与使用","家庭内容本来就应该由家庭决定怎么保存、怎么分享。",
     '<div class="prose">'+service+'<h2>私密和公开有什么不同？</h2><p>新空间默认私密。只有负责人、受邀协管和持有效链接的亲友能看见。邀请可转发，负责人可以撤销。公开空间可能被搜索引擎抓取或被其他人保存。</p><h2>保存了哪些信息？</h2><p>负责人的邮箱用于登录和管理空间。你上传的照片会经过转换，不保留原始拍摄信息。访客的回忆与署名用于展示；必要的浏览器会话记住访问权限、哪些回忆由你提交，以及当天是否已经点灯。点灯状态不对其他访客展示。页面不使用广告追踪器。</p><p>未提交的回忆默认不保存。主动开启暂存时，文字和署名只留在此标签页的浏览器会话里，两小时内可找回，不会上传。共享设备上请勿开启；随时可以关闭暂存并清除副本。</p><h2>怎么取回或删除内容？</h2><p>负责人可以导出并删除空间。删除后页面、照片链接和邀请立即失效，没有恢复期，念归会在后台清理资料。</p><p'+(policy?' data-backup-retention="'+h(policy.backupDays)+'"':'')+'>'+archiveRetention(policy)+'念归不会从中恢复已删空间。已经导出、转发或被第三方保存的副本不会随之消失。</p><p>访客可以在原浏览器的「我的回忆」撤回自己提交的内容。如果不能使用原浏览器，可以请空间负责人移除。</p><h2>哪些内容适合放在念归？</h2><p>请征得相关亲友同意，尊重照片中仍在世的人的隐私；不要上传联系方式、住址或其他不适合分享的信息。遇到冒用、骚扰或隐私问题，请使用纪念页下方的反馈入口'+(support?'，或<a href="mailto:'+h(support)+'">联系念归</a>':'')+'。</p></div>',"narrow");
 }
