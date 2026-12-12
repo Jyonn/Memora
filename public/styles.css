@@ -279,6 +279,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .pages-reading :is(.entry-list,.photo-grid) + .button { margin-top: .85rem; }
 .pages-reading .reading-write { margin-block: 1.5rem 2rem; padding-block: .55rem 1.15rem; }
 .pages-reading .pen-form { margin-top: .85rem; }
+.reading-album { margin-top: 1.25rem; padding: clamp(.9rem,3vw,1.6rem); border: 1px solid var(--line); background: var(--ivory); }
+.reading-album h3 { margin-block: 0 .55rem; font-size: clamp(1.4rem,4vw,2rem); }
+.reading-album .photo-grid { margin-block: .65rem; grid-template-columns: repeat(auto-fill,minmax(min(100%,11rem),1fr)); }
+.reading-album :is(.contact-print,.photo-grid)+.page-actions { margin-top: .65rem; }
 .folio { display: grid; grid-template-columns: minmax(9rem, .27fr) minmax(0,1fr); gap: clamp(1.7rem,4.5vw,4rem); margin-top: clamp(1.55rem,3.2vw,2.8rem); }
 .folio-index { position: sticky; top: 1.25rem; align-self: start; border-right: 1px solid var(--line); padding-block: .25rem .3rem; }
 .folio-index p { margin: 0 0 .4rem .7rem; font: 700 1.33rem/1.35 var(--display); }

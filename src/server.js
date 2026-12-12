@@ -168,8 +168,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
-    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory))?$/);
-    const route = reading?[reading[3]?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16})|\/(light|memory|album))?$/);
+    const route = reading?[reading[3]&&reading[3]!=="album"?"POST":"GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
@@ -475,16 +475,29 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           return apiReply(200,{result:saved.result,next:memoryComposer(latest)});
         }
         if (photoId) {
-          const photo=db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
+          const photo=url.searchParams.get("size")==="full"?
+            db.get("SELECT image FROM photos WHERE id=? AND space=?",photoId,id):
+            db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
           if (!photo) return apiReply(404,{error:"照片暂时无法打开。"});
           res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
           return res.end(photo.image);
         }
         const photos=listPhotos(id);
         const summary=({id,caption,description})=>({id,caption,description});
+        if (action==="album") {
+          if (!privateReading) return noAccess();
+          const pageSize=6, pages=Math.max(1,Math.ceil(photos.length/pageSize));
+          const selected=url.searchParams.get("photo");
+          const index=selected===null?-1:photos.findIndex(photo=>photo.id===selected);
+          if (selected!==null&&index<0) return apiReply(404,{photoMissing:true});
+          const requested=url.searchParams.get("page")||"";
+          const page=index>=0?Math.floor(index/pageSize)+1:/^[1-9]\d?$/.test(requested)?Math.min(pages,Number(requested)):1;
+          return apiReply(200,{total:photos.length,page,pages,photos:photos.slice((page-1)*pageSize,page*pageSize).map(summary),
+            detail:index>=0?{photo:summary(photos[index]),number:index+1,previous:photos[index-1]?.id||null,next:photos[index+1]?.id||null}:null});
+        }
         const cover=photos.find(photo=>photo.cover);
         return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
-          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s)}:{}),
+          ...(privateReading?{light:lightStatus(id,now),composer:memoryComposer(s),hasAlbum:true}:{}),
           cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
           memories:db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 3",id)});
       }

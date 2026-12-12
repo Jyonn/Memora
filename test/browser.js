@@ -1444,7 +1444,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(reading);
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
-  const db=openStore(dbPath), collaboratorSpace=token(12);
+  const db=openStore(dbPath), collaboratorSpace=token(12), laterRemoved=token(12);
   try {
     db.run("INSERT OR IGNORE INTO accounts VALUES(?)","directory-owner@example.org");
     const own=token(12), recipient=email, owner="directory-owner@example.org", now=Date.now();
@@ -1454,6 +1454,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
     db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),collaboratorSpace,owner,recipient,now,now+600000,"unused",now);
     db.run("UPDATE spaces SET story=? WHERE id=?","每次路过窗台，都想起她种的花。",id);
     db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",token(12),id,"一张合成窗台照片",sample,now);
+    for (let n=2;n<=8;n++) db.run("INSERT INTO photos(id,space,caption,image,created) VALUES(?,?,?,?,?)",n===8?laterRemoved:token(12),id,"合成相册第 "+n+" 张",sample,now+n);
     for (const [body,approved] of [["已经审核的合成回忆",1],["不应展示的合成回忆",0]]) {
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
     }
@@ -1488,7 +1489,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.getByText("每次路过窗台，都想起她种的花。",{exact:true}).waitFor();
   await outsider.getByText("已经审核的合成回忆",{exact:true}).waitFor();
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
-  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===2&&
+  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===7&&
     [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
   const author=outsider.getByLabel("署名 · 选填"), draft=outsider.getByLabel("你记得的事");
   const submitMemory=outsider.getByRole("button",{name:"提交给家人"});
@@ -1501,6 +1502,35 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(outsider);
   await checkLargeText(outsider,"Pages reading");
   await checkAccessibility(outsider);
+  assert.equal(observed.some(url=>url.includes("size=full")),false);
+  await draft.fill("翻相册时先留在这一页的草稿。");
+  const openAlbum=outsider.getByRole("link",{name:"查看完整相册"});
+  await openAlbum.click();
+  await outsider.getByRole("status").filter({hasText:"共 8 张 · 第 1 / 2 页"}).waitFor();
+  await outsider.getByRole("button",{name:"下一页"}).click();
+  await outsider.getByRole("status").filter({hasText:"第 2 / 2 页"}).waitFor();
+  await outsider.getByRole("link",{name:"合成相册第 7 张"}).click();
+  await outsider.getByRole("status").filter({hasText:"第 7 张 / 共 8 张"}).waitFor();
+  await outsider.waitForFunction(()=>document.querySelector(".reading-album .contact-print img")?.naturalWidth>0);
+  assert.equal(observed.filter(url=>url.includes("size=full")).length,1);
+  await outsider.keyboard.press("ArrowRight");
+  await outsider.getByRole("status").filter({hasText:"第 8 张 / 共 8 张"}).waitFor();
+  await checkLargeText(outsider,"Pages photo reader");
+  await checkAccessibility(outsider);
+  await outsider.getByRole("button",{name:"返回相册",exact:true}).click();
+  const removed=outsider.getByRole("link",{name:"合成相册第 8 张"});
+  await removed.waitFor();
+  const concurrent=openStore(dbPath);
+  try {concurrent.run("DELETE FROM photos WHERE id=? AND space=?",laterRemoved,id);}
+  finally {concurrent.close();}
+  await removed.click();
+  await outsider.getByRole("alert").filter({hasText:"这张照片已无法打开"}).waitFor();
+  await outsider.getByRole("button",{name:"返回相册",exact:true}).click();
+  await outsider.getByRole("status").filter({hasText:"共 7 张 · 第 2 / 2 页"}).waitFor();
+  await outsider.keyboard.press("Escape");
+  assert.equal(await openAlbum.evaluate(link=>document.activeElement===link),true);
+  assert.equal(await draft.inputValue(),"翻相册时先留在这一页的草稿。");
+  assert.equal(outsider.url(),reading);
   await draft.fill("合成访客写下的回忆。🌿");
   await author.fill("合成访客");
   const lost=dropNextPostReply("/api/v1/memorials/"+id+"/memory");

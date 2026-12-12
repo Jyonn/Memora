@@ -4,7 +4,7 @@ if (reading) {
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
-  let pending, revision=0, imageUrls=[], composer;
+  let pending, revision=0, imageUrls=[], composer, albumView;
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   const node=(tag,text,klass)=>{
     const element=document.createElement(tag);
@@ -20,6 +20,8 @@ if (reading) {
   function clear() {
     revision++;
     pending?.abort();
+    albumView?.dispose();
+    albumView=undefined;
     composer?.dispose();
     composer=undefined;
     body.replaceChildren();
@@ -60,19 +62,23 @@ if (reading) {
     return fetch(api+"/api/v1/memorials/"+path,{...options,credentials:"include",cache:"no-store",redirect:"error",
       referrerPolicy:"no-referrer",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
   }
-  function picture(photo,id,controller,current,cover=false) {
-    const figure=node("figure",undefined,cover?"memorial-print":"reading-print"), image=node("img"), fallback=node("span","正在加载照片。","quiet");
+  function picture(photo,id,controller,current,cover=false,{full=false,urls=imageUrls}={}) {
+    const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print"), image=node("img"), fallback=node("span","正在加载照片。","quiet");
     image.alt=photo.description||photo.caption||"纪念照片";
     image.hidden=true;
-    figure.append(fallback,image);
+    if (full) {
+      const frame=node("div",undefined,"contact-window");
+      frame.append(fallback,image);
+      figure.append(frame);
+    } else figure.append(fallback,image);
     if (photo.caption) figure.append(node("figcaption",photo.caption));
     (async()=>{
       try {
-        const response=await request(id+"/photos/"+photo.id,controller);
-        if (current!==revision) return;
+        const response=await request(id+"/photos/"+photo.id+(full?"?size=full":""),controller);
+        if (current!==revision||controller.signal.aborted) return;
         if (response.status===404) {
           const access=await request(id,controller);
-          if (current!==revision) return;
+          if (current!==revision||controller.signal.aborted) return;
           if (access.status===404) {
             closeRestricted("现在无法打开纪念空间。请重新打开亲友发来的邀请。");
             return;
@@ -80,14 +86,14 @@ if (reading) {
         }
         if (!response.ok||response.headers.get("content-type")!=="image/webp") throw new Error("Photo unavailable");
         const data=await response.blob();
-        if (current!==revision) return;
+        if (current!==revision||controller.signal.aborted) return;
         const target=URL.createObjectURL(data);
-        imageUrls.push(target);
+        urls.push(target);
         image.src=target;
         image.hidden=false;
         fallback.hidden=true;
       } catch {
-        if (current===revision) fallback.textContent="照片暂时无法显示。";
+        if (current===revision&&!controller.signal.aborted) fallback.textContent="照片暂时无法显示。";
       }
     })();
     return figure;
@@ -96,6 +102,120 @@ if (reading) {
     const result=node("section",undefined,"memorial-section");
     result.append(node("h2",title));
     return result;
+  }
+  function privateAlbum(id,base,current) {
+    const panel=node("section",undefined,"reading-album"), heading=node("h3","完整相册");
+    const controls=node("div",undefined,"page-actions"), back=node("button","返回纪念页","button outline");
+    const interior=node("div"), status=node("p",undefined,"quiet"), problem=node("p",undefined,"notice error");
+    back.type="button";
+    heading.tabIndex=-1;
+    status.setAttribute("role","status");
+    problem.setAttribute("role","alert");
+    problem.tabIndex=-1;
+    problem.hidden=panel.hidden=true;
+    controls.append(back,link(base+"/album","在原相册打开","button quiet-button"));
+    panel.append(heading,controls,status,problem,interior);
+    let controller, urls=[], source, page=1;
+    function reset() {
+      controller?.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls=[];
+      interior.replaceChildren();
+      problem.hidden=true;
+      status.textContent="";
+    }
+    function close() {
+      reset();
+      panel.hidden=true;
+      source?.focus();
+    }
+    back.addEventListener("click",close);
+    panel.addEventListener("keydown",event=>{
+      if (event.key==="Escape") {event.preventDefault();close();}
+      else if (event.key==="ArrowLeft"||event.key==="ArrowRight") {
+        const turn=interior.querySelector(event.key==="ArrowLeft"?"[data-previous-photo]":"[data-next-photo]");
+        if (turn) {event.preventDefault();turn.click();}
+      }
+    });
+    const button=(label,action,kind="outline")=>{
+      const control=node("button",label,"button "+kind);
+      control.type="button";
+      control.addEventListener("click",action);
+      return control;
+    };
+    async function show(selected=null,requested=1,trigger) {
+      if (trigger) source=trigger;
+      reset();
+      panel.hidden=false;
+      heading.textContent=selected?"翻看照片":"完整相册";
+      heading.focus();
+      status.textContent="正在打开相册。";
+      const session=controller=new AbortController();
+      try {
+        const response=await request(id+"/album?"+new URLSearchParams(selected?{photo:selected}:{page:String(requested)}),session);
+        const data=await response.json();
+        if (session.signal.aborted||current!==revision) return;
+        status.textContent="";
+        if (response.status===404&&data.photoMissing===true) {
+          problem.textContent="这张照片已无法打开。你可以继续翻看相册。";
+          problem.hidden=false;
+          problem.focus();
+          interior.append(button("返回相册",()=>show(null,page)));
+          return;
+        }
+        if (response.status===404) {closeRestricted("现在无法打开相册。请重新打开亲友发来的邀请。");return;}
+        if (!response.ok||!Array.isArray(data.photos)) throw new Error("Album unavailable");
+        page=data.page;
+        if (data.detail) {
+          const {photo,number,previous,next}=data.detail;
+          const nav=node("nav",undefined,"contact-turns");
+          nav.setAttribute("aria-label","翻阅照片");
+          const turn=(target,label,key)=>{
+            if (!idPattern.test(target||"")) return node("span");
+            const control=button(label,()=>show(target));
+            control.dataset[key]="";
+            return control;
+          };
+          const numbering="第 "+number+" 张 / 共 "+data.total+" 张";
+          nav.append(turn(previous,"上一张","previousPhoto"),node("p",numbering),turn(next,"下一张","nextPhoto"));
+          status.textContent=numbering;
+          interior.append(nav,picture(photo,id,session,current,false,{full:true,urls}));
+          const actions=node("div",undefined,"page-actions");
+          actions.append(button("返回相册",()=>show(null,page)),link(base+"/album/"+photo.id+"/report?from=album","反馈这张照片","button quiet-button"));
+          interior.append(actions);
+        } else {
+          const list=node("ul",undefined,"photo-grid");
+          data.photos.filter(photo=>idPattern.test(photo.id||"")).forEach((photo,index)=>{
+            const item=node("li"), open=link(base+"/album/"+photo.id+"?from=album",undefined,"reading-photo-link");
+            open.setAttribute("aria-label",photo.caption||"打开第 "+((page-1)*6+index+1)+" 张照片");
+            open.append(picture(photo,id,session,current,false,{urls}));
+            open.addEventListener("click",event=>{
+              if (event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey) return;
+              event.preventDefault();
+              show(photo.id);
+            });
+            item.append(open);
+            list.append(item);
+          });
+          status.textContent=data.total?"共 "+data.total+" 张 · 第 "+page+" / "+data.pages+" 页":"相册里还没有照片。";
+          if (list.childElementCount) interior.append(list);
+          if (data.pages>1) {
+            const pagination=node("nav",undefined,"page-actions");
+            pagination.setAttribute("aria-label","相册分页");
+            if (page>1) pagination.append(button("上一页",()=>show(null,page-1)));
+            if (page<data.pages) pagination.append(button("下一页",()=>show(null,page+1)));
+            interior.append(pagination);
+          }
+        }
+      } catch {
+        if (session.signal.aborted||current!==revision) return;
+        status.textContent="";
+        problem.textContent="暂时无法加载相册。请重试，或在原相册打开。";
+        problem.hidden=false;
+        interior.append(button("重试",()=>show(selected,requested)));
+      }
+    }
+    return {panel,show,dispose:reset};
   }
   function lamp(state,id,controller,current,base) {
     const panel=node("section",undefined,"light-panel"), art=node("div",undefined,"light-photo"), img=node("img");
@@ -275,14 +395,29 @@ if (reading) {
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));
     body.append(story);
     const album=section("留下来的照片"), list=node("ul",undefined,"photo-grid");
+    if (data.hasAlbum===true && data.photoCount>0) albumView=privateAlbum(id,base,current);
     for (const photo of data.photos.filter(photo=>idPattern.test(photo.id||""))) {
       const item=node("li"), open=link(base+"/album/"+photo.id,undefined,"reading-photo-link");
       open.setAttribute("aria-label",photo.caption||"打开纪念照片");
       open.append(picture(photo,id,controller,current));
+      if (albumView) open.addEventListener("click",event=>{
+        if (event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey) return;
+        event.preventDefault();
+        albumView.show(photo.id,1,open);
+      });
       item.append(open);
       list.append(item);
     }
-    if (list.childElementCount) album.append(list,link(base+(data.photoCount>6?"/album":"#album"),"查看完整相册"));
+    if (list.childElementCount) {
+      const all=link(base+"/album","查看完整相册");
+      if (albumView) all.addEventListener("click",event=>{
+        if (event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey) return;
+        event.preventDefault();
+        albumView.show(null,1,all);
+      });
+      album.append(list,all);
+      if (albumView) album.append(albumView.panel);
+    }
     else album.append(node("p","这里还没有照片。","quiet"));
     body.append(album);
     if (typeof data.light?.lit==="boolean") body.append(lamp(data.light,id,controller,current,base));

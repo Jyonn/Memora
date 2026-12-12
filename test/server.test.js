@@ -86,6 +86,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   const revoke=issued.match(/href="([^"]+\/revoke)"/)[1];
   const id=read.split("/").at(-1), photo=token(12), unrelated=token(12), foreignPhoto=token(12);
   const webp=await sharp({create:{width:4,height:4,channels:3,background:"#902000"}}).webp().toBuffer();
+  const previewWebp=await sharp({create:{width:2,height:2,channels:3,background:"#908850"}}).webp().toBuffer();
   const db=openStore(dbPath);
   try {
     db.run("UPDATE spaces SET story=? WHERE id=?","不透露的合成生平",id);
@@ -93,6 +94,7 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
     for (const [photoId,space] of [[photo,id],[foreignPhoto,unrelated]]) {
       db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photoId,space,"合成照片",webp,1);
     }
+    db.run("INSERT INTO photo_previews(photo,image) VALUES(?,?)",photo,previewWebp);
     for (const [body,approved] of [["允许展示的回忆",1],["尚未审核的回忆",0]]) {
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,1)",token(12),id,"验收亲友",body,approved);
     }
@@ -111,6 +113,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(invisible,404);
   assert.doesNotMatch(await invisible.text(),/不透露|允许展示/);
   responseCode(await query("/photos/"+photo),404);
+  responseCode(await query("/photos/"+photo+"?size=full"),404);
+  responseCode(await query("/album?photo="+photo),404);
   responseCode(await light(),404);
   responseCode(await visit(unclaimed,"continue"),409);
   const accepted=await visit(guest,"accept");
@@ -150,7 +154,12 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   const picture=await query("/photos/"+photo,cookie);
   assert.equal(picture.headers.get("content-type"),"image/webp");
   assert.equal(picture.headers.get("cache-control"),"no-store");
-  assert.deepEqual(Buffer.from(await picture.arrayBuffer()),webp);
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()),previewWebp);
+  assert.deepEqual(Buffer.from(await (await query("/photos/"+photo+"?size=full",cookie)).arrayBuffer()),webp);
+  const sheet=await query("/album?photo="+photo,cookie);
+  assert.equal(sheet.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await sheet.json(),{total:1,page:1,pages:1,photos:reading.photos,detail:{photo:reading.cover,number:1,previous:null,next:null}});
+  assert.deepEqual(await (await query("/album?photo="+foreignPhoto,cookie)).json(),{photoMissing:true});
   responseCode(await query("/photos/"+foreignPhoto,cookie),404);
   responseCode(await query("",cookie,"https://unrelated.example.org"),403);
   responseCode(await light(cookie,"https://unrelated.example.org"),403);
@@ -177,6 +186,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   responseCode(await guest(read),404);
   responseCode(await query("",cookie),404);
   responseCode(await query("/photos/"+photo,cookie),404);
+  responseCode(await query("/photos/"+photo+"?size=full",cookie),404);
+  responseCode(await query("/album?photo="+photo,cookie),404);
   responseCode(await light(cookie),404);
   responseCode(await submit({...form,submission:next.submission},cookie),404);
 });
