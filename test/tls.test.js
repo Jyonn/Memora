@@ -167,8 +167,12 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
     assert.equal((await owner(base+"/photos",Buffer.alloc(0),{headers:{"Content-Type":type,"Content-Length":26*1024*1024,Expect:"100-continue"}})).status,413);
     assert.equal((await owner(base+"/photos",multipart,{headers:{"Content-Type":type}})).status,303);
   }
-  const invite = await owner(base+"/invites",{label:"试用"});
-  assert.equal(invite.status,201);
+  const sharing = await owner(edit+"?section=sharing");
+  const ticket = sharing.body.match(/name="invite_ticket" value="([^"]+)"/)[1];
+  const submitted = await owner(base+"/invites",{label:"试用",days:"7",invite_ticket:ticket});
+  assert.equal(submitted.status,303);
+  const invite = await owner(submitted.headers.location);
+  assert.equal(invite.status,200);
   const invitation = invite.body.match(/value="https:\/\/127\.0\.0\.1:\d+(\/i\/[A-Za-z\d_-]+)"/)[1];
   const revoke = invite.body.match(/href="([^"]+\/revoke)"/)[1];
   assert.doesNotMatch((await guest(invitation)).body,/仅亲友可见/);

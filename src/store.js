@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export const databaseVersion = 1;
+export const databaseVersion = 2;
 
 export function verifyDatabaseVersion(db) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
@@ -79,6 +79,11 @@ function initialize(db) {
     );
     CREATE INDEX IF NOT EXISTS invite_space ON invites(space);
     CREATE INDEX IF NOT EXISTS invite_expiry ON invites(expires);
+    CREATE TABLE IF NOT EXISTS invite_creations (
+      digest TEXT PRIMARY KEY, content_proof TEXT NOT NULL,
+      invite TEXT REFERENCES invites(id) ON DELETE SET NULL, expires INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS invite_creation_expiry ON invite_creations(expires);
     CREATE TABLE IF NOT EXISTS grants (
       visitor TEXT NOT NULL, invite TEXT NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
       PRIMARY KEY (visitor, invite)

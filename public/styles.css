@@ -162,7 +162,9 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .invite-result { background: var(--fern); padding: 1rem; margin-top: .85rem; }
 .invite-result .button { margin-block: .6rem; }
 .invite-result [data-copy-status] { margin-left: .5rem; }
-.invite-result > p:first-child { margin-bottom: .7rem; }
+.invite-result > p:first-of-type { margin-bottom: .7rem; }
+.share-ready { margin-block: 0 1.4rem; }
+.invite-form .notice { margin: 0; }
 .invite-duration { max-width: 12rem; }
 .invite-list-title { padding-top: .9rem; }
 .invite-form { max-width: 32rem; }

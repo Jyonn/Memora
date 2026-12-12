@@ -60,6 +60,7 @@ export async function recover({snapshot, current, output}) {
       DELETE FROM codes;
       DELETE FROM frienden_attempts;
       DELETE FROM invites;
+      DELETE FROM invite_creations;
       DELETE FROM handovers;
       DELETE FROM collaborations;
       DELETE FROM story_drafts;

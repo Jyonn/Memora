@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { strFromU8, unzipSync } from "fflate";
 import { packageRelease } from "./package-release.js";
+import { databaseVersion } from "../src/store.js";
 
 const run = promisify(execFile);
 const host = "127.0.0.1";
@@ -26,7 +27,7 @@ async function seedUpgrade(dir,database) {
   return JSON.parse(stdout);
 }
 
-async function assertUpgrade(get, database, fixture) {
+async function assertUpgrade(get, database, fixture, origin) {
   const path = "/m/"+fixture.space;
   const owner = {Cookie:"__Host-memora_session="+fixture.session};
   const visitor = {Cookie:"__Host-memora_visitor="+fixture.visitor};
@@ -59,8 +60,24 @@ async function assertUpgrade(get, database, fixture) {
   assert.match(strFromU8(files["index.html"]),/念归离线纪念册/);
   assert.match(strFromU8(files["index.html"]),/这段旧回忆仍待家人审核/);
   assert.ok(files["photos/oldFixturePhoto1.webp"]);
+  const base = "/spaces/"+fixture.space;
+  const sharing = await check(base+"/edit?section=sharing",owner,200);
+  const ticket = sharing.match(/name="invite_ticket" value="([^"]+)"/)?.[1];
+  assert.ok(ticket);
+  const submit = async()=>{
+    const reply = await get(base+"/invites",{method:"POST",headers:{...owner,Origin:origin},
+      body:new URLSearchParams({invite_ticket:ticket,label:"迁移后的邀请",days:"7"})});
+    assert.equal(reply.status,303);
+    return reply.headers.get("location");
+  };
+  const result = await submit();
+  assert.equal(await submit(),result);
+  assert.match(await check(result,owner,200),/迁移后的邀请/);
+  await check(result,{},404);
   const db = new DatabaseSync(database,{readOnly:true});
   try {
+    assert.equal(db.prepare("PRAGMA user_version").get().user_version,databaseVersion);
+    assert.equal(db.prepare("SELECT count(*) n FROM invites WHERE label=?").get("迁移后的邀请").n,1);
     assert.equal(db.prepare("SELECT id FROM installation WHERE slot=1").get().id,fixture.installation);
     assert.equal(db.prepare("SELECT count(*) n FROM active_spaces").get().n,1);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
@@ -140,7 +157,7 @@ async function smoke(revision,upgrade) {
     const denied = await get("/login/send",{method:"POST",headers:{Origin:origin},body:new URLSearchParams({email:"unenrolled@example.invalid"})});
     assert.equal(denied.status,403);
     assert.match(await denied.text(),/尚未加入试用/);
-    if (fixture) await assertUpgrade(get,db,fixture);
+    if (fixture) await assertUpgrade(get,db,fixture,origin);
     return {...release,productionDependencies:true,previousSchema:upgrade?priorSchema:null,networkDeliveryTested:false,publicEndpointTested:false};
   } finally {
     if (child) {child.kill(); await ended;}

@@ -263,19 +263,23 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
 
 const inviteDuration = days => '<label class="field invite-duration"><span>邀请有效期</span><select name="days">'+[1,7,30].map(value=>'<option value="'+value+'"'+(value===days?' selected':"")+'>'+value+' 天</option>').join("")+'</select></label>';
 
-function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteLabel,pilot}, base) {
+function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTicket,inviteLabel,inviteDays,pilot}, base) {
   if (restricted) return '<p class="quiet">此空间暂时停止分享，仅负责人可访问。如有疑问，请联系念归。</p>';
   const scope = pilot ? '<p class="quiet">封闭试用期间，空间保持私密，只能通过邀请访问，不会被搜索引擎收录。</p>' : form(base+'/visibility',
     '<fieldset><legend>谁能看见</legend><label class="choice"><input type="radio" name="visibility" value="private" '+(s.visibility==="private"?"checked":"")+'><span><strong>私密</strong><small>只有你和持有效邀请链接的亲友可见。</small></span></label><label class="choice"><input type="radio" name="visibility" value="public" '+(s.visibility==="public"?"checked":"")+'><span><strong>公开</strong><small>知道网址的人都能看见，也可能被搜索引擎收录。</small></span></label></fieldset>'+button("保存访问设置","outline"),'class="stack"');
-  const share = fresh ? '<div class="invite-result"><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
-  return '<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。公开空间仍可通过公开地址访问。</p>'+
+  const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions"><button class="button outline" data-copy="invite-address">复制链接</button><button class="button primary" data-share="invite-address" hidden>发给亲友</button><span role="status" data-copy-status></span></div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p></div>' : "";
+  return share+'<h3>邀请亲友</h3><p>同一条邀请可以转发给多位亲友。有效期从生成时计算；复制或再次发送不会延长。'+(s.visibility==="public"&&!pilot?"公开空间仍可通过公开地址访问。":"")+'</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
-    form(base+'/invites',input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
-    inviteDuration(30)+
-      button("生成邀请链接","primary","plus"),'class="stack"')+share+
-    (invites.length?'<h3 class="invite-list-title">有效邀请</h3><ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(i.expires)+'</small></span><div class="page-actions">'+
+    form(base+'/invites',hidden("invite_ticket",inviteTicket)+input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
+      inviteDuration(inviteDays===undefined?30:Number(inviteDays))+
+      '<p class="notice error" tabindex="-1" data-invite-error role="alert" hidden></p>'+
+      '<div class="page-actions">'+button("生成邀请链接","primary","plus")+
+      '<a class="button outline" href="'+base+'/edit?section=sharing#active-invites" target="_blank" rel="noopener" hidden data-invite-review>在新标签页核对邀请</a>'+
+      '<span class="quiet" data-invite-status role="status"></span></div>','class="stack invite-form" data-invite-form')+
+    '<h3 class="invite-list-title" id="active-invites">有效邀请</h3><p class="quiet" data-invite-list-pending hidden>当前列表尚未更新。请重试确认，或在新标签页查看最新列表。</p><div data-invite-list>'+
+    (invites.length?'<ul class="invite-list">'+invites.map(i=>'<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">有效至 '+preciseDate(i.expires)+'</small></span><div class="page-actions">'+
       (i.reusable?form(base+'/invites/'+i.id+'/show',button("再次分享","outline")):link(base+'/invites/'+i.id+'/replace',"更换旧链接","outline"))+
-      link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+
+      link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+'</div>'+
     (expiredInvites.length?'<details class="manage-fold"><summary>最近到期的邀请</summary><p class="quiet">展示最近 30 天内到期的最多 20 条邀请。续发会保留备注，但旧链接不会恢复。</p><ul class="invite-list">'+expiredInvites.map(i=>
       '<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">到期于 '+preciseDate(i.expires)+'</small></span>'+link(base+'/invites/'+i.id+'/renew',"续发邀请","outline")+'</li>').join("")+'</ul></details>':"")+
     '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>'+

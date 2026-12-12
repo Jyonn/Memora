@@ -128,6 +128,64 @@ if (createForm && typeof XMLHttpRequest==="function") {
   window.addEventListener("pageshow",event=>{ if (event.persisted) {lock(false); status.textContent = "";} });
 }
 
+const inviteForm = document.querySelector("[data-invite-form]");
+if (inviteForm && typeof XMLHttpRequest==="function") {
+  const submit = inviteForm.querySelector("button[type=submit]");
+  const error = inviteForm.querySelector("[data-invite-error]");
+  const status = inviteForm.querySelector("[data-invite-status]");
+  const review = inviteForm.querySelector("[data-invite-review]");
+  const list = document.querySelector("[data-invite-list]");
+  const outdated = document.querySelector("[data-invite-list-pending]");
+  const base = new URL(inviteForm.action).pathname.replace(/\/invites$/,"");
+  const label = submit.textContent;
+  let active = false, pending = false, listMayBeStale = false;
+  function update() {
+    submit.disabled = active;
+    inviteForm.elements.label.readOnly = active || pending;
+    inviteForm.elements.days.disabled = active || pending;
+    submit.textContent = pending ? "重试同一次生成" : label;
+    list.hidden = listMayBeStale;
+    outdated.hidden = !listMayBeStale;
+  }
+  inviteForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    if (active) return;
+    const payload = new URLSearchParams(new FormData(inviteForm));
+    payload.set("days",inviteForm.elements.days.value);
+    active = true;
+    update();
+    error.hidden = true;
+    status.textContent = "正在生成邀请。";
+    const request = new XMLHttpRequest();
+    const failed = () => {
+      active = false;
+      const message = request.response?.error;
+      pending = !message && ![403,404].includes(request.status);
+      listMayBeStale ||= pending || [403,404,409].includes(request.status);
+      update();
+      status.textContent = "";
+      review.hidden = Boolean(message) && ![403,409].includes(request.status);
+      error.textContent = message || (!pending ? "现在无法管理邀请，请重新打开「我的空间」核对。" :
+        "暂时无法确认邀请是否已生成。原备注和有效期仍在，重试不会多生成一条。");
+      error.hidden = false;
+      error.focus();
+    };
+    request.open("POST",inviteForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 15000;
+    request.addEventListener("load",()=>{
+      const path = request.response?.location;
+      const prefix = base+"/edit?section=sharing&ready=";
+      if (request.status===200 && typeof path==="string" && path.startsWith(prefix) && /^[A-Za-z\d_-]{16}$/.test(path.slice(prefix.length))) location.assign(path);
+      else failed();
+    });
+    request.addEventListener("error",failed);
+    request.addEventListener("timeout",failed);
+    request.send(payload);
+  });
+}
+
 const photoForm = document.querySelector("[data-photo-upload]");
 if (photoForm && typeof XMLHttpRequest === "function" && typeof FormData === "function") {
   const picker = photoForm.elements.photo;

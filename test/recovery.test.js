@@ -29,6 +29,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
   db.run("INSERT INTO frienden_accounts VALUES('sermo:1:1','old@example.org')");
   db.run("INSERT INTO sessions VALUES('old-session','old@example.org',?)",end);
   db.run("INSERT INTO invites VALUES('old-invite','old-digest','survives',?,'旧邀请')",end);
+  db.run("INSERT INTO invite_creations VALUES('old-ticket','old-content','old-invite',?)",end);
   db.run("INSERT INTO grants VALUES('visitor','old-invite')");
   db.run("INSERT INTO handovers VALUES('old-handover','survives','old@example.org','other@example.org',?,'proof')",end);
   db.run("INSERT INTO collaborations VALUES('old-helper','survives','old@example.org','helper@example.org',?,?,?,?)",now,end,"proof",now);
@@ -63,7 +64,7 @@ test("disaster recovery never republishes an archive or resurrects revoked acces
     assert.deepEqual({...checked.prepare("SELECT caption,cover,position FROM photos").get()},{caption:"更正后的说明",cover:1,position:7});
     assert.deepEqual({...checked.prepare("SELECT body,approved FROM memories").get()},{body:"不再公开展示的回忆",approved:0});
     assert.equal(checked.prepare("SELECT email FROM frienden_accounts").get().email,"new@example.org");
-    for (const table of ["invites","grants","sessions","handovers","codes","frienden_attempts","collaborations","story_drafts"]) {
+    for (const table of ["invites","invite_creations","grants","sessions","handovers","codes","frienden_attempts","collaborations","story_drafts"]) {
       assert.equal(checked.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);
     }
     assert.equal(checked.prepare("SELECT count(*) AS n FROM restrictions").get().n,1);

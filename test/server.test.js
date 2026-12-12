@@ -54,6 +54,19 @@ function confirmationForm(markup) {
 }
 const disclosureForm = markup => ({visibility:"public",...confirmationForm(markup)});
 const deletionForm = async (owner,base,name) => ({confirm:name,...confirmationForm(await (await owner(base+"/delete")).text())});
+const sharingPath = base => base+"/edit?section=sharing";
+const inviteForm = async (owner,base,fields) => {
+  const page = await (await owner(sharingPath(base))).text();
+  return {days:"30",...fields,invite_ticket:page.match(/name="invite_ticket" value="([^"]+)"/)?.[1] || ""};
+};
+async function issueInvite(owner,base,fields) {
+  const reply = await owner(base+"/invites",await inviteForm(owner,base,fields));
+  responseCode(reply,303);
+  assert.match(location(reply),/section=sharing&ready=[A-Za-z\d_-]{16}$/);
+  const page = await owner(location(reply));
+  responseCode(page,200);
+  return page;
+}
 
 test("login codes are single-use, incorrect codes fail, and cross-origin writes are refused", async (t)=>{
   const {client,outbox} = await setup(t);
@@ -121,7 +134,7 @@ test("ending other browser sessions does not revoke family visitor invitations",
   }
   const edit=location(await owner("/spaces",{name:"家里的旧相册"})).split("?")[0];
   const base=edit.replace(/\/edit$/,""), memorial=base.replace("/spaces/","/m/");
-  const invite=(await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const invite=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   const status = await owner("/account/security");
   responseCode(status,200);
@@ -250,8 +263,7 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(outside,404);
   assert.doesNotMatch(await outside.text(),/相册可能更新了|周静宜/);
 
-  const invitation = await owner(base+"/invites",{});
-  responseCode(invitation,201);
+  const invitation = await issueInvite(owner,base);
   const inviteHtml = await invitation.text();
   const invite = inviteHtml.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   const revoke = inviteHtml.match(/href="([^"]+\/revoke)"/)[1];
@@ -340,8 +352,7 @@ test("private content and photos are protected; guests can remember and lose acc
   responseCode(await outsider(path),404);
   responseCode(await guest(invite,{}),404);
   const pending = "<img src=https://invalid.example/track>待审核的回忆";
-  const newInvitation = await owner(base+"/invites",{label:"不得进入导出包的备注"});
-  responseCode(newInvitation,201);
+  const newInvitation = await issueInvite(owner,base,{label:"不得进入导出包的备注"});
   const newInvite = (await newInvitation.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(newInvite,{}),303);
   responseCode(await guest(path+"/memory",{author:"另一位亲友",memory:pending}),303);
@@ -404,7 +415,7 @@ test("deletion hides all entry points before deferred database cleanup", async t
   const name = "待后台清理的空间";
   const base = location(await owner("/spaces",{name})).split("?")[0].replace(/\/edit$/,"");
   const id = base.split("/").at(-1), memorial = "/m/"+id;
-  const invite = (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const invite = (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   const db = openStore(dbPath);
   t.after(()=>db.close());
@@ -468,7 +479,7 @@ test("smaller photo previews obey the same invite and removal rules as the full 
   assert.equal(preview.height,320);
   assert.equal(preview.exif,undefined);
   assert.ok(smallBytes.length<fullBytes.length);
-  const invitation = await (await owner(base+"/invites",{})).text();
+  const invitation = await (await issueInvite(owner,base)).text();
   const invite = invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   const revoke = invitation.match(/href="([^"]+\/revoke)"/)[1];
   responseCode(await stranger(path+"?size=preview"),404);
@@ -523,7 +534,7 @@ test("operators can restrict and release sharing; an independent backup preserve
   responseCode(await guest(path),404);
   responseCode(await owner(base+"/visibility",disclosureForm(decision)),409);
   responseCode(await guest(path),404);
-  responseCode(await owner(base+"/invites",{}),201);
+  await issueInvite(owner,base);
 });
 
 test("a feedback retry is private and only queues a single report and notification",async t=>{
@@ -539,7 +550,7 @@ test("a feedback retry is private and only queues a single report and notificati
   await owner("/login/verify",{email,code:outbox.get(email)});
   const edit = location(await owner("/spaces",{name:"照片隐私测试"})).split("?")[0];
   const base = edit.replace(/\/edit$/,""), read = base.replace("/spaces/","/m/");
-  const markup = await (await owner(base+"/invites",{})).text();
+  const markup = await (await issueInvite(owner,base)).text();
   const invite = markup.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   const ticket = (await (await guest(read)).text()).match(/name="report_ticket" value="([^"]+)"/)[1];
@@ -578,7 +589,7 @@ test("handover requires the chosen account and independently shared proof; exist
   const edit = location(await owner("/spaces",{name,story:"要和照片一起保存的故事"})).split("?")[0];
   const base = edit.replace(/\/edit$/,"");
   const path = base.replace("spaces","m");
-  const invitation = await (await owner(base+"/invites",{label:"老朋友"})).text();
+  const invitation = await (await issueInvite(owner,base,{label:"老朋友"})).text();
   const invite = invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   responseCode(await guest(path),200);
@@ -636,7 +647,7 @@ test("handover requires the chosen account and independently shared proof; exist
   responseCode(await guest(invite,{}),404);
   assert.match(await (await recipient(path)).text(),/要和照片一起保存的故事/);
   responseCode(await recipient(base+"/export"),200);
-  responseCode(await recipient(base+"/invites",{}),201);
+  await issueInvite(recipient,base);
 });
 
 test("memory moderation respects the reviewed audience and requires a separate removal confirmation",async t=>{
@@ -646,7 +657,7 @@ test("memory moderation respects the reviewed audience and requires a separate r
   responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
   const base=location(await owner("/spaces",{name:"外婆的相册"})).split("?")[0].replace(/\/edit$/,"");
   const memorial=base.replace("/spaces/","/m/"), review=base+"/edit?section=moderation";
-  const invitation = await (await owner(base+"/invites",{})).text();
+  const invitation = await (await issueInvite(owner,base)).text();
   const invite=invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await guest(invite,{}),303);
   const story="她总是先叫我们吃饭。";
@@ -932,7 +943,7 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   const spaceId = base.split("/").at(-1);
   const grab = (body) => body.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   const start = Date.now();
-  const one = await owner(base+"/invites",{days:"1",label:"小群"});
+  const one = await issueInvite(owner,base,{days:"1",label:"小群"});
   const opened = await one.text();
   const invite = grab(opened);
   const show = opened.match(/action="([^"]+\/show)"/)[1];
@@ -949,7 +960,7 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   assert.equal(db.get("SELECT expires FROM invites WHERE label='小群'").expires,saved.expires);
   responseCode(await first(invite,{}),303);
   responseCode(await first(path),200);
-  const another = grab(await (await owner(base+"/invites",{days:"7",label:"另一条"})).text());
+  const another = grab(await (await issueInvite(owner,base,{days:"7",label:"另一条"})).text());
   responseCode(await second(another,{}),303);
   responseCode(await owner(revoke,{}),404);
   responseCode(await first(path),200);
@@ -979,6 +990,68 @@ test("invite sharing preserves the same secret and expiry without expanding acce
   responseCode(await old(path),200);
 });
 
+test("retrying invitation creation never duplicates, widens, or reopens visitor access",async t=>{
+  const temp = await mkdtemp(join(tmpdir(),"memora-invite-retry-"));
+  const dbPath = join(temp,"memora.sqlite");
+  const {client,outbox} = await setup(t,{dbPath});
+  const db = openStore(dbPath);
+  t.after(()=>{db.close();return rm(temp,{recursive:true,force:true});});
+  const owner=client(), other=client(), guest=client(), email=addresses[0], json={accept:"application/json"};
+  for (const browser of [owner,other]) {
+    await browser("/login/send",{email});
+    responseCode(await browser("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const makeSpace = async name=>location(await owner("/spaces",{name})).split("/edit")[0];
+  const base = await makeSpace("只生成一次"), elsewhere = await makeSpace("另一个纪念空间");
+  const id = base.split("/").at(-1), action = base+"/invites";
+  const data = await inviteForm(owner,base,{label:"家庭小群",days:"7"});
+  responseCode(await owner(action,{...data,invite_ticket:""},json),409);
+  responseCode(await other(action,data,json),409);
+  responseCode(await owner(elsewhere+"/invites",data,json),409);
+  assert.equal(db.get("SELECT count(*) n FROM invites").n,0);
+  const results = await Promise.all([owner(action,data,json),owner(action,data,json)]);
+  const paths = [];
+  for (const reply of results) {
+    responseCode(reply,200);
+    assert.equal(reply.headers.get("cache-control"),"no-store");
+    paths.push((await reply.json()).location);
+  }
+  assert.equal(paths[0],paths[1]);
+  assert.match(paths[0],/^\/spaces\/[A-Za-z\d_-]{16}\/edit\?section=sharing&ready=[A-Za-z\d_-]{16}$/);
+  const row = db.get("SELECT id,expires FROM invites WHERE space=?",id);
+  assert.equal(db.get("SELECT count(*) n FROM invites WHERE space=?",id).n,1);
+  const nonJs = await owner(action,data);
+  responseCode(nonJs,303);
+  assert.equal(location(nonJs),paths[0]);
+  assert.equal(db.get("SELECT expires FROM invites WHERE space=?",id).expires,row.expires);
+  const read = await owner(paths[0]);
+  assert.equal(read.headers.get("cache-control"),"no-store");
+  const invite = (await read.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(paths[0]),404);
+  assert.doesNotMatch(await (await owner(sharingPath(base))).text(),new RegExp(invite));
+  const change = await owner(action,{...data,days:"1"});
+  responseCode(change,409);
+  const error = await change.text();
+  assert.match(error,/原来的邀请已生成，这次改动未保存/);
+  assert.ok(error.includes('name="invite_ticket" value="'+data.invite_ticket+'"'));
+  assert.match(error,/<option value="1" selected>/);
+  responseCode(await guest(invite,{}),303);
+  responseCode(await owner(action+"/"+row.id+"/revoke",{confirm:"yes"}),303);
+  responseCode(await guest(invite),404);
+  responseCode(await owner(action,data,json),409);
+  assert.match(await (await owner(paths[0])).text(),/这条邀请已不可用/);
+  assert.equal(db.get("SELECT count(*) n FROM invites").n,0);
+  // A new form intentionally starts a different invite; an outstanding pre-closure form does not.
+  await issueInvite(owner,base);
+  const outstanding = await inviteForm(owner,base,{label:"旧页面"});
+  const close = base+"/visitors/close";
+  responseCode(await owner(close,confirmationForm(await (await owner(close)).text())),303);
+  responseCode(await owner(action,outstanding,json),409);
+  assert.equal(db.get("SELECT count(*) n FROM invites").n,0);
+  await issueInvite(owner,base,{label:"关闭后主动新建"});
+  assert.equal(db.get("SELECT count(*) n FROM invites").n,1);
+});
+
 test("expired invitation renewal preserves the label but never revives the old grant",async t=>{
   const temp = await mkdtemp(join(tmpdir(),"memora-renewal-"));
   const dbPath = join(temp,"memora.sqlite");
@@ -991,7 +1064,7 @@ test("expired invitation renewal preserves the label but never revives the old g
   const edit = location(await owner("/spaces",{name:"亲友邀请续发"})).split("?")[0];
   const base = edit.replace(/\/edit$/,""), read = base.replace("/spaces/","/m/"), id = base.split("/").at(-1);
   const grab = body=>body.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
-  const issued = await (await owner(base+"/invites",{label:"家中长辈"})).text();
+  const issued = await (await issueInvite(owner,base,{label:"家中长辈"})).text();
   const original = grab(issued);
   responseCode(await guest(original,{}),303);
   const prior = db.get("SELECT id FROM invites WHERE space=?",id).id;
@@ -1041,7 +1114,7 @@ test("closing visitor access ends public entry and every invite without deleting
   const close = base+"/visitors/close";
   const now = Date.now();
   db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),id,addresses[0],addresses[1],now,now+86400000,"test-proof",now);
-  const makeInvite = async()=> (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const makeInvite = async()=> (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   const a = await makeInvite(), b = await makeInvite();
   responseCode(await first(a,{}),303);
   responseCode(await second(b,{}),303);
@@ -1110,7 +1183,7 @@ test("closed trial organizer admission is separate from private guest access and
   responseCode(await owner(base+"/visibility",{visibility:"public"}),403);
   assert.doesNotMatch(await (await owner(edit+"?section=sharing")).text(),/value="public"/);
   responseCode(await owner(base+"/handover",{email:addresses[1]}),400);
-  const invite = await owner(base+"/invites",{days:"7"});
+  const invite = await issueInvite(owner,base,{days:"7"});
   const invitePath = (await invite.text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await unrelated(memorial),404);
   responseCode(await guest(invitePath,{}),303);
@@ -1164,7 +1237,7 @@ test("family collaborators can curate but never change sharing, ownership or dat
   data.append("caption","由协管添加");
   responseCode(await helper(base+"/photos",data),303);
   assert.match(await (await owner(memorial)).text(),/由协管添加/);
-  const guestInvite = (await (await owner(base+"/invites",{})).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  const guestInvite = (await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
   responseCode(await visitor(guestInvite,{}),303);
   responseCode(await visitor(memorial+"/memory",{author:"朋友",memory:"一段等待审核的回忆"}),303);
   const review = await (await helper(edit+"?section=moderation")).text();
