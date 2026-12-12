@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { DatabaseSync } from "node:sqlite";
+import { seal, restoreSealed } from "../ops/sealed.js";
+import { openStore } from "../src/store.js";
+
+const exec = promisify(execFile);
+
+test("encrypted backup requires a private working directory and will not fall back to disk", async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-seal-refuse-"));
+  t.after(()=>rm(dir,{force:true,recursive:true}));
+  const loose = join(dir,"loose");
+  await mkdir(loose, {mode:0o755});
+  const config = {source:join(dir,"missing.sqlite"),destination:dir,stage:"pilot",keepDays:7,recipient:"age1"+"q".repeat(58)};
+  await assert.rejects(seal({...config,scratch:loose}),/operator/);
+  if (![0x01021994,0x858458f6].includes((await statfs(dir)).type >>> 0)) {
+    await assert.rejects(seal({...config,scratch:dir}),/tmpfs or ramfs/);
+  }
+  assert.deepEqual(await readdir(dir),["loose"]);
+});
+
+test("age archives recover privately and tampering never publishes plaintext",{
+  skip:process.env.MEMORA_TEST_AGE!=="1",timeout:25000,
+},async t=>{
+  const binary = process.env.AGE || "age";
+  const temp = await mkdtemp(join(tmpdir(),"memora-age-data-"));
+  const scratch = await mkdtemp(join(process.env.MEMORA_AGE_TEST_SCRATCH||"/dev/shm","memora-age-clear-"));
+  t.after(async()=>{ await rm(temp,{force:true,recursive:true}); await rm(scratch,{force:true,recursive:true}); });
+  const destination = join(temp,"archives");
+  await mkdir(destination,{mode:0o700});
+  const identity = join(temp,"identity.txt");
+  await exec(process.env.AGE_KEYGEN||"age-keygen",["-o",identity]);
+  const {stdout} = await exec(process.env.AGE_KEYGEN||"age-keygen",["-y",identity]);
+  const recipient = stdout.trim();
+  const source = join(temp,"input.sqlite");
+  const db = openStore(source);
+  t.after(()=>db.close());
+  db.run("UPDATE installation SET stage='pilot' WHERE slot=1");
+  db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES('keep','family@example.org','Fixture A','','First story','public',?)",Date.now());
+  db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES('remove','family@example.org','Fixture B','','Second story','private',?)",Date.now());
+  const settings = {source,destination,scratch,recipient,stage:"pilot",keepDays:7,binary};
+  const timestamp = Date.now();
+  const historical = join(destination,(await seal({...settings,now:timestamp})).archive);
+  assert.equal((await stat(historical)).mode & 0o777,0o600);
+  assert.match((await readFile(historical)).subarray(0,22).toString(),/^age-encryption.org\/v1/);
+  assert.ok(!(await readFile(historical)).includes(Buffer.from("First story")));
+  assert.deepEqual(await readdir(scratch),[]);
+  await assert.rejects(seal({...settings,now:timestamp}),{code:"EEXIST"});
+  await assert.rejects(seal({...settings,stage:"public"}),/different or unassigned release stage/);
+  const aged = new Date(timestamp-9*86400000);
+  const expired = join(destination,"memora-pilot-20000101T000000000Z.sqlite.age");
+  const other = join(destination,"memora-public-20000101T000000000Z.sqlite.age");
+  for (const path of [expired,other]) {
+    await copyFile(historical,path);
+    await utimes(path,aged,aged);
+  }
+  await assert.rejects(seal({...settings,binary:"/unavailable-age"}),/no backup was published or expired/);
+  assert.equal((await readdir(destination)).length,3);
+  assert.deepEqual(await readdir(scratch),[]);
+  db.run("DELETE FROM spaces WHERE id='remove'");
+  db.run("UPDATE spaces SET story='Latest story' WHERE id='keep'");
+  const latest = await seal({...settings,now:timestamp+1});
+  assert.equal(latest.expired,1);
+  assert.ok((await readdir(destination)).some(name=>name.startsWith("memora-public-")));
+  const current = join(destination,latest.archive);
+  const output = join(temp,"recovered.sqlite");
+  const recovery = {snapshot:historical,current,output,scratch,identity,stage:"pilot",binary};
+  await assert.rejects(restoreSealed({...recovery,current:historical}),/same snapshot/);
+  await chmod(identity,0o644);
+  await assert.rejects(restoreSealed(recovery),/private file/);
+  await chmod(identity,0o600);
+  const tampered = join(temp,"tampered.age");
+  const bytes = await readFile(current);
+  bytes[bytes.length-1] ^= 1;
+  await writeFile(tampered,bytes);
+  await assert.rejects(restoreSealed({...recovery,current:tampered}),/Unable to authenticate and decrypt/);
+  assert.deepEqual(await readdir(scratch),[]);
+  await assert.rejects(stat(output),{code:"ENOENT"});
+  assert.equal((await restoreSealed(recovery)).spaces,1);
+  await assert.rejects(restoreSealed(recovery),{code:"EEXIST"});
+  assert.equal((await stat(output)).mode & 0o777,0o600);
+  const restored = new DatabaseSync(output,{readOnly:true});
+  try {
+    assert.deepEqual(restored.prepare("SELECT id,story,visibility FROM spaces").all().map(row=>({...row})),
+      [{id:"keep",story:"Latest story",visibility:"private"}]);
+  } finally { restored.close(); }
+  assert.deepEqual(await readdir(scratch),[]);
+});

@@ -11,11 +11,15 @@
 
 ## 备份和恢复
 
-运行 npm run backup -- /secure/backups/memora-日期.sqlite。命令使用 SQLite 在线备份，校验生成的副本并拒绝覆盖已有文件。备份包含当前空间、照片、访问数据和未过期的私人草稿，必须加密、限制访问，并设置明确的保留期。灾难恢复候选会清除私人草稿，不把未发布内容带回服务。
+正式环境使用 [age](https://manpages.ubuntu.com/manpages/noble/man1/age.1.html) 加密在线备份。备份包含空间、照片、访问数据和未过期的私人草稿；仅有加密公钥的线上账号不能解密。用离线设备生成独立的恢复私钥，妥善保管并验证可用，线上只填写 `age1...` 公钥。不要使用服务器 SSH 密钥或把恢复私钥保存在腾讯云实例、仓库和聊天里。
 
-不要把历史文件直接替换成生产数据库。先停止写入，用备份命令对最新可信数据库取一份单独副本，再运行：
+在独立的 `/etc/memora/backup.env` 设置 `DATABASE_PATH`、`RELEASE_STAGE`、`BACKUP_RECIPIENT`、`BACKUP_KEEP_DAYS`。安装受维护的 `age` 后，使用 [备份服务](../ops/tencent/memora-backup.service) 与 [定时器](../ops/tencent/memora-backup.timer)。先手动运行一次服务并核对结果，再启用定时器。它每天北京时间 04:15 起执行，在 `/run` 的私有内存目录生成并校验快照，只向 `/var/lib/memora-backups` 发布加密文件。成功发布后才清理同阶段的超期归档。先核对内存容量、swap 限制和保留期；失败告警、独立异地加密副本和异地保留期需在启用真实试用前另行配置，单盘快照不算异地备份。
 
-    npm run restore -- HISTORICAL.sqlite VERIFIED_CURRENT.sqlite NEW.sqlite --verified-latest-authority
+不要把历史文件直接替换成生产数据库。先停止写入，用备份命令对最新可信数据库取一份单独副本。将两份加密归档带到隔离恢复机，准备归属当前操作人、权限为 0700 且不写入未加密 swap 的 tmpfs，设为 `BACKUP_SCRATCH`。设置 `BACKUP_IDENTITY`（本机私钥文件，0600）和对应的 `RELEASE_STAGE` 后执行：
+
+    npm run restore:sealed -- HISTORICAL.sqlite.age VERIFIED_CURRENT.sqlite.age /secure/NEW.sqlite --verified-latest-authority
+
+输出目录必须为私有目录。完整归档只在内存中解密并处理，只有核对过权限的恢复候选写入输出目录。旧的 `npm run backup` 与 `npm run restore` 命令操作明文 SQLite，只供本机测试或已有受控、加密的离线工作区使用，不用于正式定时备份。
 
 工具要求两份文件来自同一个念归安装实例，不覆盖任何原文件。它保留历史备份与最新可信库中同时存在的空间、照片和回忆，沿用最新的负责人、故事、照片说明、回忆审核及平台限制；所有空间切回私密，旧登录、邀请码、访客授权、协管、交接和登录授权尝试全部失效。恢复后由当前负责人重新确认访问范围、生成新邀请。输出的 notInSnapshot 列出这次未恢复的较新空间、照片和回忆数量；不要用此工具代替健康数据库的迁移，也不能拿另一份旧备份冒充最新可信库。
 

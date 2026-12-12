@@ -1,0 +1,25 @@
+[Unit]
+Description=Create an encrypted Memora snapshot
+
+[Service]
+Type=oneshot
+User=memora
+Group=memora
+WorkingDirectory=/srv/memora/current
+EnvironmentFile=/etc/memora/backup.env
+Environment=BACKUP_SCRATCH=/run/memora-backup
+Environment=BACKUP_DIRECTORY=/var/lib/memora-backups
+ExecStart=/opt/memora/node/bin/node ops/backup-sealed.js
+RuntimeDirectory=memora-backup
+RuntimeDirectoryMode=0700
+StateDirectory=memora-backups
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/memora
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+MemorySwapMax=0
+TimeoutStartSec=30min
