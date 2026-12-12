@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { request as forward } from "node:http";
+import { createServer as createHttpServer, request as forward } from "node:http";
 import { createServer, request } from "node:https";
+import { setTimeout as delay } from "node:timers/promises";
+import sharp from "sharp";
 import { createApp } from "../src/server.js";
 
 const exec = promisify(execFile);
@@ -22,7 +24,66 @@ const close = async server => {
   await ended;
 };
 
-for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects private links in "+stage+" mode", {timeout:20000}, async(t)=>{
+async function availablePort() {
+  const socket = createHttpServer();
+  const port = await run(socket);
+  await close(socket);
+  return port;
+}
+
+async function launchNginx(t, {dir, port, upstream, key, crt}) {
+  const http = await availablePort();
+  const acme = join(dir,".well-known","acme-challenge");
+  await mkdir(acme,{recursive:true});
+  await writeFile(join(acme,"fixture"),"memora-acme\n");
+  const template = await readFile(new URL("../ops/tencent/memora.nginx.conf",import.meta.url),"utf8");
+  const site = template.replace("listen 80;",`listen 127.0.0.1:${http};`)
+    .replace("listen 443 ssl;",`listen 127.0.0.1:${port} ssl;`)
+    .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/fullchain.pem",`"${crt}"`)
+    .replace("/etc/letsencrypt/live/MEMORA_DOMAIN/privkey.pem",`"${key}"`)
+    .replaceAll("MEMORA_DOMAIN","127.0.0.1")
+    .replace("127.0.0.1:4173",`127.0.0.1:${upstream}`)
+    .replace("/var/www/acme",`"${dir}"`)
+    .replace("/var/log/nginx/memora-error.log",`"${join(dir,"site-error.log")}"`);
+  for (const sub of ["body","proxy","fastcgi","uwsgi","scgi"]) await mkdir(join(dir,sub));
+  await writeFile(join(dir,"nginx.conf"),`pid nginx.pid;
+error_log stderr;
+events {}
+http {
+  client_body_temp_path body;
+  proxy_temp_path proxy;
+  fastcgi_temp_path fastcgi;
+  uwsgi_temp_path uwsgi;
+  scgi_temp_path scgi;
+  ${site}
+}
+`);
+  const binary = process.env.NGINX || "nginx";
+  const options = ["-p",dir+"/","-c","nginx.conf","-e","stderr"];
+  await exec(binary,[...options,"-t"]);
+  const child = spawn(binary,[...options,"-g","daemon off;"],{stdio:["ignore","ignore","pipe"]});
+  const stopped = once(child,"close");
+  let errors = "";
+  child.stderr.on("data",chunk=>{ errors=(errors+chunk).slice(-4000); });
+  t.after(async()=>{ if (child.exitCode===null) child.kill(); await stopped; });
+  for (let attempt=0;attempt<50;attempt++) {
+    if (child.exitCode!==null) break;
+    const response = await fetch(`http://127.0.0.1:${http}/.well-known/acme-challenge/fixture`,{signal:AbortSignal.timeout(500)}).catch(()=>null);
+    if (response?.status===200) {
+      assert.equal(await response.text(),"memora-acme\n");
+      const redirect = await fetch(`http://127.0.0.1:${http}/example`,{redirect:"manual",signal:AbortSignal.timeout(1000)});
+      assert.equal(redirect.status,308);
+      assert.equal(redirect.headers.get("location"),"https://127.0.0.1/example");
+      return;
+    }
+    await delay(30);
+  }
+  throw new Error("Nginx did not serve its isolated ACME route: "+errors);
+}
+
+const nginxRequested = process.env.MEMORA_TEST_NGINX === "1";
+const stages = [["public",false],["pilot",false],...(nginxRequested?[["pilot",true]]:[])];
+for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse proxy"} protects private links in ${stage} mode`, {timeout:20000}, async(t)=>{
   const dir = await mkdtemp(join(tmpdir(),"memora-tls-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const key = join(dir,"key.pem"), crt = join(dir,"cert.pem");
@@ -43,8 +104,8 @@ for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects 
     upstream.on("error",()=>{ if (!res.headersSent) res.writeHead(502); res.end(); });
     req.pipe(upstream);
   });
-  const port = await run(proxy);
-  t.after(()=>close(proxy));
+  const port = nginx ? await availablePort() : await run(proxy);
+  if (!nginx) t.after(()=>close(proxy));
   const origin = "https://127.0.0.1:"+port;
   let otp = "";
   const email = "family@example.org";
@@ -52,12 +113,14 @@ for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects 
     pilotOrganizers:new Set([email]),sendCode:(_email,code)=>{otp=code;}});
   appPort = await run(app.server);
   t.after(async()=>{await close(app.server);app.close();});
+  if (nginx) await launchNginx(t,{dir,port,upstream:appPort,key,crt});
   function agent() {
     const jar = new Map();
-    return (path,data) => new Promise((resolve,reject)=>{
-      const body = data && new URLSearchParams(data).toString();
+    return (path,data,options={}) => new Promise((resolve,reject)=>{
+      const body = Buffer.isBuffer(data) ? data : data && new URLSearchParams(data).toString();
       const headers = {Cookie:[...jar].map(p=>p.join("=")).join("; ")};
       if (body!==undefined) Object.assign(headers,{"Content-Type":"application/x-www-form-urlencoded","Content-Length":Buffer.byteLength(body),Origin:origin});
+      Object.assign(headers,options.headers);
       const req = request(origin+path,{ca:pem,method:body===undefined?"GET":"POST",headers},res=>{
         for(const raw of res.headers["set-cookie"]||[]) {
           const [name,value] = raw.split(";")[0].split("=");
@@ -74,7 +137,10 @@ for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects 
     });
   }
   const owner=agent(), guest=agent(), stranger=agent();
-  assert.equal((await owner("/healthz")).body.trim(),"ok");
+  let proxyIp;
+  app.server.prependOnceListener("request",req=>{ proxyIp=req.headers["x-real-ip"]; });
+  assert.equal((await owner("/healthz",undefined,{headers:{"X-Real-IP":"192.0.2.9"}})).body.trim(),"ok");
+  assert.equal(proxyIp,"127.0.0.1");
   if (stage==="pilot") {
     assert.equal((await stranger("/login/send",{email:"outside@example.org"})).status,403);
     assert.equal(otp,"");
@@ -87,9 +153,21 @@ for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects 
   assert.match(signed.headers["strict-transport-security"],/^max-age=/);
   const created = await owner("/spaces",{name:"仅亲友可见"});
   const edit = created.headers.location.split("?")[0];
-  const path = edit.replace("/spaces/","/m/").replace(/\/edit$/,"");
+  const base = edit.replace(/\/edit$/,"");
+  const path = base.replace("/spaces/","/m/");
   assert.equal((await stranger(path)).status,404);
-  const invite = await owner(edit.replace(/\/edit$/,"/invites"),{label:"试用"});
+  if (nginx) {
+    const boundary = "memora-proxy-fixture";
+    const type = "multipart/form-data; boundary="+boundary;
+    const png = await sharp({create:{width:16,height:16,channels:3,background:"#678"}}).png().toBuffer();
+    const multipart = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n`),
+      png, Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    assert.equal((await owner(base+"/photos",Buffer.alloc(0),{headers:{"Content-Type":type,"Content-Length":26*1024*1024,Expect:"100-continue"}})).status,413);
+    assert.equal((await owner(base+"/photos",multipart,{headers:{"Content-Type":type}})).status,303);
+  }
+  const invite = await owner(base+"/invites",{label:"试用"});
   assert.equal(invite.status,201);
   const invitation = invite.body.match(/value="https:\/\/127\.0\.0\.1:\d+(\/i\/[A-Za-z\d_-]+)"/)[1];
   const revoke = invite.body.match(/href="([^"]+\/revoke)"/)[1];
@@ -101,9 +179,18 @@ for (const stage of ["public","pilot"]) test("real HTTPS reverse proxy protects 
   assert.match(privatePage.body,/仅亲友可见/);
   assert.equal(privatePage.headers["cache-control"],"no-store");
   assert.match(privatePage.headers["x-robots-tag"],/noindex/);
+  const media = nginx ? privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1] : null;
+  if (media) {
+    assert.equal((await stranger(media)).status,404);
+    const image = await guest(media);
+    assert.equal(image.status,200);
+    assert.equal(image.headers["content-type"],"image/webp");
+    assert.equal(image.headers["cache-control"],"no-store");
+  }
   assert.equal((await stranger(path)).status,404);
   assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
   assert.equal((await guest(path)).status,404);
+  if (media) assert.equal((await guest(media)).status,404);
   const {stdout} = await exec(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[])],{
     env:{...process.env,NODE_EXTRA_CA_CERTS:crt,NODE_USE_ENV_PROXY:"0",NO_PROXY:"127.0.0.1",no_proxy:"127.0.0.1"},
   });

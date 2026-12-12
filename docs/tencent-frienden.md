@@ -11,6 +11,8 @@
 3. 先以 http 站点的 ACME 路径完成证书签发，再启用 [独立虚拟主机](../ops/tencent/memora.nginx.conf)；使用 [systemd 模板](../ops/tencent/memora.service) 管理念归进程。检查配置、验证域名解析和 HTTPS，再开入口。Node 端口只监听环回；确认代理覆盖 X-Real-IP 后才能开启 TRUST_PROXY。不要为申请证书而关掉友间的服务。
 4. 发布之前走 [上线检查](launch.md)。回滚先切回上一个发布目录，保留当前数据库及撤销记录；如果需撤销 DNS，只变更本次新增的念归记录。
 
+可在装有 Nginx、OpenSSL 和 Node 24 的 Linux 验收环境中执行 `NGINX=/usr/sbin/nginx npm run test:proxy`。它从仓库模板生成临时配置，先跑 `nginx -t`，再用单独的 Nginx 进程和临时证书走完整试用流程。仅占用环回随机端口，不会加载或重载现有站点；它也不替代正式域名上的证书和外网验收。
+
 ## 友间（Sermo/Frienden）
 
 念归实现的是友间现有的公开客户端授权码流程，使用 S256 PKCE 和一次性的浏览器会话。不复制其他产品的 Client ID 或凭据。提交一个新的念归客户端，授权范围只选 email，明确批准念归的精确回调：正式 APP_ORIGIN 加 /auth/frienden/callback。若联调需要本机回调，使用独立的测试客户端和明确批准的环回地址，不把生产回调替换成 localhost。
