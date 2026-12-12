@@ -191,3 +191,57 @@ test("operators can restrict and release sharing; an independent backup preserve
   responseCode(await guest(path),404);
   responseCode(await owner(base+"/invites",{}),201);
 });
+
+test("handover requires the chosen account and independently shared proof; existing access is revoked", async(t)=>{
+  const {client,outbox} = await setup(t);
+  const owner = client(), recipient = client(), guest = client(), outsider = client();
+  for (const [request,email] of [[owner,addresses[0]],[recipient,addresses[1]],[outsider,"other@example.org"]]) {
+    responseCode(await request("/login/send",{email}),200);
+    responseCode(await request("/login/verify",{email,code:outbox.get(email)}),303);
+  }
+  const name = "只应对亲友可见";
+  const edit = location(await owner("/spaces",{name,story:"要和照片一起保存的故事"})).split("?")[0];
+  const base = edit.replace(/\/edit$/,"");
+  const path = base.replace("spaces","m");
+  const invitation = await (await owner(base+"/invites",{label:"老朋友"})).text();
+  const invite = invitation.match(/value="https:\/\/memora\.example\.org(\/i\/[^"]+)"/)[1];
+  responseCode(await guest(invite,{}),303);
+  responseCode(await guest(path),200);
+  responseCode(await owner(base+"/handover",{email:addresses[0]}),400);
+  const start = async () => {
+    const created = await owner(base+"/handover",{email:addresses[1]});
+    responseCode(created,201);
+    const code = (await created.text()).match(/id="handover-code" data-focus readonly value="([^"]+)"/)[1];
+    const dashboard = await (await recipient("/spaces")).text();
+    assert.ok(!dashboard.includes(name));
+    const review = dashboard.match(/href="(\/handover\/[^"]+)"/)[1];
+    return {code,review};
+  };
+  let {code,review} = await start();
+  responseCode(await outsider(review+"/accept",{proof:code}),404);
+  assert.ok(!(await (await recipient(review)).text()).includes(name));
+  assert.ok(!(await (await recipient(review+"/verify",{proof:"XXXXXXXXXXXX"})).text()).includes(name));
+  responseCode(await recipient(review+"/accept",{proof:""}),400);
+  responseCode(await recipient(path),404);
+  responseCode(await recipient(review+"/decline",{}),303);
+  responseCode(await recipient(review+"/accept",{proof:code}),404);
+  ({code,review} = await start());
+  responseCode(await owner(base+"/handover/cancel",{}),303);
+  responseCode(await recipient(review+"/accept",{proof:code}),404);
+  ({code,review} = await start());
+  responseCode(await owner(base+"/handover",{email:"other@example.org"}),409);
+  const preview = await recipient(review+"/verify",{proof:code});
+  assert.match(await preview.text(),/只应对亲友可见/);
+  responseCode(await recipient(path),404);
+  responseCode(await owner(edit),200);
+  responseCode(await recipient(review+"/accept",{proof:code}),303);
+  responseCode(await recipient(review+"/accept",{proof:code}),404);
+  responseCode(await owner(edit),404);
+  responseCode(await owner(base+"/edit",{name:"旧负责人不可修改"}),404);
+  responseCode(await owner(base+"/export"),404);
+  responseCode(await guest(path),404);
+  responseCode(await guest(invite,{}),404);
+  assert.match(await (await recipient(path)).text(),/要和照片一起保存的故事/);
+  responseCode(await recipient(base+"/export"),200);
+  responseCode(await recipient(base+"/invites",{}),201);
+});

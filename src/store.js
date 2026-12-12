@@ -20,6 +20,11 @@ export function openStore(path) {
       created INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS space_owner ON spaces(owner, created);
+    CREATE TABLE IF NOT EXISTS handovers (
+      id TEXT PRIMARY KEY, space TEXT NOT NULL UNIQUE REFERENCES spaces(id) ON DELETE CASCADE,
+      sender TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, proof TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS handover_recipient ON handovers(recipient, expires);
     CREATE TABLE IF NOT EXISTS restrictions (
       space TEXT PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE, created INTEGER NOT NULL
     );

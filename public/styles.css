@@ -111,6 +111,15 @@ svg { inline-size: 1.2em; block-size: 1.2em; flex: 0 0 auto; vertical-align: mid
 .space-list, .invite-list, .entry-list, .photo-grid { list-style: none; padding: 0; }
 .space-list li, .invite-list li { display: flex; justify-content: space-between; align-items: center; gap: .65rem 1.1rem; padding-block: 1rem; border-bottom: 1px solid var(--line); }
 .space-list h2 { overflow-wrap: anywhere; font-size: 1.6rem; }
+.incoming { border-left: 2px solid var(--forest); padding: .7rem 1rem; margin-top: 1.5rem; background: var(--fern); }
+.incoming h2 { font-size: 1.35rem; }
+.incoming .space-list { margin: 0; }
+.incoming .space-list li:last-child { border-bottom: 0; }
+.handover-actions { margin-top: 1.05rem; }
+.handover-card { background: var(--fern); padding: .85rem 1rem 1.1rem; }
+.handover-card h3 { margin-top: 0; }
+.handover-card p { overflow-wrap: anywhere; margin-bottom: .4rem; }
+#handover summary { min-height: 2.75rem; width: fit-content; padding-block: .5rem; cursor: pointer; text-decoration: underline; }
 .badge { display: inline-flex; align-items: center; gap: .25em; font-size: .8rem; color: var(--forest-deep); background: var(--fern); padding: .12rem .45rem; border-radius: .18rem; }
 .account-note { overflow-wrap: anywhere; margin-top: 1.4rem; }
 .section-nav { display: flex; gap: .4rem 1.35rem; flex-wrap: wrap; padding-block: .53rem; margin-block: 1.8rem; border-block: 1px solid var(--line); }

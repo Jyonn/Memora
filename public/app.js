@@ -4,16 +4,16 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     const status = document.querySelector("[data-copy-status]");
     try {
       await navigator.clipboard.writeText(source.value);
-      status.textContent = "链接已复制";
+      status.textContent = button.dataset.copied || "链接已复制";
     } catch {
       source.focus();
       source.select();
-      status.textContent = "链接已选中，请手动复制";
+      status.textContent = "文字已选中，请手动复制";
     }
   });
 }
 
-const invite = document.getElementById("invite-address");
+const invite = document.querySelector("#invite-address, [data-focus]");
 if (invite) {
   invite.focus({ preventScroll: true });
   invite.scrollIntoView({ block: "center" });

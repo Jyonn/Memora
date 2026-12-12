@@ -24,6 +24,9 @@ const feedback = {
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
   report:"反馈已提交。谢谢你告诉我们。",
+  handover:"交接请求已发出。对方确认之前，仍由你管理。",
+  cancelled:"交接请求已取消。", declined:"已婉拒交接。原负责人仍管理该空间。",
+  taken:"空间已交接给你，原有邀请已失效。需要时可以创建新邀请。",
 };
 const example = {
   id:"example", name:"周静宜", years:"1948 – 2023", visibility:"private",
@@ -101,6 +104,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         pending:db.all("SELECT * FROM memories WHERE space=? AND approved=0 ORDER BY created",s.id),
         approved:db.all("SELECT * FROM memories WHERE space=? AND approved=1 ORDER BY created DESC",s.id),
         restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
+        handover:db.get("SELECT recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now),
         status:status(),...extra,
       }),code);
     }
@@ -126,7 +130,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       if (method === "POST" && req.headers.origin !== origin) throw new InputError("页面来源无法确认。请重新打开页面后再试。",403);
       if (now >= nextCleanup) {
         nextCleanup = now + 60 * 60 * 1000;
-        for (const table of ["codes","sessions","invites","limits"]) db.run("DELETE FROM "+table+" WHERE expires<?",now);
+        for (const table of ["codes","sessions","invites","limits","handovers"]) db.run("DELETE FROM "+table+" WHERE expires<=?",now);
         db.run("DELETE FROM lights WHERE day<?",chinaDay(now-2*dayMs));
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
@@ -143,7 +147,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
       if (method !== "POST" && path === "/robots.txt") {
         res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});
-        return res.end(development ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /i/\nDisallow: /spaces\nDisallow: /login\nSitemap: "+origin+"/sitemap.xml\n");
+        return res.end(development ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /i/\nDisallow: /handover/\nDisallow: /spaces\nDisallow: /login\nSitemap: "+origin+"/sitemap.xml\n");
       }
       if (method !== "POST" && path === "/sitemap.xml" && !development) {
         const max = 10000;
@@ -218,11 +222,46 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         issue(sessionName,"",0);
         return go("/");
       }
+      const handover = path.match(/^\/handover\/([A-Za-z\d_-]{16})(?:\/(verify|accept|decline))?$/);
+      if (handover) {
+        if (!email) return go("/login");
+        const [,transferId,action] = handover;
+        const findRequest = (time) => db.get("SELECT h.*,s.name,s.visibility FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.id=? AND h.recipient=? AND h.expires>?",transferId,email,time);
+        let pending = findRequest(now);
+        if (!pending) return notFound();
+        if (method!=="POST" && !action) return html("核对交接",view.handoverProof(pending));
+        if (method!=="POST" || !action) return notFound();
+        if (action==="decline") {
+          db.run("DELETE FROM handovers WHERE id=? AND recipient=?",transferId,email);
+          return go("/spaces?done=declined");
+        }
+        const proof = (await getForm()).get("proof")?.trim() || "";
+        pending = findRequest(Date.now());
+        if (!pending || !db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now())) return notFound();
+        limit("handover-check",email,25,3600000,now);
+        if (!/^[A-Za-z\d_-]{12}$/.test(proof) || !equals(pending.proof,digest(proof))) {
+          return html("核对交接",view.handoverProof(pending,"交接码不匹配。请向家人核对后再试。"),400);
+        }
+        if (action==="verify") return html("确认交接",view.handover(pending,proof));
+        db.transaction(()=>{
+          if (!findRequest(Date.now())) throw new InputError("这份交接请求已经失效。",409);
+          if (db.get("SELECT count(*) n FROM spaces WHERE owner=?",email).n>=30) {
+            throw new InputError("你的账号已管理 30 个空间，暂时无法接手。",409);
+          }
+          if (!db.run("UPDATE spaces SET owner=? WHERE id=? AND owner=?",email,pending.space,pending.sender).changes) {
+            throw new InputError("这份交接请求已经失效。",409);
+          }
+          db.run("DELETE FROM invites WHERE space=?",pending.space);
+          db.run("DELETE FROM handovers WHERE id=?",transferId);
+        });
+        return go("/spaces/"+pending.space+"/edit?done=taken#handover");
+      }
       if (path === "/spaces" || path === "/spaces/new") {
         if (!email) return go(path.endsWith("/new") ? "/login?next=create" : "/login");
         if (method !== "POST" && path === "/spaces") {
           const msg = status();
-          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg));
+          const incoming = db.all("SELECT h.id,h.expires FROM handovers h JOIN spaces s ON s.id=h.space AND s.owner=h.sender WHERE h.recipient=? AND h.expires>? ORDER BY h.expires",email,now);
+          return html("我的纪念空间",view.dashboard(db.all("SELECT * FROM spaces WHERE owner=? ORDER BY created DESC",email),email,msg,incoming));
         }
         if (method !== "POST") return html("创建空间",view.create());
         if (path !== "/spaces") return notFound();
@@ -237,9 +276,18 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       const manage = path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
       if (manage) {
         const [,id,action] = manage;
-        const s = spaceById(id);
+        let s = spaceById(id);
         if (!s || s.owner!==email) return notFound();
         const edit = "/spaces/"+id+"/edit";
+        function stillOwner() {
+          s = spaceById(id);
+          return s?.owner===email && Boolean(db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now()));
+        }
+        async function ownerForm() {
+          const data = await getForm();
+          if (!stillOwner()) throw new InputError("管理权限已改变，请返回我的空间。",403);
+          return data;
+        }
         if (method !== "POST") {
           if (action==="edit") return management(s);
           if (action!=="export") return notFound();
@@ -258,14 +306,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
           return res.end(zip);
         }
-        renderError = (err) => management(s,{error:err.message,draft:action==="edit"?{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)}:undefined},err.status);
+        renderError = (err) => stillOwner() ? management(s,{error:err.message,draft:action==="edit"?{name:bounded(form,"name",40),years:bounded(form,"years",30),story:bounded(form,"story",5000)}:undefined},err.status) : notFound();
         if (action==="edit") {
-          const value = choose(await getForm());
+          const value = choose(await ownerForm());
           db.run("UPDATE spaces SET name=?,years=?,story=? WHERE id=?",value.name,value.years,value.story,id);
           return go(edit+"?done=saved#details");
         }
         if (action==="visibility") {
-          const data = await getForm();
+          const data = await ownerForm();
           const value = data.get("visibility");
           if (!["private","public"].includes(value)) throw new InputError("请选择私密或公开。");
           if (value==="public") {
@@ -280,7 +328,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return go(edit+"?done=access#sharing");
         }
         if (action==="invites") {
-          const label = field(await getForm(),"label",{max:40,label:"邀请备注"});
+          const label = field(await ownerForm(),"label",{max:40,label:"邀请备注"});
           if (db.get("SELECT 1 FROM restrictions WHERE space=?",id)) throw new InputError("此空间暂时停止分享。如有疑问，请联系念归。",403);
           if (db.get("SELECT count(*) n FROM invites WHERE space=? AND expires>?",id,now).n>=20) throw new InputError("最多保留 20 条有效邀请，请先撤销不需要的链接。");
           const raw = token();
@@ -314,7 +362,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             clean = await image.rotate().resize(1600,1600,{fit:"inside",withoutEnlargement:true}).webp({quality:82}).timeout({seconds:8}).toBuffer();
           } catch { throw new InputError("无法处理这张照片。请选择 JPG、PNG 或 WebP 格式的有效照片。"); }
           finally { conversions--; }
-          if (!spaceById(id)) return notFound();
+          if (!stillOwner()) return notFound();
           if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
           db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,clean,now,nPhotos()===0?1:0);
           return go(edit+"?done=photo#photos");
@@ -333,11 +381,30 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           return go(edit+"?done="+(mod[2]==="approve"?"accepted":"moderated")+"#moderation");
         }
         if (action==="delete") {
-          if ((await getForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
+          if ((await ownerForm()).get("confirm")?.trim()!==s.name) throw new InputError("空间名称不一致，没有删除任何内容。");
           if (!db.run("DELETE FROM spaces WHERE id=? AND owner=? AND name=?",id,email,s.name).changes) {
             throw new InputError("空间信息有更新，请重新打开管理页面再试。",409);
           }
           return go("/spaces?done=deleted");
+        }
+        if (action==="handover") {
+          const recipient = emailField(await ownerForm());
+          if (recipient===email) throw new InputError("请填写另一位亲友的邮箱。");
+          if (db.get("SELECT 1 FROM handovers WHERE space=? AND expires>?",id,now)) {
+            throw new InputError("这个空间已发出一份交接请求。请先等待确认，或取消原请求。",409);
+          }
+          limit("handover-sender",email,10,dayMs,now);
+          limit("handover-recipient",recipient,10,dayMs,now);
+          const proof = token(9);
+          db.transaction(()=>{
+            db.run("DELETE FROM handovers WHERE space=?",id);
+            db.run("INSERT INTO handovers VALUES(?,?,?,?,?,?)",token(12),id,email,recipient,now+7*dayMs,digest(proof));
+          });
+          return management(s,{handoverProof:proof,status:feedback.handover},201);
+        }
+        if (action==="handover/cancel") {
+          db.run("DELETE FROM handovers WHERE space=? AND sender=?",id,email);
+          return go(edit+"?done=cancelled#handover");
         }
         return notFound();
       }
