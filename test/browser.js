@@ -47,7 +47,7 @@ async function open(t,{webOrigin}={}) {
   const useWebkit = process.env.BROWSER_ENGINE==="webkit";
   const browser = useWebkit
     ? await webkit.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true,timeout:10000})
-    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",headless:true,timeout:10000});
+    : await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome",args:["--no-proxy-server"],headless:true,timeout:10000});
   t.after(()=>browser.close());
   function dropNextPostReply(path) {
     return new Promise(resolve=>{
@@ -1381,8 +1381,8 @@ test("a visitor on mobile can move between a long album, photo feedback and the 
 test("static Pages signs in across origins and creates a private memorial",{timeout:30000,skip:slowMobile},async t=>{
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
-  const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/app.js":"app.js",
-    "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js",
+  const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
+    "/pages-start.js":"pages-start.js","/pages-directory.js":"pages-directory.js","/pages-invite.js":"pages-invite.js","/pages-reading.js":"pages-reading.js",
     "/styles.css":"styles.css","/assets/archive-table.webp":"assets/archive-table.webp"};
   const website=httpServer(async(req,res)=>{
     requestsToPages.push(req.url);
@@ -1396,7 +1396,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
       res.end(content);
     } catch {res.writeHead(500); res.end();}
   });
-  website.listen(0,"127.0.0.1");
+  website.listen(Number(process.env.BROWSER_PAGES_PORT||0),"127.0.0.1");
   await once(website,"listening");
   t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
   const webOrigin="http://127.0.0.1:"+website.address().port;
@@ -1420,9 +1420,14 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"保存私密空间"}).click();
   await page.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
   assert.equal(new URL(page.url()).origin,origin);
-  const outsider=await browser.newPage();
+  const outsider=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const memorial=page.url().replace("/spaces/","/m/").split("/edit")[0];
+  const id=new URL(memorial).pathname.split("/").at(-1), reading=webOrigin+"/remember/#"+id;
+  const sample=await readFile(new URL("../public/assets/windowsill-small.webp",import.meta.url));
   assert.equal((await outsider.goto(memorial)).status(),404);
+  await outsider.goto(reading);
+  await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
+  assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   const invite=token(), inviteId=token(12);
   const db=openStore(dbPath), collaboratorSpace=token(12);
   try {
@@ -1432,7 +1437,12 @@ test("static Pages signs in across origins and creates a private memorial",{time
       db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",id,account,name,years,"不应出现在目录的正文",now);
     }
     db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),collaboratorSpace,owner,recipient,now,now+600000,"unused",now);
-    db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(invite),new URL(memorial).pathname.split("/").at(-1),now+600000,"合成静态邀请");
+    db.run("UPDATE spaces SET story=? WHERE id=?","每次路过窗台，都想起她种的花。",id);
+    db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",token(12),id,"一张合成窗台照片",sample,now);
+    for (const [body,approved] of [["已经审核的合成回忆",1],["不应展示的合成回忆",0]]) {
+      db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
+    }
+    db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(invite),id,now+600000,"合成静态邀请");
   } finally {db.close();}
   const observed=[];
   outsider.on("request",request=>observed.push(request.url()));
@@ -1446,9 +1456,28 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkAccessibility(outsider);
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
   await outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  assert.equal(outsider.url(),reading);
+  await outsider.getByText("每次路过窗台，都想起她种的花。",{exact:true}).waitFor();
+  await outsider.getByText("已经审核的合成回忆",{exact:true}).waitFor();
+  assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
+  await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading img")].length===2&&
+    [...document.querySelectorAll(".pages-reading img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
+  assert.equal(await outsider.getByRole("link",{name:"去点灯或写回忆"}).getAttribute("href"),memorial+"#remember");
+  assert.ok(requestsToPages.every(path=>!path.includes(id)));
+  await outsider.getByRole("link",{name:"跳到主要内容"}).focus();
+  await outsider.keyboard.press("Enter");
+  assert.equal(outsider.url(),reading);
+  assert.equal(await outsider.evaluate(()=>document.activeElement.id),"main");
+  await checkLayout(outsider);
+  await checkLargeText(outsider,"Pages reading");
+  await checkAccessibility(outsider);
   const revoked=openStore(dbPath);
   try { revoked.run("DELETE FROM invites WHERE id=?",inviteId); }
   finally {revoked.close();}
+  await outsider.reload();
+  await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
+  assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  assert.equal(await outsider.locator(".pages-reading img").count(),0);
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();
   assert.equal(await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).isVisible(),false);

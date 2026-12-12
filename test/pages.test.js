@@ -56,4 +56,10 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.match(invitation,/<meta name="referrer" content="no-referrer">/);
   assert.match(invitation,/name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(invitation,/\/i\/[A-Za-z\d_-]{32}|href="\/m\//);
+  const reading=await readFile(join(output,"remember/index.html"),"utf8");
+  assert.match(reading,/<div data-reading-content hidden><\/div>/);
+  assert.match(reading,/name="robots" content="noindex, nofollow"/);
+  assert.ok(reading.includes("img-src 'self' blob:; connect-src "+appHost));
+  assert.ok(!invitation.includes("blob:"));
+  assert.match(await readFile(join(output,"robots.txt"),"utf8"),/Disallow: \/remember\//);
 });

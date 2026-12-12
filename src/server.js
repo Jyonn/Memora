@@ -168,7 +168,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
     const now = Date.now();
     const url = new URL(origin + (req.url?.startsWith("/") ? req.url : "/"));
     const api = url.pathname.startsWith("/api/v1/");
-    const route = Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
+    const reading = url.pathname.match(/^\/api\/v1\/memorials\/([A-Za-z\d_-]{16})(?:\/photos\/([A-Za-z\d_-]{16}))?$/);
+    const route = reading?["GET","/api/memorial-reading"]:Object.hasOwn(apiRoutes,url.pathname)?apiRoutes[url.pathname]:null;
     const path = route?.[1] || url.pathname;
     const method = req.method;
     const current = cookies(req.headers.cookie);
@@ -384,6 +385,23 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
       }
       if (session) email = db.get("SELECT email FROM sessions WHERE digest=? AND expires>?",digest(session),now)?.email || "";
       if (email && !enrolled(email)) email = "";
+      if (reading) {
+        res.setHeader("Referrer-Policy","no-referrer");
+        const [,id,photoId]=reading, s=spaceById(id);
+        if (!accessible(s)) return apiReply(404,{error:"现在无法打开纪念空间。请重新打开亲友发来的邀请。"});
+        if (photoId) {
+          const photo=db.get("SELECT coalesce(t.image,p.image) AS image FROM photos p LEFT JOIN photo_previews t ON t.photo=p.id WHERE p.id=? AND p.space=?",photoId,id);
+          if (!photo) return apiReply(404,{error:"照片暂时无法打开。"});
+          res.writeHead(200,{"Content-Type":"image/webp","Content-Length":photo.image.length});
+          return res.end(photo.image);
+        }
+        const photos=listPhotos(id);
+        const summary=({id,caption,description})=>({id,caption,description});
+        const cover=photos.find(photo=>photo.cover);
+        return apiReply(200,{name:s.name,years:s.years,story:s.story,visibility:pilot?"private":s.visibility,photoCount:photos.length,
+          cover:cover?summary(cover):null,photos:photos.slice(0,view.memorialAlbumPreviewSize).map(summary),
+          memories:db.all("SELECT author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT 3",id)});
+      }
       if (path==="/api/invites/visit" && api) {
         res.setHeader("Referrer-Policy","no-referrer");
         const data=await getForm(), operation=data.get("operation"), time=Date.now();
@@ -400,7 +418,8 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, secret, sendC
         if (!browser||!db.get("SELECT 1 FROM grants WHERE visitor=? AND invite=?",browser,invite.id)) {
           return apiReply(409,{error:"这个浏览器还没有保留访问权限。"});
         }
-        return apiReply(200,{location:"/m/"+invite.space});
+        const target=spaceById(invite.space);
+        return apiReply(200,{location:"/m/"+invite.space,privateReading:Boolean(target&&(pilot||target.visibility==="private"))});
       }
       if (path==="/api/session" && api) {
         if (email) return apiReply(200,{authenticated:true});

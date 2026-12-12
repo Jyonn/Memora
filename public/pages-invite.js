@@ -73,7 +73,7 @@ if (visit) {
       if (next.status!==200 || !/^\/m\/[A-Za-z\d_-]{16}$/.test(target||"")) throw new Error("Invalid memorial destination");
       // Do not retain the secret in the entry page's history after admission.
       history.replaceState(null,"",location.pathname);
-      location.replace(api+target);
+      location.replace(next.payload.privateReading?"/remember/#"+target.slice(3):api+target);
     } catch {
       if (current===revision) fail("暂时无法打开。可在此浏览器重试，或改用原邀请入口。",{retry:true});
     } finally {enter.disabled=false;}

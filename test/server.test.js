@@ -73,7 +73,10 @@ test("the separate web origin can sign in and create a private space with the ex
 
 test("Pages invite preview does not disclose the memorial and acceptance binds the existing visitor cookie",async t=>{
   const webOrigin="https://www.example.org";
-  const {client,outbox}=await setup(t,{webOrigin});
+  const dir=await mkdtemp(join(tmpdir(),"memora-reading-"));
+  const dbPath=join(dir,"memora.sqlite");
+  const {client,outbox,url}=await setup(t,{webOrigin,dbPath});
+  t.after(()=>rm(dir,{recursive:true,force:true}));
   const owner=client(), guest=client(), unclaimed=client(), email=addresses[0];
   await owner("/login/send",{email});
   responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
@@ -81,6 +84,20 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   const read=base.replace("/spaces/","/m/"), issued=(await (await issueInvite(owner,base)).text());
   const invitation=issued.match(/value="https:\/\/memora\.example\.org\/i\/([A-Za-z\d_-]{32})"/)[1];
   const revoke=issued.match(/href="([^"]+\/revoke)"/)[1];
+  const id=read.split("/").at(-1), photo=token(12), unrelated=token(12), foreignPhoto=token(12);
+  const webp=await sharp({create:{width:4,height:4,channels:3,background:"#902000"}}).webp().toBuffer();
+  const db=openStore(dbPath);
+  try {
+    db.run("UPDATE spaces SET story=? WHERE id=?","不透露的合成生平",id);
+    db.run("INSERT INTO spaces(id,owner,name,years,story,visibility,created) VALUES(?,?,?,?,?,'private',?)",unrelated,email,"其他家庭","","",1);
+    for (const [photoId,space] of [[photo,id],[foreignPhoto,unrelated]]) {
+      db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",photoId,space,"合成照片",webp,1);
+    }
+    for (const [body,approved] of [["允许展示的回忆",1],["尚未审核的回忆",0]]) {
+      db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,1)",token(12),id,"验收亲友",body,approved);
+    }
+  } finally {db.close();}
+  const query=(suffix="",cookie="",source=webOrigin)=>fetch(url+"/api/v1/memorials/"+id+suffix,{headers:{Origin:source,Cookie:cookie}});
   const visit=(viewer,operation,source=webOrigin,raw=invitation)=>viewer("/api/v1/invites/visit",{operation,invitation:raw},{source});
   responseCode(await visit(guest,"accept","https://unrelated.example.org"),403);
   const preview=await visit(guest,"preview");
@@ -88,13 +105,35 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
   assert.deepEqual(preview.headers.getSetCookie(),[]);
   assert.deepEqual(await preview.json(),{available:true});
   responseCode(await guest(read),404);
+  const invisible=await query();
+  responseCode(invisible,404);
+  assert.doesNotMatch(await invisible.text(),/不透露|允许展示/);
+  responseCode(await query("/photos/"+photo),404);
   responseCode(await visit(unclaimed,"continue"),409);
   const accepted=await visit(guest,"accept");
   assert.deepEqual(await accepted.json(),{accepted:true});
   assert.match(accepted.headers.getSetCookie()[0],/^__Host-memora_visitor=.*HttpOnly; SameSite=Lax; Secure$/);
+  const cookie=accepted.headers.getSetCookie()[0].split(";")[0];
   responseCode(await visit(unclaimed,"continue"),409);
-  assert.deepEqual(await (await visit(guest,"continue")).json(),{location:read});
+  assert.deepEqual(await (await visit(guest,"continue")).json(),{location:read,privateReading:true});
   responseCode(await guest(read),200);
+  const allowed=await query("",cookie);
+  responseCode(allowed,200);
+  assert.equal(allowed.headers.get("cache-control"),"no-store");
+  assert.equal(allowed.headers.get("access-control-allow-origin"),webOrigin);
+  const reading=await allowed.json();
+  assert.equal(reading.name,"不透露的合成姓名");
+  assert.equal(reading.story,"不透露的合成生平");
+  assert.equal(reading.visibility,"private");
+  assert.deepEqual(reading.cover,{id:photo,caption:"合成照片",description:""});
+  assert.deepEqual(reading.photos,[reading.cover]);
+  assert.deepEqual(reading.memories,[{author:"验收亲友",body:"允许展示的回忆",created:1}]);
+  const picture=await query("/photos/"+photo,cookie);
+  assert.equal(picture.headers.get("content-type"),"image/webp");
+  assert.equal(picture.headers.get("cache-control"),"no-store");
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()),webp);
+  responseCode(await query("/photos/"+foreignPhoto,cookie),404);
+  responseCode(await query("",cookie,"https://unrelated.example.org"),403);
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   for (const operation of ["preview","accept","continue"]) {
     const denied=await visit(guest,operation);
@@ -102,6 +141,8 @@ test("Pages invite preview does not disclose the memorial and acceptance binds t
     assert.doesNotMatch(await denied.text(),/不透露|\/m\//);
   }
   responseCode(await guest(read),404);
+  responseCode(await query("",cookie),404);
+  responseCode(await query("/photos/"+photo,cookie),404);
 });
 
 export async function setup(t, options = {}) {

@@ -271,6 +271,12 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .cover-review .intro { margin-block: .5rem 1.1rem; }
 .cover-sample { padding: clamp(.8rem,3.5vw,2rem); background: var(--ivory); border: 1px solid var(--line); }
 .cover-review > .page-actions { margin-top: 1rem; }
+.pages-reading [data-reading-content] { max-width: 55rem; }
+.pages-reading .memorial-print { margin-top: 1.2rem; }
+.pages-reading .memorial-section { margin-block: 1.5rem; }
+.pages-reading .reading-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pages-reading .reading-print { padding: .35rem; border: 1px solid var(--line); background: var(--ivory); }
+.pages-reading :is(.entry-list,.photo-grid) + .button { margin-top: .85rem; }
 .folio { display: grid; grid-template-columns: minmax(9rem, .27fr) minmax(0,1fr); gap: clamp(1.7rem,4.5vw,4rem); margin-top: clamp(1.55rem,3.2vw,2.8rem); }
 .folio-index { position: sticky; top: 1.25rem; align-self: start; border-right: 1px solid var(--line); padding-block: .25rem .3rem; }
 .folio-index p { margin: 0 0 .4rem .7rem; font: 700 1.33rem/1.35 var(--display); }
