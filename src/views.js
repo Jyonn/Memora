@@ -134,6 +134,7 @@ export function pagesStory(api) {
 export function pagesSharing(api) {
   return page("亲友邀请","邀请亲友","准备好了，就把这份邀请发给信任的亲友。受邀的人不用注册。",
     '<div data-pages-sharing data-api="'+h(api)+'"><p class="quiet" role="status" data-invite-progress></p><p class="notice error" role="alert" tabindex="-1" hidden data-invite-problem></p>'+
+    '<button class="button outline" type="button" hidden data-recheck-invites>重新核对邀请</button>'+
     '<section hidden data-share-space><h2 data-share-name></h2><p class="quiet" hidden data-public-hint>这个空间已公开。撤销邀请不会关闭公开地址；修改可见范围请打开完整权限管理。</p>'+
     '<section class="invite-result share-ready" hidden data-share-result><h3 tabindex="-1">可发给亲友的邀请</h3><p class="quiet" data-share-expiry></p>'+
     '<label class="field"><span>邀请链接</span><input readonly spellcheck="false" autocomplete="off" id="pages-share-address"></label><div class="page-actions" data-share-tools>'+

@@ -9,9 +9,11 @@ if (workspace) {
   const renewal=workspace.querySelector("[data-renew-expiry]");
   const compose=form.querySelector('[type="submit"]'), composeLabel=compose.querySelector("[data-compose-action]");
   const note=form.querySelector("[data-compose-note]"), newInvitation=form.querySelector("[data-new-invitation]");
+  const recheckButton=workspace.querySelector("[data-recheck-invites]");
   const expiry=new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"});
   const idPattern=/^[A-Za-z\d_-]{16}$/;
   let id,ticket,attempt,active,shown,controller,counter=0;
+  let visibilityEpoch=0, needsCheck=false, queuedCheck=false;
   function node(tag,text,style) {
     const item=document.createElement(tag);
     if (text!==undefined) item.textContent=text;
@@ -36,6 +38,8 @@ if (workspace) {
     controller?.abort();
     ticket=undefined;
     attempt=undefined;
+    needsCheck=queuedCheck=false;
+    recheckButton.hidden=true;
     hideLink();
     main.hidden=fallback.hidden=true;
     fallback.removeAttribute("href");
@@ -71,15 +75,17 @@ if (workspace) {
     error.hidden=false;
     error.focus();
   }
-  function show(invite) {
+  function show(invite,visibility) {
     const target=new URL(invite.address);
     if (target.origin!==api||!/^\/i\/[A-Za-z\d_-]{32}$/.test(target.pathname)||target.search||target.hash||!idPattern.test(invite.id)) throw new Error("Invalid invitation");
     hideLink();
+    if (document.hidden||visibility!==visibilityEpoch||needsCheck) return false;
     shown=invite.id;
     address.value=target.href;
     ready.querySelector("[data-share-expiry]").textContent="有效至 "+expiry.format(invite.expires)+"（北京时间）。可转发给信任的亲友。";
     ready.hidden=false;
     ready.querySelector("h3").focus();
+    return true;
   }
   function draw({invites,expired:old=[]}) {
     list.replaceChildren();
@@ -91,11 +97,10 @@ if (workspace) {
       if (!idPattern.test(invite.id)) continue;
       const item=node("li"), caption=node("div"), actions=node("div",undefined,"page-actions"), label=invite.label||"未命名邀请";
       caption.append(node("strong",label),node("p","有效至 "+expiry.format(invite.expires)+"（北京时间）","quiet"));
-      if (invite.reusable) actions.append(button("再次分享",()=>run("正在取回这条邀请。",async current=>{
+      if (invite.reusable) actions.append(button("再次分享",()=>run("正在取回这条邀请。",async (current,visibility)=>{
         const data=await request("/"+invite.id+"/show",new URLSearchParams());
         if (current!==counter) return;
-        show(data.invite);
-        status.textContent="已打开原邀请，未延长有效期。";
+        if (show(data.invite,visibility)) status.textContent="已打开原邀请，未延长有效期。";
       })));
       const confirm=node("details",undefined,"manage-fold"), wording=node("p","此链接及已用它进入的浏览器都会失去访问权限。其他邀请不受影响。","quiet");
       confirm.append(node("summary","撤销这条邀请"),wording,button("确认撤销",()=>run("正在撤销邀请。",async current=>{
@@ -134,12 +139,11 @@ if (workspace) {
         const payload=new URLSearchParams(new FormData(form));
         payload.set("confirm","yes");
         payload.set("invite_ticket",ticket);
-        run("正在续发邀请。",async current=>{
+        run("正在续发邀请。",async (current,visibility)=>{
           const data=await request("/"+invite.id+"/renew",payload);
           if (current!==counter) return;
           draw(data);
-          show(data.invite);
-          status.textContent="新邀请已就绪。旧链接仍然无效。";
+          status.textContent=show(data.invite,visibility)?"新邀请已就绪。旧链接仍然无效。":"续发已确认。请从有效邀请重新打开链接。";
         });
       });
       confirm.append(summary,form);
@@ -162,14 +166,19 @@ if (workspace) {
     error.hidden=true;
     status.textContent=message;
     setBusy(true);
-    try {await work(current);}
+    try {await work(current,visibilityEpoch);}
     catch (cause) {
       if (current!==counter) return;
       if (cause.status===401||(checking&&cause.status===404)) clear();
       else if (cause.status===404) hideLink();
       const message=onError?.(cause);
       fail(message||(cause.message&&cause.status?cause.message:"没收到确认。可以原样重试，或打开完整权限管理核对。"));
-    } finally {if (current===counter) setBusy(false);}
+    } finally {
+      if (current===counter) {
+        setBusy(false);
+        if (queuedCheck&&!document.hidden) refresh({returning:true});
+      }
+    }
   }
   function load() {
     clear();
@@ -179,7 +188,7 @@ if (workspace) {
     controller=new AbortController();
     fallback.href=api+"/spaces/"+id+"/edit?section=sharing";
     fallback.hidden=false;
-    run("正在核对邀请权限。",async current=>{
+    run("正在核对邀请权限。",async (current,visibility)=>{
       const data=await request("");
       if (current!==counter) return;
       ticket=data.ticket;
@@ -187,22 +196,34 @@ if (workspace) {
       publicHint.hidden=!data.public;
       draw(data);
       status.textContent="";
-      main.hidden=false;
-    });
+      if (visibility===visibilityEpoch&&!document.hidden) {main.hidden=false;needsCheck=false;}
+      else needsCheck=true;
+    },undefined,{checking:true});
   }
-  function refresh() {
-    run("正在刷新有效邀请。",async current=>{
+  function refresh({returning=false,moveFocus=false}={}) {
+    if (active||document.hidden) return;
+    queuedCheck=false;
+    recheckButton.hidden=true;
+    run(returning?"正在重新核对邀请。":"正在刷新有效邀请。",async (current,visibility)=>{
       const data=await request("");
-      if (current!==counter) return;
+      if (current!==counter||visibility!==visibilityEpoch||document.hidden) return;
       if (!attempt) ticket=data.ticket;
       if (attempt?.phase==="review") attempt.nextTicket=data.ticket;
       title.textContent=data.name;
       publicHint.hidden=!data.public;
       draw(data);
-      status.textContent="已刷新有效邀请，没有生成新链接。";
+      needsCheck=false;
+      main.hidden=false;
+      status.textContent=returning?"已重新核对。要转发，请从有效邀请打开链接。":"已刷新有效邀请，没有生成新链接。";
       status.tabIndex=-1;
-      status.focus();
-    },cause=>!cause.status||cause.status>=500?"暂时无法刷新列表。原表单没有改动，可以再试。":null,{checking:true});
+      if (!returning||moveFocus) status.focus();
+    },cause=>{
+      if (needsCheck) {
+        recheckButton.hidden=false;
+        return "暂时无法核对邀请。为避免发出已失效的链接，核对成功后才会显示有效邀请。";
+      }
+      return !cause.status||cause.status>=500?"暂时无法刷新列表。原表单没有改动，可以再试。":null;
+    },{checking:true});
   }
   form.addEventListener("submit",event=>{
     event.preventDefault();
@@ -213,15 +234,15 @@ if (workspace) {
       attempt={body};
       hideLink();
     }
-    run("正在生成邀请。",async current=>{
+    run("正在生成邀请。",async (current,visibility)=>{
       const data=await request("/create",attempt.body);
       if (current!==counter) return;
       draw(data);
-      show(data.invite);
+      const revealed=show(data.invite,visibility);
       ticket=data.ticket;
       attempt=undefined;
       form.elements.label.value="";
-      status.textContent="邀请链接已就绪。";
+      status.textContent=revealed?"邀请链接已就绪。":"生成已确认。请从有效邀请重新打开链接。";
     },cause=>{
       if (!attempt) return;
       if (cause.status===409) attempt.phase="review";
@@ -231,7 +252,8 @@ if (workspace) {
       } else attempt=undefined;
     });
   });
-  workspace.querySelector("[data-refresh-invites]").addEventListener("click",refresh);
+  workspace.querySelector("[data-refresh-invites]").addEventListener("click",()=>refresh());
+  recheckButton.addEventListener("click",()=>refresh({returning:true,moveFocus:true}));
   newInvitation.addEventListener("click",()=>{
     if (active||!attempt?.nextTicket) return;
     ticket=attempt.nextTicket;
@@ -246,6 +268,20 @@ if (workspace) {
   window.addEventListener("hashchange",load);
   window.addEventListener("pagehide",clear);
   window.addEventListener("pageshow",event=>{if (event.persisted) load();});
+  document.addEventListener("visibilitychange",()=>{
+    if (!controller||controller.signal.aborted) return;
+    if (document.hidden) {
+      visibilityEpoch++;
+      needsCheck=true;
+      main.hidden=recheckButton.hidden=true;
+      error.hidden=true;
+      status.textContent="";
+      hideLink();
+    } else if (needsCheck) {
+      queuedCheck=true;
+      refresh({returning:true});
+    }
+  });
   document.addEventListener("memora-browser-cleared",()=>{clear();location.replace("/");});
   load();
 }
