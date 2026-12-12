@@ -1257,8 +1257,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
           const loaded = stored && url.searchParams.get("draft")==="open" ? stored : null;
           const expires = Date.now()+dayMs, nonce = token(12);
           const ticket = [expires,nonce,creationProof(secret,["create-ticket-v1",session,expires,nonce])].join(".");
-          if (api) return apiReply(200,{ticket,hasDraft:Boolean(stored)});
-          return html("创建空间",view.create({stored,loaded,ticket,status:status(),...extra}),code);
+          const noBackup=policy?.backupDays===0;
+          if (api) return apiReply(200,{ticket,hasDraft:Boolean(stored),...(noBackup?{noBackup}:{})});
+          return html("创建空间",view.create({stored,loaded,ticket,noBackup,status:status(),...extra}),code);
         }
         const createJson = path==="/spaces/create" && (api || req.headers.accept==="application/json");
         const draftJson = path==="/spaces/new/draft" && req.headers.accept==="application/json";

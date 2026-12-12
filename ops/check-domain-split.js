@@ -62,7 +62,8 @@ export async function checkSplit({dns,fetchPage,opening=false,release}, report=c
       if (reply.status!==200) return false;
       const markup=await reply.text();
       const retention=markup.match(/data-backup-retention="([1-9]\d{0,2})"/);
-      return /data-service-operator>[^<]+<\/dd>/.test(markup)&&/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(markup)&&Boolean(retention&&Number(retention[1])<=365);
+      const noBackup=markup.includes('data-backup-retention="0">念归不提供自动备份。服务器故障可能导致资料永久丢失');
+      return /data-service-operator>[^<]+<\/dd>/.test(markup)&&/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(markup)&&(noBackup||Boolean(retention&&Number(retention[1])<=365));
     });
     const api=(path,options)=>fetchPage(appHost+"/api/v1/"+path,options);
     const privateReply=reply=>reply.headers.get("cache-control")==="no-store"&&!reply.headers.has("set-cookie");

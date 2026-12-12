@@ -173,7 +173,8 @@ try {
   assert.ok(/data-service-operator>[^<]+<\/dd>/.test(disclosure),"Missing the public service operator");
   assert.ok(/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(disclosure),"Missing an operator contact");
   const retention = disclosure.match(/data-backup-retention="([1-9]\d{0,2})"/);
-  assert.ok(retention && Number(retention[1])<=365,"Missing a disclosed backup retention ceiling");
+  const noBackup=disclosure.includes('data-backup-retention="0">念归不提供自动备份。服务器故障可能导致资料永久丢失');
+  assert.ok(noBackup || (retention && Number(retention[1])<=365),"Missing backup policy disclosure");
 
   for (const path of ["/m/__not_a_space___","/i/________________________________","/spaces/__not_a_space___/preview"]) {
     const unknown = await get(path);

@@ -228,6 +228,7 @@ test("Frienden-only entry can sign in but cannot issue, redeem, or unlink via em
   const origin="https://api.example.org", webOrigin="https://www.example.org";
   let deliveries=0;
   const app=createApp({origin,webOrigin,secret:"test-only",friendenOnly:true,sendCode:()=>deliveries++,
+    support:"support@example.org",policy:{operator:"Synthetic operator",backupDays:0},
     frienden:{clientId:"memora",authorize:"https://frienden.example.org/oauth/authorize",api:"https://frienden-api.example.org",
       async fetch(url) {
         if (url.pathname.endsWith("/token")) return Response.json({access_token:"test-only-bearer-token",token_type:"Bearer",scope:"email"});
@@ -262,6 +263,11 @@ test("Frienden-only entry can sign in but cannot issue, redeem, or unlink via em
   const reply=await visit("/auth/frienden/callback?code=test_authorization_code&state="+state);
   assert.equal(reply.headers.get("location"),webOrigin+"/start/?next=create");
   assert.equal((await (await visit("/api/v1/session")).json()).authenticated,true);
+  assert.equal((await (await visit("/api/v1/spaces/new")).json()).noBackup,true);
+  assert.match(await (await visit("/spaces/new")).text(),/永久丢失/);
+  const privacy=await (await visit("/privacy")).text();
+  assert.match(privacy,/data-backup-retention="0">念归不提供自动备份。服务器故障可能导致资料永久丢失/);
+  assert.doesNotMatch(privacy,/加密备份最多保留/);
   const home=await (await visit("/spaces")).text();
   assert.match(home,/已绑定友间/);
   assert.doesNotMatch(home,/验证码|解除友间绑定/);

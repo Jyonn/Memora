@@ -22,7 +22,7 @@ const files = [
   "ops/tencent/memora.service", "ops/tencent/memora.nginx.conf", "ops/tencent/memora-backup-alert@.service",
   "ops/tencent/memora-backup-audit.service", "ops/tencent/memora-backup-audit.timer", "ops/tencent/memora-backup-prune.service",
   "ops/tencent/memora-backup-prune.timer", "ops/tencent/memora-backup.service", "ops/tencent/memora-backup.timer",
-  "ops/tencent/memora-deletion-check.service", "ops/tencent/memora-deletion-check.timer",
+  "ops/tencent/memora-deletion-check.service", "ops/tencent/memora-deletion-check.timer", "ops/tencent/single-copy.conf",
 ];
 
 export async function packageRelease({output, revision = "HEAD", cwd}) {

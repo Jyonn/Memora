@@ -80,7 +80,12 @@ export function runtimeConfig(env) {
       throw new Error("Set SERVICE_OPERATOR to the public name of the actual service operator.");
     }
     const retention = env.BACKUP_MAX_RETENTION_DAYS || "";
-    if (!/^[1-9]\d{0,2}$/.test(retention) || Number(retention)>365) throw new Error("Set BACKUP_MAX_RETENTION_DAYS to the verified maximum across all backup copies (1–365 days).");
+    if (env.BACKUP_MODE==="none") {
+      if (retention || env.BACKUP_RECIPIENT) throw new Error("BACKUP_MODE=none conflicts with a retention period or backup recipient.");
+    } else {
+      if (env.BACKUP_MODE) throw new Error("Unknown BACKUP_MODE.");
+      if (!/^[1-9]\d{0,2}$/.test(retention) || Number(retention)>365) throw new Error("Set BACKUP_MAX_RETENTION_DAYS to the verified maximum across all backup copies (1–365 days).");
+    }
     policy = {operator,backupDays:Number(retention)};
   }
   return {production,port,host,origin,webOrigin,webInviteReading,release,frienden,friendenOnly,support,policy,

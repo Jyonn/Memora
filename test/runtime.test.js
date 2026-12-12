@@ -29,6 +29,14 @@ test("only an explicitly enabled Frienden-only site may omit delivery credential
   assert.throws(()=>runtimeConfig({...noMail,SUPPORT_EMAIL:""}),/SUPPORT_EMAIL/);
 });
 
+test("single-copy operation is explicit and rejects conflicting retention claims",()=>{
+  const config={...production,BACKUP_MODE:"none",BACKUP_MAX_RETENTION_DAYS:""};
+  assert.equal(runtimeConfig(config).policy.backupDays,0);
+  assert.throws(()=>runtimeConfig({...config,BACKUP_RECIPIENT:"unexpected"}),/conflicts/);
+  assert.throws(()=>runtimeConfig({...production,BACKUP_MODE:"none"}),/conflicts/);
+  assert.throws(()=>runtimeConfig({...config,BACKUP_MODE:"no"}),/BACKUP_MODE/);
+});
+
 test("production config rejects invalid settings without echoing the supplied values",()=>{
   const cases = [
     [{HOST:"0.0.0.0"},/HOST/], [{PORT:"65536"},/PORT/],

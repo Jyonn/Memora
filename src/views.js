@@ -24,7 +24,8 @@ const hidden = (name,value) => '<input type="hidden" name="'+name+'" value="'+h(
 const notice = (message, type = "info") => message ? '<p tabindex="-1" class="notice '+type+'" role="'+(type === "error" ? "alert" : "status")+'">'+h(message)+'</p>' : "";
 const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZone:"Asia/Shanghai"}).format(value);
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
-const archiveRetention = policy => policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
+const noBackupNotice = "念归不提供自动备份。服务器故障可能导致资料永久丢失，请保留原件，定期从「导出与删除」下载空间备份。";
+const archiveRetention = policy => policy?.backupDays===0 ? noBackupNotice : policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
 export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice, holding} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
@@ -94,6 +95,7 @@ export function pagesStart(api) {
     '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
     '<form class="stack creation-form" autocomplete="off" hidden data-step="create">'+nameField({})+
+    '<p class="quiet" hidden data-no-backup>'+noBackupNotice+'</p>'+
     '<p class="quiet" id="creation-recovery" hidden data-creation-recovery></p><div class="page-actions">'+button('<span data-create-submit>保存私密空间</span>',"primary","arrow")+
     '<button class="button outline" type="button" hidden data-check-creation>核对保存结果</button><a class="button quiet-button" href="/spaces/" target="_blank" rel="noopener" hidden data-review-directory>在新标签页核对空间</a></div>'+
     '<aside class="draft-note" aria-label="私人草稿" hidden data-start-draft><p class="quiet" data-draft-summary></p><div class="page-actions"><button class="button outline" type="button" data-open-draft>继续私人草稿</button>'+
@@ -317,7 +319,7 @@ function privateDraftFeedback() {
     '<p class="quiet" role="status" data-private-draft-status></p>';
 }
 
-export function create({stored,loaded,status,error,entered,current,missing,ticket} = {}) {
+export function create({stored,loaded,status,error,entered,current,missing,ticket,noBackup} = {}) {
   const values = entered || loaded || {};
   const draftPath="/spaces/new/draft";
   return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
@@ -325,6 +327,7 @@ export function create({stored,loaded,status,error,entered,current,missing,ticke
     (current?draftComparison(current):"")+
     form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",values.version??"")+
       hidden("reviewed_draft",current?.version??"")+privateDraftFeedback()+nameField(values)+
+      (noBackup?'<p class="quiet">'+noBackupNotice+'</p>':"")+
       '<p class="notice error" role="alert" tabindex="-1" hidden data-create-error></p><div class="page-actions">'+
       button("保存私密空间","primary","arrow")+link("/spaces","返回","quiet-button")+
       '<a class="button outline" href="/spaces" target="_blank" rel="noopener" hidden data-create-review>在新标签页核对</a></div><p class="quiet" role="status" data-create-status></p>'+
@@ -631,7 +634,7 @@ export function confirmSpaceDeletion(s,counts,policy,expires,proof,error) {
   const base = "/spaces/"+s.id;
   return page("导出与删除","删除「"+h(s.name)+"」？","删除后，纪念页、照片链接和所有邀请立即失效。没有恢复期。",
     notice(error,"error")+'<div class="prose"><p>这会删除空间正文、<strong>'+counts.photos+' 张照片</strong>、<strong>'+counts.published+' 段已展示回忆</strong>、<strong>'+counts.pending+' 段待审核回忆</strong>'+(counts.hidden?'和 <strong>'+counts.hidden+' 段暂停展示的回忆</strong>':'')+'。</p>'+
-    '<p class="quiet">念归会在后台清理资料。'+archiveRetention(policy)+'念归不会从中恢复已删除的空间。你或亲友事先保存的副本不会随之删除。</p></div>'+
+    '<p class="quiet">念归会在后台清理资料。'+(policy?.backupDays===0?"念归没有自动备份，删除后无法恢复。":archiveRetention(policy)+"念归不会从中恢复已删除的空间。")+'你或亲友事先保存的副本不会随之删除。</p></div>'+
     '<div class="page-actions">'+link(base+'/export',"先下载空间备份","outline","arrow")+'</div>'+
     form(base+'/delete',hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+input("输入纪念空间名称以确认","confirm","",'required maxlength="40" autocomplete="off"')+
       '<div class="page-actions">'+link(base+'/edit?section=data',"先不删除","outline","back")+button("删除空间（不可撤回）","danger-button")+'</div>','class="stack"'),"narrow");

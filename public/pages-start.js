@@ -96,6 +96,7 @@ if (root) {
     if (!/^\d{13}\.[A-Za-z\d_-]{16}\.[a-f0-9]{64}$/.test(reply.ticket||"")) throw new Error("Unexpected creation response");
     ticket=reply.ticket;
     hasDraft=reply.hasDraft===true;
+    create.querySelector("[data-no-backup]").hidden=reply.noBackup!==true;
     show("create",true);
     status.textContent="";
   }
