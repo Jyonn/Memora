@@ -151,12 +151,12 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.equal(signed.status,303);
   assert.match(signed.headers["set-cookie"][0],/^__Host-memora_session=.*HttpOnly; SameSite=Lax; Secure$/);
   assert.match(signed.headers["strict-transport-security"],/^max-age=/);
-  const created = await owner("/spaces",{name:"仅亲友可见"});
+  const created = await owner("/spaces",{name:"念归撤销验收"});
   const edit = created.headers.location.split("?")[0];
   const base = edit.replace(/\/edit$/,"");
   const path = base.replace("/spaces/","/m/");
   assert.equal((await stranger(path)).status,404);
-  if (nginx) {
+  {
     const boundary = "memora-proxy-fixture";
     const type = "multipart/form-data; boundary="+boundary;
     const png = await sharp({create:{width:16,height:16,channels:3,background:"#678"}}).png().toBuffer();
@@ -164,7 +164,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n`),
       png, Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
-    assert.equal((await owner(base+"/photos",Buffer.alloc(0),{headers:{"Content-Type":type,"Content-Length":26*1024*1024,Expect:"100-continue"}})).status,413);
+    if (nginx) assert.equal((await owner(base+"/photos",Buffer.alloc(0),{headers:{"Content-Type":type,"Content-Length":26*1024*1024,Expect:"100-continue"}})).status,413);
     assert.equal((await owner(base+"/photos",multipart,{headers:{"Content-Type":type}})).status,303);
   }
   const sharing = await owner(edit+"?section=sharing");
@@ -175,12 +175,12 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.equal(invite.status,200);
   const invitation = invite.body.match(/value="https:\/\/127\.0\.0\.1:\d+(\/i\/[A-Za-z\d_-]+)"/)[1];
   const revoke = invite.body.match(/href="([^"]+\/revoke)"/)[1];
-  assert.doesNotMatch((await guest(invitation)).body,/仅亲友可见/);
+  assert.doesNotMatch((await guest(invitation)).body,/念归撤销验收/);
   const admitted = await guest(invitation,{});
   assert.match(admitted.headers["set-cookie"][0],/^__Host-memora_visitor=.*HttpOnly; SameSite=Lax; Secure$/);
   assert.equal(admitted.headers.location,path);
   const privatePage = await guest(path);
-  assert.match(privatePage.body,/仅亲友可见/);
+  assert.match(privatePage.body,/念归撤销验收/);
   assert.equal(privatePage.headers["cache-control"],"no-store");
   assert.match(privatePage.headers["x-robots-tag"],/noindex/);
   const disclosure = await owner("/privacy");
@@ -188,7 +188,7 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.match(disclosure.body,/mailto:support@example.org/);
   const deleteForm = await owner(base+"/delete");
   assert.match(deleteForm.body,/加密备份最多保留 <strong>30 天<\/strong>/);
-  const media = nginx ? privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1] : null;
+  const media = privatePage.body.match(/src="(\/m\/[^"]+\/photo\/[^"]+)"/)[1];
   if (media) {
     assert.equal((await stranger(media)).status,404);
     const image = await guest(media);
@@ -206,7 +206,34 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.equal((await once(check,"close"))[0],0,report);
   assert.match(report,/disposable invitation preview checked/);
   assert.ok(!report.includes(invitation));
-  assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
+  async function checkRevocation(revokeDuringCheck) {
+    const child=spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-revocation-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+    const done=once(child,"close");
+    t.after(async()=>{if (child.exitCode===null) child.kill(); await done;});
+    let output="";
+    const ready=new Promise((resolve,reject)=>{
+      child.stdout.on("data",part=>{
+        output+=part;
+        if (output.includes("Synthetic visitor access verified.")) resolve();
+      });
+      child.stderr.on("data",part=>{output+=part;});
+      done.then(()=>reject(new Error("The probe exited before confirming visitor admission.")),reject);
+    });
+    child.stdin.write(origin+invitation+"\n");
+    await ready;
+    if (revokeDuringCheck) assert.equal((await owner(revoke,{confirm:"yes"})).status,303);
+    child.stdin.end("revoked\n");
+    const [code]=await done;
+    assert.ok(!output.includes(invitation) && !output.includes(media) && !output.includes(path));
+    assert.doesNotMatch(output,/__Host-memora_visitor|念归撤销验收/);
+    return {code,output};
+  }
+  const noRevocation = await checkRevocation(false);
+  assert.equal(noRevocation.code,1);
+  assert.match(noRevocation.output,/did not pass admission and revocation checks/);
+  const revokedAccess = await checkRevocation(true);
+  assert.equal(revokedAccess.code,0,revokedAccess.output);
+  assert.match(revokedAccess.output,/revoked for the original visitor/);
   assert.equal((await guest(path)).status,404);
   if (media) assert.equal((await guest(media)).status,404);
   const rejected = spawn(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[]),"--invite-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});

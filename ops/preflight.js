@@ -2,22 +2,39 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 const [raw,...flags] = process.argv.slice(2);
-if (!raw || flags.some(flag=>!["--pilot","--invite-stdin","--public-page-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin | --public-page-stdin]");
-const target = new URL(raw);
+if (!raw || flags.some(flag=>!["--pilot","--invite-stdin","--public-page-stdin","--invite-revocation-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin | --public-page-stdin | --invite-revocation-stdin]");
+let target;
+try { target = new URL(raw); }
+catch { throw new Error("Use the exact canonical HTTPS origin, with no path."); }
 if (target.protocol!=="https:" || target.origin!==raw) throw new Error("Use the exact canonical HTTPS origin, with no path.");
 const pilot = flags.includes("--pilot");
-const inviteProbe = flags.includes("--invite-stdin");
+const revokeProbe = flags.includes("--invite-revocation-stdin");
+const inviteProbe = flags.includes("--invite-stdin") || revokeProbe;
 const publicProbe = flags.includes("--public-page-stdin");
-if ((inviteProbe && publicProbe) || (pilot && publicProbe)) throw new Error("Choose one compatible, disposable preview probe.");
+if ((inviteProbe && publicProbe) || (pilot && publicProbe) || (revokeProbe && flags.includes("--invite-stdin"))) {
+  throw new Error("Choose one compatible, disposable share check.");
+}
+// Stream two bounded lines without echoing credentials or waiting for the terminal to send EOF.
+async function* inputLines() {
+  process.stdin.setEncoding("utf8");
+  let buffer = "";
+  for await (const chunk of process.stdin) {
+    buffer += chunk;
+    if (buffer.length>4096) throw new Error("Input is longer than the disposable check accepts.");
+    let newline;
+    while ((newline=buffer.indexOf("\n"))!==-1) {
+      yield buffer.slice(0,newline).trim();
+      buffer = buffer.slice(newline+1);
+    }
+  }
+  if (buffer.trim()) yield buffer.trim();
+}
+let input;
 let suppliedPath;
 if (inviteProbe || publicProbe) {
-  let input = "";
-  process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin) {
-    input += chunk;
-    if (input.length>2048) throw new Error("Standard input is longer than a disposable preview URL.");
-  }
-  const supplied = input.trim();
+  input = inputLines();
+  const supplied = (await input.next()).value || "";
+  if (!revokeProbe) await input.return();
   const prefix = target.origin+(inviteProbe?"/i/":"/m/");
   const id = inviteProbe ? /^[A-Za-z\d_-]{32}$/ : /^[A-Za-z\d_-]{16}$/;
   if (!supplied.startsWith(prefix) || !id.test(supplied.slice(prefix.length))) {
@@ -26,10 +43,22 @@ if (inviteProbe || publicProbe) {
   suppliedPath = supplied.slice(target.origin.length);
 }
 
-async function get(path) {
-  const reply = await fetch(new URL(path,target),{redirect:"error",signal:AbortSignal.timeout(8000)});
+async function get(path, options = {}) {
+  const url = new URL(path,target);
+  assert.equal(url.origin,target.origin,"Checks must stay on the requested origin.");
+  const reply = await fetch(url,{...options,redirect:options.method==="POST"?"manual":"error",signal:AbortSignal.timeout(8000)});
   assert.match(reply.headers.get("strict-transport-security")||"",/^max-age=[1-9]\d*/,"HTTPS must advertise HSTS");
   return reply;
+}
+
+async function deny(path, cookie) {
+  const result=await get(path,cookie?{headers:{cookie}}:{});
+  assert.equal(result.status,404);
+  notCached(result);
+  notIndexed(result);
+  noCookie(result);
+  const page=await result.text();
+  assert.doesNotMatch(page,/data-memory-form|data-light-form|memorial-share-address|念归撤销验收/);
 }
 
 function notCached(reply) {
@@ -44,67 +73,75 @@ function noCookie(reply) {
   assert.ok(!reply.headers.has("set-cookie"),"An anonymous read must not set a cookie.");
 }
 
-const health = await get("/healthz");
-assert.equal(health.status,200);
-assert.equal((await health.text()).trim(),"ok");
+try {
+  const health = await get("/healthz");
+  assert.equal(health.status,200);
+  assert.equal((await health.text()).trim(),"ok");
 
-const home = await get("/");
-assert.equal(home.status,200);
-assert.match(home.headers.get("content-security-policy")||"",/frame-ancestors 'none'/);
-const html = await home.text();
-assert.match(html,/<html lang="zh-CN"/);
-assert.match(html,/<title>[^<]*念归<\/title>/u);
-const robots = await get("/robots.txt");
-assert.equal(robots.status,200);
-const instructions = await robots.text();
-if (pilot) {
-  notIndexed(home);
-  assert.match(html,/封闭试用 · 空间仅向受邀亲友开放/);
-  assert.equal(instructions.trim().replaceAll("\r\n","\n"),"User-agent: *\nDisallow: /");
-  const sitemap = await get("/sitemap.xml");
-  assert.equal(sitemap.status,404);
-  await sitemap.text();
-} else {
-  assert.match(home.headers.get("x-robots-tag")||"",/^index/);
-  assert.ok(instructions.split(/\r?\n/).includes("Sitemap: "+target.origin+"/sitemap.xml"),"Sitemap must use the configured origin");
-  const sitemap = await get("/sitemap.xml");
-  assert.equal(sitemap.status,200);
-  assert.match(sitemap.headers.get("content-type")||"",/^application\/xml/);
-  assert.match(await sitemap.text(),/<(?:urlset|sitemapindex)\s+xmlns=/);
-}
-for (const [ref,type] of [[/href="(\/styles\.css\?v=([a-f0-9]{16}))"/,/^text\/css/],[/src="(\/app\.js\?v=([a-f0-9]{16}))"/,/^text\/javascript/]]) {
-  const bundle = html.match(ref);
-  assert.ok(bundle,"Missing versioned assets");
-  const response = await get(bundle[1]);
-  assert.equal(response.status,200);
-  assert.match(response.headers.get("content-type")||"",type);
-  assert.match(response.headers.get("cache-control")||"",/immutable/);
-  const actual = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
-  assert.equal(actual.slice(0,16),bundle[2],"Cached asset differs from the version embedded in the page");
-}
+  const home = await get("/");
+  assert.equal(home.status,200);
+  assert.match(home.headers.get("content-security-policy")||"",/frame-ancestors 'none'/);
+  const html = await home.text();
+  assert.match(html,/<html lang="zh-CN"/);
+  assert.match(html,/<title>[^<]*念归<\/title>/u);
+  const robots = await get("/robots.txt");
+  assert.equal(robots.status,200);
+  const instructions = await robots.text();
+  if (pilot) {
+    notIndexed(home);
+    assert.match(html,/封闭试用 · 空间仅向受邀亲友开放/);
+    assert.equal(instructions.trim().replaceAll("\r\n","\n"),"User-agent: *\nDisallow: /");
+    const sitemap = await get("/sitemap.xml");
+    assert.equal(sitemap.status,404);
+    await sitemap.text();
+  } else {
+    assert.match(home.headers.get("x-robots-tag")||"",/^index/);
+    assert.ok(instructions.split(/\r?\n/).includes("Sitemap: "+target.origin+"/sitemap.xml"),"Sitemap must use the configured origin");
+    const sitemap = await get("/sitemap.xml");
+    assert.equal(sitemap.status,200);
+    assert.match(sitemap.headers.get("content-type")||"",/^application\/xml/);
+    assert.match(await sitemap.text(),/<(?:urlset|sitemapindex)\s+xmlns=/);
+  }
+  for (const [ref,type] of [[/href="(\/styles\.css\?v=([a-f0-9]{16}))"/,/^text\/css/],[/src="(\/app\.js\?v=([a-f0-9]{16}))"/,/^text\/javascript/]]) {
+    const bundle = html.match(ref);
+    assert.ok(bundle,"Missing versioned assets");
+    const response = await get(bundle[1]);
+    assert.equal(response.status,200);
+    assert.match(response.headers.get("content-type")||"",type);
+    assert.match(response.headers.get("cache-control")||"",/immutable/);
+    const actual = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
+    assert.equal(actual.slice(0,16),bundle[2],"Cached asset differs from the version embedded in the page");
+  }
 
-const login = await get("/login");
-assert.equal(login.status,200);
-notCached(login);
-notIndexed(login);
-noCookie(login);
-assert.doesNotMatch(await login.text(),/当前是本地预览|验证码显示在运行服务的终端/);
+  const login = await get("/login");
+  assert.equal(login.status,200);
+  notCached(login);
+  notIndexed(login);
+  noCookie(login);
+  assert.doesNotMatch(await login.text(),/当前是本地预览|验证码显示在运行服务的终端/);
 
-const privacy = await get("/privacy");
-assert.equal(privacy.status,200);
-const disclosure = await privacy.text();
-assert.ok(/data-service-operator>[^<]+<\/dd>/.test(disclosure),"Missing the public service operator");
-assert.ok(/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(disclosure),"Missing an operator contact");
-const retention = disclosure.match(/data-backup-retention="([1-9]\d{0,2})"/);
-assert.ok(retention && Number(retention[1])<=365,"Missing a disclosed backup retention ceiling");
+  const privacy = await get("/privacy");
+  assert.equal(privacy.status,200);
+  const disclosure = await privacy.text();
+  assert.ok(/data-service-operator>[^<]+<\/dd>/.test(disclosure),"Missing the public service operator");
+  assert.ok(/data-support-contact href="mailto:[^"\s]+@[^"\s]+"/.test(disclosure),"Missing an operator contact");
+  const retention = disclosure.match(/data-backup-retention="([1-9]\d{0,2})"/);
+  assert.ok(retention && Number(retention[1])<=365,"Missing a disclosed backup retention ceiling");
 
-for (const path of ["/m/__not_a_space___","/i/________________________________","/spaces/__not_a_space___/preview"]) {
-  const unknown = await get(path);
-  assert.equal(unknown.status,404);
-  notIndexed(unknown);
-  notCached(unknown);
-  noCookie(unknown);
-  await unknown.text();
+  for (const path of ["/m/__not_a_space___","/i/________________________________","/spaces/__not_a_space___/preview"]) {
+    const unknown = await get(path);
+    assert.equal(unknown.status,404);
+    notIndexed(unknown);
+    notCached(unknown);
+    noCookie(unknown);
+    await unknown.text();
+  }
+} catch (error) {
+  if (revokeProbe) {
+    process.stdin.destroy();
+    throw new Error("The site did not pass the base HTTPS checks. No supplied invitation or response content was logged.");
+  }
+  throw error;
 }
 if (inviteProbe) {
   try {
@@ -120,7 +157,59 @@ if (inviteProbe) {
     assert.ok(!/<meta\b[^>]*(?:og:(?:image|url)|twitter:)|(?:href|src)="\/m\//i.test(page));
     assert.ok(page.includes('<form action="'+suppliedPath+'" method="post"'));
   } catch {
+    if (revokeProbe) process.stdin.destroy();
     throw new Error("The disposable invitation did not pass anonymous preview checks. No invitation address or response content was logged.");
+  }
+}
+if (revokeProbe) {
+  let timer;
+  try {
+    const admitted=await get(suppliedPath,{method:"POST",headers:{origin:target.origin},body:new URLSearchParams()});
+    assert.equal(admitted.status,303);
+    notCached(admitted);
+    notIndexed(admitted);
+    assert.equal(admitted.headers.get("referrer-policy"),"no-referrer");
+    const path=admitted.headers.get("location") || "";
+    assert.match(path,/^\/m\/[A-Za-z\d_-]{16}$/);
+    const cookies=admitted.headers.getSetCookie();
+    assert.equal(cookies.length,1);
+    const match=cookies[0].match(/^(__Host-memora_visitor=[A-Za-z\d_-]{32}); Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax; Secure$/);
+    assert.ok(match);
+    await admitted.text();
+    const cookie=match[1];
+    await deny(path);
+    const read=await get(path,{headers:{cookie}});
+    assert.equal(read.status,200);
+    notCached(read);
+    notIndexed(read);
+    noCookie(read);
+    const page=await read.text();
+    assert.ok(page.includes("<h1>念归撤销验收</h1>"),"Use the dedicated synthetic test space.");
+    const media=[...page.matchAll(/src="(\/m\/[A-Za-z\d_-]{16}\/photo\/[A-Za-z\d_-]{16}(?:\?size=preview)?)"/g)]
+      .map(match=>match[1]).find(candidate=>candidate.startsWith(path+"/photo/"));
+    assert.ok(media,"The synthetic fixture needs a photo.");
+    const photo=media.split("?")[0];
+    const album=path+"/album/"+photo.split("/").at(-1);
+    for (const destination of [photo,photo+"?size=preview",album]) {
+      await deny(destination);
+      const viewed=await get(destination,{headers:{cookie}});
+      assert.equal(viewed.status,200);
+      notCached(viewed);
+      notIndexed(viewed);
+      noCookie(viewed);
+      assert.match(viewed.headers.get("content-type")||"",destination===album?/^text\/html/:/^image\/webp/);
+      await viewed.arrayBuffer();
+    }
+    console.log("Synthetic visitor access verified. Revoke the invitation now, then enter revoked.");
+    const expired=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("The operator did not confirm in time.")),10*60*1000);});
+    const reply=await Promise.race([input.next(),expired]);
+    assert.equal(reply.value,"revoked");
+    for (const destination of [suppliedPath,path,photo,photo+"?size=preview",album]) await deny(destination,cookie);
+  } catch {
+    throw new Error("The disposable invitation did not pass admission and revocation checks. No invitation, page address, cookie, or content was logged.");
+  } finally {
+    clearTimeout(timer);
+    process.stdin.destroy();
   }
 }
 if (publicProbe) {
@@ -143,5 +232,6 @@ if (publicProbe) {
     throw new Error("The disposable public page did not pass anonymous share checks. No page address or content was logged.");
   }
 }
-console.log("Read-only HTTPS checks passed:",target.origin,inviteProbe?"(disposable invitation preview checked)":
+console.log(revokeProbe?"HTTPS share access checks passed:":"Read-only HTTPS checks passed:",target.origin,revokeProbe?"(disposable invitation revoked for the original visitor)":
+  inviteProbe?"(disposable invitation preview checked)":
   publicProbe?"(disposable public share checked)":"(no share link checked)");
