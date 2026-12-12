@@ -14,6 +14,7 @@
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/browser.js",
     "test:proxy": "MEMORA_TEST_NGINX=1 node --test --test-name-pattern=Nginx test/tls.test.js",
+    "test:release": "node ops/smoke-release.js",
     "backup": "node --env-file-if-exists=.env ops/backup.js",
     "backup:sealed": "node ops/backup-sealed.js",
     "backup:prune": "node ops/prune-backups.js",
