@@ -17,6 +17,7 @@ import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, re
 import * as view from "./views.js";
 
 const dayMs = 24 * 60 * 60 * 1000;
+const loginFlowSeconds = 30*60;
 const expiredInviteRetention = 30*dayMs;
 const purgeInterval = 60 * 1000;
 const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -396,16 +397,18 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const next = url.searchParams.get("next")==="create"?"create":"";
         if (email) return go(next?"/spaces/new":"/spaces");
         const flow = cookieToken(current[loginFlowName]);
-        const resume = flow && db.get("SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f JOIN codes c ON c.email=f.email WHERE f.digest=? AND f.expires>? AND c.expires>?",digest(flow),now,now);
+        const resume = flow && db.get(`SELECT f.email,f.destination,c.issued,c.attempts FROM login_flows f
+          LEFT JOIN codes c ON c.email=f.email AND c.expires>? WHERE f.digest=? AND f.expires>?`,now,digest(flow),now);
         if (path==="/login/code") {
           if (!resume || !enrolled(resume.email)) return go("/login"+(next?"?next=create":""));
           const candidate = rehearsalCode?.(resume.email);
           const confirmed = candidate && db.get("SELECT 1 FROM codes WHERE email=? AND digest=? AND expires>?",resume.email,codeHash(secret,resume.email,candidate),now);
-          return html("查看邮箱",view.login({email:resume.email,next:resume.destination,phase:"verify",development,rehearsal,sent:true,
-            wait:Math.max(0,Math.ceil((resume.issued+60000-now)/1000)),exhausted:resume.attempts>=6,syntheticCode:confirmed?candidate:undefined}));
+          const expired = !resume.issued;
+          return html("查看邮箱",view.login({email:resume.email,next:resume.destination,phase:"verify",development,rehearsal,sent:!expired,
+            wait:Math.max(0,Math.ceil(((resume.issued||0)+60000-now)/1000)),expired,exhausted:expired||resume.attempts>=6,syntheticCode:confirmed?candidate:undefined}));
         }
         return html("登录",view.login({next,development,rehearsal,frienden:Boolean(frienden),syntheticEmails:rehearsalCode?[...pilotOrganizers]:undefined,
-          canContinue:Boolean(!url.searchParams.has("change") && resume && enrolled(resume.email))}));
+          canContinue:!url.searchParams.has("change") && resume && enrolled(resume.email) ? (resume.issued?"verify":"resend") : ""}));
       }
       if (frienden && method==="POST" && path==="/auth/frienden/start") {
         const data = await getForm();
@@ -501,8 +504,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
             if (currentCode) {
               const previousFlow = cookieToken(current[loginFlowName]);
               if (previousFlow) db.run("DELETE FROM login_flows WHERE digest=?",digest(previousFlow));
-              db.run("INSERT INTO login_flows VALUES(?,?,?,?)",digest(flow),address,next,now+600000);
-              issue(loginFlowName,flow,600);
+              db.run("INSERT INTO login_flows VALUES(?,?,?,?)",digest(flow),address,next,Date.now()+1000*loginFlowSeconds);
+              issue(loginFlowName,flow,loginFlowSeconds);
               return go("/login/code"+(next?"?next=create":""));
             }
           }

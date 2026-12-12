@@ -75,7 +75,12 @@ async function open(t) {
     try { assert.equal(state.run("UPDATE invites SET expires=? WHERE space=? AND label=?",Date.now()-1000,space,label).changes,1); }
     finally { state.close(); }
   }
-  return {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite};
+  function expireLogin(email) {
+    const state = openStore(dbPath);
+    try { assert.equal(state.run("UPDATE codes SET issued=?,expires=? WHERE email=?",Date.now()-601000,Date.now()-1000,email).changes,1); }
+    finally { state.close(); }
+  }
+  return {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite,expireLogin};
 }
 
 async function checkLayout(page) {
@@ -123,7 +128,7 @@ const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
-  const {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite} = await open(t);
+  const {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite,expireLogin} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   await familyContext.addInitScript(()=>{
     const actions = window.memoraShareTest = {copies:[],shares:[],rejectCopy:false};
@@ -191,6 +196,17 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByRole("button",{name:/秒后可重发/}).isEnabled(),false);
   await family.reload();
   await family.getByLabel("六位验证码").waitFor();
+  expireLogin(email);
+  await family.setViewportSize({width:320,height:760});
+  await family.reload();
+  await family.getByRole("heading",{name:"重新获取验证码"}).waitFor();
+  assert.equal(await family.getByLabel("六位验证码").count(),0);
+  assert.ok(!family.url().includes(email));
+  await checkLargeText(family,"Expired login recovery");
+  await checkAccessibility(family);
+  await family.getByRole("button",{name:"重新发送"}).click();
+  await family.getByLabel("六位验证码").waitFor();
+  await family.setViewportSize({width:1440,height:1000});
   await family.getByLabel("六位验证码").fill(outbox.get(email));
   await family.getByRole("button",{name:"登入念归"}).click();
   await family.getByLabel("想留下的故事").fill("还没想好名字，先留下一段。");

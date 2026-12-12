@@ -124,7 +124,17 @@ test("refreshing a browser's code page never resends or exposes the pending emai
     assert.equal(response.headers.get("cache-control"),"no-store");
   }
   assert.equal(sends,1);
-  db.run("UPDATE codes SET issued=? WHERE email=?",Date.now()-61000,email);
+  const beforeExpiry = sent;
+  db.run("UPDATE codes SET issued=?,expires=? WHERE email=?",Date.now()-601000,Date.now()-1000,email);
+  const expired = await browser(codePage);
+  responseCode(expired,200);
+  const expiredMarkup = await expired.text();
+  assert.match(expiredMarkup,/重新获取验证码/);
+  assert.doesNotMatch(expiredMarkup,/name="code"/);
+  assert.match(await (await browser("/login")).text(),/为原邮箱重新获取验证码/);
+  assert.equal(sends,1);
+  responseCode(await other(codePage),303);
+  responseCode(await browser("/login/verify",{email,code:beforeExpiry}),400);
   responseCode(await browser("/login/send",payload),303);
   assert.equal(sends,2);
   const success = await browser("/login/verify",{email,code:sent,next:"create"});
