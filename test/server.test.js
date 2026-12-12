@@ -282,6 +282,49 @@ test("visitor writes recheck invitation and session rights after waiting for the
   assert.deepEqual({...db.get("SELECT approved,body FROM memories WHERE space=?",id)},{approved:1,body:"仍有权限的浏览器可以继续"});
 });
 
+test("browser invitation confirmation can recover blocked cookies without disclosing or granting access",async t=>{
+  const {client,outbox} = await setup(t);
+  const owner=client(), guest=client(), blocked=client(), email=addresses[0];
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"不能提前透露的姓名",story:"不能提前透露的正文"})).split("/edit")[0];
+  const memorial=base.replace("/spaces/","/m/");
+  const markup=await (await issueInvite(owner,base)).text();
+  const invite=markup.match(/value="https:\/\/memora\.example\.org(\/i\/[^\"]+)"/)[1];
+  const revoke=markup.match(/href="([^\"]+\/revoke)"/)[1], receipt=invite+"/continue";
+  const payload={check_browser:"yes"};
+  const preview=await guest(invite);
+  assert.match(await preview.text(),/name="check_browser" value="yes"/);
+  responseCode(await guest(invite,payload,{source:"https://unrelated.example"}),403);
+  const response=await guest(invite,payload);
+  responseCode(response,303);
+  assert.equal(location(response),receipt);
+  assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+  const without=await blocked(receipt);
+  responseCode(without,200);
+  assert.equal(without.headers.get("cache-control"),"no-store");
+  assert.match(without.headers.get("x-robots-tag"),/noindex/);
+  assert.deepEqual(without.headers.getSetCookie(),[]);
+  const help=await without.text();
+  assert.match(help,/邀请仍然有效/);
+  assert.match(help,/在此浏览器重试/);
+  assert.ok(help.includes('value="'+origin+invite+'"'));
+  assert.doesNotMatch(help,/不能提前透露|og:image|og:url|\/m\//);
+  responseCode(await blocked(memorial),404);
+  responseCode(await blocked(receipt,payload),404);
+  const admitted=await guest(receipt);
+  responseCode(admitted,303);
+  assert.equal(location(admitted),memorial);
+  assert.equal(admitted.headers.get("referrer-policy"),"no-referrer");
+  assert.match(await (await guest(memorial)).text(),/不能提前透露的正文/);
+  responseCode(await owner(revoke,{confirm:"yes"}),303);
+  for (const requester of [guest,blocked]) {
+    const expired=await requester(receipt);
+    responseCode(expired,404);
+    assert.doesNotMatch(await expired.text(),/不能提前透露|仍然有效|原邀请链接/);
+  }
+});
+
 test("an unconfirmed email can never authenticate and a new code can be requested",async t=>{
   let attempted, fail = true;
   const {client} = await setup(t,{sendCode(_address,value){

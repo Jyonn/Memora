@@ -46,7 +46,7 @@ if (inviteProbe || publicProbe) {
 async function get(path, options = {}) {
   const url = new URL(path,target);
   assert.equal(url.origin,target.origin,"Checks must stay on the requested origin.");
-  const reply = await fetch(url,{...options,redirect:options.method==="POST"?"manual":"error",signal:AbortSignal.timeout(8000)});
+  const reply = await fetch(url,{redirect:options.method==="POST"?"manual":"error",...options,signal:AbortSignal.timeout(8000)});
   assert.match(reply.headers.get("strict-transport-security")||"",/^max-age=[1-9]\d*/,"HTTPS must advertise HSTS");
   return reply;
 }
@@ -164,19 +164,35 @@ if (inviteProbe) {
 if (revokeProbe) {
   let timer;
   try {
-    const admitted=await get(suppliedPath,{method:"POST",headers:{origin:target.origin},body:new URLSearchParams()});
+    const admitted=await get(suppliedPath,{method:"POST",headers:{origin:target.origin},body:new URLSearchParams({check_browser:"yes"})});
     assert.equal(admitted.status,303);
     notCached(admitted);
     notIndexed(admitted);
     assert.equal(admitted.headers.get("referrer-policy"),"no-referrer");
-    const path=admitted.headers.get("location") || "";
-    assert.match(path,/^\/m\/[A-Za-z\d_-]{16}$/);
+    const receipt=admitted.headers.get("location");
+    assert.equal(receipt,suppliedPath+"/continue");
     const cookies=admitted.headers.getSetCookie();
     assert.equal(cookies.length,1);
     const match=cookies[0].match(/^(__Host-memora_visitor=[A-Za-z\d_-]{32}); Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax; Secure$/);
     assert.ok(match);
     await admitted.text();
     const cookie=match[1];
+    const retry=await get(receipt);
+    assert.equal(retry.status,200);
+    noCookie(retry);
+    notCached(retry);
+    notIndexed(retry);
+    const retryPage=await retry.text();
+    assert.ok(retryPage.includes("在此浏览器重试"));
+    assert.ok(!/(?:href|src)="\/m\/|<h1>念归撤销验收<\/h1>/.test(retryPage));
+    const continued=await get(receipt,{headers:{cookie},redirect:"manual"});
+    assert.equal(continued.status,303);
+    notCached(continued);
+    notIndexed(continued);
+    assert.equal(continued.headers.get("referrer-policy"),"no-referrer");
+    const path=continued.headers.get("location") || "";
+    assert.match(path,/^\/m\/[A-Za-z\d_-]{16}$/);
+    await continued.text();
     await deny(path);
     const read=await get(path,{headers:{cookie}});
     assert.equal(read.status,200);
@@ -206,7 +222,7 @@ if (revokeProbe) {
     const expired=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("The operator did not confirm in time.")),10*60*1000);});
     const reply=await Promise.race([input.next(),expired]);
     assert.equal(reply.value,"revoked");
-    for (const destination of [suppliedPath,path,...views]) await deny(destination,cookie);
+    for (const destination of [suppliedPath,receipt,path,...views]) await deny(destination,cookie);
   } catch {
     throw new Error("The disposable invitation did not pass admission and revocation checks. No invitation, page address, cookie, or content was logged.");
   } finally {

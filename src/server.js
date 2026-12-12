@@ -1324,17 +1324,33 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
       }
 
       if (invitationPath) {
-        const raw = path.match(/^\/i\/([A-Za-z\d_-]{32})$/)?.[1];
-        const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN active_spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),now);
-        if (!invite || !enrolled(invite.owner)) return html("邀请无法打开",view.invitationUnavailable(),404,{invited:true});
+        const route = path.match(/^\/i\/([A-Za-z\d_-]{32})(\/continue)?$/);
+        const raw = route?.[1], receipt = Boolean(route?.[2]);
+        const unavailable = () => html("邀请无法打开",view.invitationUnavailable(),404,{invited:true});
+        const findInvite = time => {
+          const invite = raw && db.get("SELECT i.id,i.space,s.owner FROM invites i JOIN active_spaces s ON s.id=i.space WHERE i.digest=? AND i.expires>?",digest(raw),time);
+          return invite && enrolled(invite.owner) ? invite : null;
+        };
+        const invite = findInvite(now);
+        if (!invite) return unavailable();
+        if (receipt) {
+          if (method==="POST") return unavailable();
+          if (browser && db.get("SELECT 1 FROM grants WHERE visitor=? AND invite=?",browser,invite.id)) return go("/m/"+invite.space);
+          res.setHeader("Referrer-Policy","strict-origin");
+          return html("还没进入纪念空间",view.invited(raw,origin+"/i/"+raw,{recover:true}),200,{invited:true});
+        }
         if (method !== "POST") {
           // Keep the form's same-origin proof without sending the invitation path as a referrer.
           res.setHeader("Referrer-Policy","strict-origin");
           return html("收到邀请",view.invited(raw,origin+path),200,{invited:true});
         }
-        limit("grant",client,90,3600000,now);
-        db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),invite.id);
-        return go("/m/"+invite.space);
+        if (req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) await getForm();
+        const time = Date.now();
+        const active = findInvite(time);
+        if (!active || active.id!==invite.id) return unavailable();
+        limit("grant",client,90,3600000,time);
+        db.run("INSERT OR IGNORE INTO grants VALUES(?,?)",identify(),active.id);
+        return go(form.get("check_browser")==="yes"?path+"/continue":"/m/"+active.space);
       }
       const memorial = path.match(/^\/m\/([A-Za-z\d_-]{16})(?:\/(.*))?$/);
       if (memorial) {

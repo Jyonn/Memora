@@ -70,6 +70,14 @@ async function open(t) {
       app.server.prependListener("request",intercept);
     });
   }
+  function ignoreNextVisitorCookie(path) {
+    app.server.prependListener("request",function intercept(req,res) {
+      if (req.method!=="POST" || req.url!==path) return;
+      app.server.off("request",intercept);
+      const append = res.appendHeader.bind(res);
+      res.appendHeader = (name,value) => name.toLowerCase()==="set-cookie" && value.startsWith("memora_visitor=") ? res : append(name,value);
+    });
+  }
   function expireInvite(space,label) {
     const state = openStore(dbPath);
     try { assert.equal(state.run("UPDATE invites SET expires=? WHERE space=? AND label=?",Date.now()-1000,space,label).changes,1); }
@@ -80,7 +88,7 @@ async function open(t) {
     try { assert.equal(state.run("UPDATE codes SET issued=?,expires=? WHERE email=?",Date.now()-601000,Date.now()-1000,email).changes,1); }
     finally { state.close(); }
   }
-  return {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite,expireLogin};
+  return {browser,origin,outbox,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin};
 }
 
 async function checkLayout(page) {
@@ -128,7 +136,7 @@ const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
-  const {browser,origin,outbox,dropNextPostReply,readNextPost,expireInvite,expireLogin} = await open(t);
+  const {browser,origin,outbox,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
   await familyContext.addInitScript(()=>{
     const actions = window.memoraShareTest = {copies:[],shares:[],rejectCopy:false};
@@ -742,6 +750,27 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLayout(friend);
   await checkAccessibility(friend);
   await friend.screenshot({path:resolve(screenshots,"invitation-mobile.png"),fullPage:true});
+  if (!slowMobile) {
+    await narrow.context().clearCookies();
+    await narrow.goto(invitation);
+    ignoreNextVisitorCookie(new URL(invitation).pathname);
+    const attempted = narrow.waitForResponse(response=>response.request().method()==="POST" && response.url()===invitation);
+    await narrow.getByRole("button",{name:"打开纪念空间"}).click();
+    const entryReply = await attempted;
+    assert.equal(entryReply.status(),303);
+    assert.equal(await entryReply.headerValue("set-cookie"),null);
+    assert.equal(await entryReply.headerValue("location"),new URL(invitation).pathname+"/continue");
+    await narrow.waitForURL(invitation+"/continue");
+    await narrow.getByRole("heading",{name:"还没进入纪念空间。"}).waitFor();
+    assert.equal(await narrow.getByLabel("原邀请链接").inputValue(),invitation);
+    assert.equal(await narrow.getByText("周静宜",{exact:true}).count(),0);
+    await checkLayout(narrow);
+    await checkLargeText(narrow,"Invitation browser recovery");
+    await checkAccessibility(narrow);
+    await narrow.getByRole("button",{name:"在此浏览器重试"}).click();
+    await narrow.getByRole("heading",{name:"周静宜",exact:true}).waitFor();
+    await narrow.context().clearCookies();
+  }
   const submitInvite = friend.waitForRequest(request=>request.url()===invitation && request.method()==="POST");
   await friend.getByRole("button",{name:"打开纪念空间"}).click();
   const inviteHeaders = await (await submitInvite).allHeaders();
