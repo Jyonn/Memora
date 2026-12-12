@@ -411,7 +411,7 @@ test("visitor writes recheck invitation and session rights after waiting for the
 });
 
 test("browser invitation confirmation can recover blocked cookies without disclosing or granting access",async t=>{
-  const {client,outbox} = await setup(t);
+  const {client,outbox} = await setup(t,{webOrigin:"https://www.example.org"});
   const owner=client(), guest=client(), blocked=client(), email=addresses[0];
   await owner("/login/send",{email});
   responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
@@ -422,7 +422,9 @@ test("browser invitation confirmation can recover blocked cookies without disclo
   const revoke=markup.match(/href="([^\"]+\/revoke)"/)[1], receipt=invite+"/continue";
   const payload={check_browser:"yes"};
   const preview=await guest(invite);
-  assert.match(await preview.text(),/name="check_browser" value="yes"/);
+  const entry=await preview.text();
+  assert.match(entry,/name="check_browser" value="yes"/);
+  assert.doesNotMatch(entry,/data-invitation-reader/);
   responseCode(await guest(invite,payload,{source:"https://unrelated.example"}),403);
   const response=await guest(invite,payload);
   responseCode(response,303);
@@ -444,6 +446,7 @@ test("browser invitation confirmation can recover blocked cookies without disclo
   responseCode(admitted,303);
   assert.equal(location(admitted),memorial);
   assert.equal(admitted.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(location(await guest(receipt+"?reader=web")),memorial);
   assert.match(await (await guest(memorial)).text(),/不能提前透露的正文/);
   responseCode(await owner(revoke,{confirm:"yes"}),303);
   for (const requester of [guest,blocked]) {
@@ -451,6 +454,42 @@ test("browser invitation confirmation can recover blocked cookies without disclo
     responseCode(expired,404);
     assert.doesNotMatch(await expired.text(),/不能提前透露|仍然有效|原邀请链接/);
   }
+});
+
+test("original invitations hand off only an admitted private reader and never disclose the invitation to Pages",async t=>{
+  const webOrigin="https://www.example.org";
+  const {client,outbox}=await setup(t,{webOrigin,webInviteReading:true});
+  const owner=client(), guest=client(), noScript=client(), stranger=client();
+  const email=addresses[0], fields={check_browser:"yes",reader:"web"};
+  await owner("/login/send",{email});
+  responseCode(await owner("/login/verify",{email,code:outbox.get(email)}),303);
+  const base=location(await owner("/spaces",{name:"合成邀请转接空间"})).split("/edit")[0];
+  const memorial=base.replace("/spaces/","/m/"), reading=webOrigin+"/remember/#"+memorial.split("/").at(-1);
+  const link=(await (await issueInvite(owner,base)).text()).match(/value="https:\/\/memora\.example\.org(\/i\/[A-Za-z\d_-]{32})"/)[1];
+  const receipt=link+"/continue";
+  const preview=await stranger(link);
+  assert.deepEqual(preview.headers.getSetCookie(),[]);
+  const markup=await preview.text();
+  assert.match(markup,/name="reader" data-invitation-reader value=""/);
+  assert.doesNotMatch(markup,/合成邀请转接空间|\/remember\/|\/m\//);
+  const recovery=await stranger(receipt+"?reader=web");
+  responseCode(recovery,200);
+  assert.doesNotMatch(await recovery.text(),/合成邀请转接空间|\/remember\/|\/m\//);
+  assert.equal(location(await noScript(link,{check_browser:"yes"})),receipt);
+  assert.equal(location(await noScript(receipt)),memorial);
+  assert.equal(location(await guest(link,fields)),receipt+"?reader=web");
+  const confirmed=await guest(receipt+"?reader=web&return=https://unrelated.example.org/");
+  responseCode(confirmed,200);
+  assert.equal(confirmed.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(confirmed.headers.get("cache-control"),"no-store");
+  const handoff=await confirmed.text();
+  assert.ok(handoff.includes('data-confirmed-reading href="'+reading+'"'));
+  assert.ok(handoff.includes('href="'+memorial+'"'));
+  assert.ok(!handoff.includes(link));
+  assert.doesNotMatch(handoff,/合成邀请转接空间|unrelated\.example/);
+  const gate=await owner(base+"/visibility",{visibility:"public"});
+  responseCode(await owner(base+"/visibility",disclosureForm(await gate.text())),303);
+  assert.equal(location(await guest(receipt+"?reader=web")),memorial);
 });
 
 test("an unconfirmed email can never authenticate and a new code can be requested",async t=>{

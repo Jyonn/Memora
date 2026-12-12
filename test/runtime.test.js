@@ -35,10 +35,14 @@ test("production config rejects invalid settings without echoing the supplied va
     [{SERVICE_OPERATOR:"unsafe\nlabel"},/SERVICE_OPERATOR/], [{BACKUP_MAX_RETENTION_DAYS:""},/BACKUP_MAX_RETENTION_DAYS/],
     [{BACKUP_MAX_RETENTION_DAYS:"366"},/BACKUP_MAX_RETENTION_DAYS/], [{BACKUP_MAX_RETENTION_DAYS:"30.5"},/BACKUP_MAX_RETENTION_DAYS/],
     [{TRUST_PROXY:"true"},/TRUST_PROXY/], [{FRIENDEN_CLIENT_ID:"<invalid>"},/FRIENDEN_CLIENT_ID/],
+    [{WEB_INVITE_READING:"true"},/WEB_INVITE_READING/], [{WEB_INVITE_READING:"1"},/requires WEB_ORIGIN/],
   ];
   for (const [override, message] of cases) assert.throws(()=>runtimeConfig({...production,...override}),message);
   assert.equal(runtimeConfig({...production,RELEASE_STAGE:"public",PILOT_ORGANIZERS:""}).release.stage,"public");
   assert.deepEqual(runtimeConfig(production).policy,{operator:"Synthetic Operator & Family",backupDays:30});
+  const split={...production,APP_ORIGIN:"https://api.memora.jyonn.space",WEB_ORIGIN:"https://memora.jyonn.space"};
+  assert.equal(runtimeConfig(split).webInviteReading,false);
+  assert.equal(runtimeConfig({...split,WEB_INVITE_READING:"1"}).webInviteReading,true);
 });
 
 test("offline config check does not disclose values, create a database, or open a listener", async t=>{

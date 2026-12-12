@@ -52,6 +52,9 @@ export function runtimeConfig(env) {
       throw new Error("Use the dedicated Memora web and API domains together in production.");
     }
   }
+  if (env.WEB_INVITE_READING && !["0","1"].includes(env.WEB_INVITE_READING)) throw new Error("WEB_INVITE_READING must be 0 or 1.");
+  const webInviteReading = env.WEB_INVITE_READING==="1";
+  if (webInviteReading && !webOrigin) throw new Error("WEB_INVITE_READING requires WEB_ORIGIN.");
   const release = releaseConfig(env,canonical);
   const friendenId = env.FRIENDEN_CLIENT_ID;
   if (friendenId && !validFriendenClientId(friendenId)) throw new Error("Invalid FRIENDEN_CLIENT_ID.");
@@ -75,6 +78,6 @@ export function runtimeConfig(env) {
     if (!/^[1-9]\d{0,2}$/.test(retention) || Number(retention)>365) throw new Error("Set BACKUP_MAX_RETENTION_DAYS to the verified maximum across all backup copies (1–365 days).");
     policy = {operator,backupDays:Number(retention)};
   }
-  return {production,port,host,origin,webOrigin,release,frienden,support,policy,
+  return {production,port,host,origin,webOrigin,webInviteReading,release,frienden,support,policy,
     dbPath:resolve(env.DATABASE_PATH || "data/memora.sqlite"),trustProxy:production && env.TRUST_PROXY==="1"};
 }

@@ -658,15 +658,22 @@ export function pagesInvitation(api) {
     '<footer>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
 }
 
-export function invited(key,address,{recover=false}={}) {
+export function invited(key,address,{recover=false,offerWeb=false}={}) {
   const intro = recover?"邀请仍然有效，但这个浏览器还没有保留访问权限。你可以重试，或用下方的原邀请换个浏览器打开。":"一位亲友邀请你来访。你可以翻看照片、读一段故事，或写下自己的回忆。";
   return invitationPaper(recover?"还没进入纪念空间。":'想请你，<br>一起记得。',
     '<p class="invitation-lede">'+intro+'</p>'+
-    form("/i/"+key,hidden("check_browser","yes")+button(recover?"在此浏览器重试":"打开纪念空间","primary","arrow")+'<span>不需要注册或登录</span>','class="invitation-action"')+
+    form("/i/"+key,hidden("check_browser","yes")+(offerWeb?'<input type="hidden" name="reader" data-invitation-reader value="">':"")+
+      button(recover?"在此浏览器重试":"打开纪念空间","primary","arrow")+'<span>不需要注册或登录</span>','class="invitation-action"')+
     '<details class="invitation-browser"'+(recover?' open':'')+'><summary>换个浏览器打开</summary><p>复制下面的原邀请，粘贴到常用浏览器的地址栏，再点「打开纪念空间」。</p>'+
     '<label class="field"><span>原邀请链接</span><input id="original-invitation" readonly value="'+h(address)+'" spellcheck="false" autocomplete="off"></label>'+
     '<div class="page-actions" data-share-tools><button class="button outline" type="button" data-copy="original-invitation" data-copied="原邀请已复制" hidden>复制原邀请</button><span class="quiet" role="status" data-copy-status></span></div></details>'+
     '<footer>这份邀请可被转发，请只转给信任的亲友。</footer>',{opens:true});
+}
+
+export function invitationAccepted(web,original) {
+  return invitationPaper("访问已确认。",'<p class="invitation-lede" role="status">正在打开纪念空间。</p>'+
+    '<div class="invitation-action"><a class="button primary" data-confirmed-reading href="'+h(web)+'">继续阅读</a>'+
+    link(original,"在当前站点阅读","quiet-button")+'</div>');
 }
 
 export function invitationUnavailable({direct = false} = {}) {

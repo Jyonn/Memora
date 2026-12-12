@@ -1,4 +1,10 @@
 const historyPage = document.querySelector("[data-history-recheck]");
+const invitationReader = document.querySelector("[data-invitation-reader]");
+if (invitationReader && typeof AbortSignal.any==="function" && typeof AbortSignal.timeout==="function" && typeof URL.createObjectURL==="function") {
+  invitationReader.value="web";
+}
+const confirmedReading = document.querySelector("[data-confirmed-reading]");
+if (confirmedReading) location.replace(confirmedReading.href);
 const tabDraftPrefix = "memora:tab-memory:v1:";
 let sharedBrowser;
 try { if (typeof BroadcastChannel==="function") sharedBrowser = new BroadcastChannel("memora-browser-access"); } catch { /* Optional browser capability. */ }

@@ -12,7 +12,7 @@ const timers = ["memora-backup","memora-backup-prune","memora-backup-audit","mem
 const commitPattern = /^[a-f0-9]{40}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const run = promisify(execFile);
-const webKeys = ["NODE_ENV","APP_ORIGIN","WEB_ORIGIN","HOST","PORT","TRUST_PROXY","RELEASE_STAGE","DATABASE_PATH","APP_SECRET","PILOT_ORGANIZERS",
+const webKeys = ["NODE_ENV","APP_ORIGIN","WEB_ORIGIN","WEB_INVITE_READING","HOST","PORT","TRUST_PROXY","RELEASE_STAGE","DATABASE_PATH","APP_SECRET","PILOT_ORGANIZERS",
   "MAIL_API_KEY","MAIL_FROM","SUPPORT_EMAIL","SERVICE_OPERATOR","BACKUP_MAX_RETENTION_DAYS","FRIENDEN_CLIENT_ID"];
 const environmentIdentity = env => createHash("sha256").update(JSON.stringify(webKeys.map(key=>env[key]??null))).digest("hex");
 

@@ -25,7 +25,7 @@ async function freePort() {
   return port;
 }
 
-async function open(t,{webOrigin}={}) {
+async function open(t,{webOrigin,webInviteReading}={}) {
   let port = Number(process.env.BROWSER_TEST_PORT||0);
   if (!port) {
     port = await freePort();
@@ -34,7 +34,7 @@ async function open(t,{webOrigin}={}) {
   const outbox = new Map();
   const tempDir = await mkdtemp(resolve(tmpdir(),"memora-browser-"));
   const dbPath = resolve(tempDir,"app.sqlite");
-  const app = createApp({dbPath,origin,webOrigin,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
+  const app = createApp({dbPath,origin,webOrigin,webInviteReading,secret:"test-secret",support:"support@example.org",policy:{operator:"演练运营者",backupDays:30},sendCode:(email,code)=>outbox.set(email,code)});
   app.server.listen(port,"127.0.0.1");
   await once(app.server,"listening");
   t.after(async()=>{
@@ -1400,7 +1400,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await once(website,"listening");
   t.after(async()=>{website.closeAllConnections(); await new Promise(finish=>website.close(finish)); await rm(root,{recursive:true,force:true});});
   const webOrigin="http://127.0.0.1:"+website.address().port;
-  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin});
+  const {browser,origin,outbox,dbPath}=await open(t,{webOrigin,webInviteReading:true});
   await buildPages(output,{api:origin,enableStart:true});
   const page=await browser.newPage({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   await page.goto(webOrigin);
@@ -1428,7 +1428,6 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await outsider.goto(reading);
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
-  const invite=token(), inviteId=token(12);
   const db=openStore(dbPath), collaboratorSpace=token(12);
   try {
     db.run("INSERT OR IGNORE INTO accounts VALUES(?)","directory-owner@example.org");
@@ -1442,16 +1441,29 @@ test("static Pages signs in across origins and creates a private memorial",{time
     for (const [body,approved] of [["已经审核的合成回忆",1],["不应展示的合成回忆",0]]) {
       db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"验收亲友",body,approved,now);
     }
-    db.run("INSERT INTO invites(id,digest,space,expires,label) VALUES(?,?,?,?,?)",inviteId,digest(invite),id,now+600000,"合成静态邀请");
   } finally {db.close();}
+  const sharing=origin+"/spaces/"+id+"/edit?section=sharing";
+  await page.goto(sharing);
+  await page.getByLabel("邀请备注 · 仅你可见").fill("合成双域邀请");
+  await page.getByRole("button",{name:"生成邀请链接"}).click();
+  const invitation=await page.getByLabel("复制这条邀请链接").inputValue();
+  assert.equal(new URL(invitation).origin,origin);
+  const invite=new URL(invitation).pathname.split("/").at(-1);
   const observed=[];
   outsider.on("request",request=>observed.push(request.url()));
+  await outsider.goto(invitation);
+  assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
+  await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
+  await outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true}).waitFor();
+  assert.equal(outsider.url(),reading);
+  assert.ok(requestsToPages.every(path=>!path.includes(invite)));
+  await outsider.context().clearCookies();
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("status").filter({hasText:"邀请有效"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.ok(requestsToPages.includes("/invite/"));
   assert.ok(requestsToPages.every(path=>!path.includes(invite)));
-  assert.ok(observed.every(url=>!url.split("#")[0].includes(invite)));
+  assert.ok(observed.filter(url=>new URL(url).origin===webOrigin).every(url=>!url.split("#")[0].includes(invite)));
   await checkLayout(outsider);
   await checkAccessibility(outsider);
   await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).click();
@@ -1471,13 +1483,14 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await checkLayout(outsider);
   await checkLargeText(outsider,"Pages reading");
   await checkAccessibility(outsider);
-  const revoked=openStore(dbPath);
-  try { revoked.run("DELETE FROM invites WHERE id=?",inviteId); }
-  finally {revoked.close();}
+  await page.getByRole("link",{name:"撤销这条邀请"}).click();
+  await page.getByRole("button",{name:"确认撤销"}).click();
+  await page.getByText("没有有效邀请。",{exact:true}).waitFor();
   await outsider.reload();
   await outsider.getByRole("alert").filter({hasText:"现在无法打开纪念空间"}).waitFor();
   assert.equal(await outsider.getByText("Pages 合成纪念",{exact:true}).count(),0);
   assert.equal(await outsider.locator(".pages-reading img").count(),0);
+  assert.equal((await outsider.goto(invitation)).status(),404);
   await outsider.goto(webOrigin+"/invite/#"+invite);
   await outsider.getByRole("alert").filter({hasText:"这份邀请现在无法打开"}).waitFor();
   assert.equal(await outsider.getByRole("button",{name:"打开纪念空间",exact:true}).isVisible(),false);
