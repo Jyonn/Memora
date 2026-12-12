@@ -31,6 +31,8 @@ const assets = {
   "/assets/windowsill-small.webp": ["assets/windowsill-small.webp", "image/webp"],
   "/assets/archive-canal.webp": ["assets/archive-canal.webp", "image/webp"],
   "/assets/archive-canal-small.webp": ["assets/archive-canal-small.webp", "image/webp"],
+  "/assets/zhou-portrait.webp": ["assets/zhou-portrait.webp", "image/webp"],
+  "/assets/zhou-portrait-small.webp": ["assets/zhou-portrait-small.webp", "image/webp"],
   "/assets/archive-table.webp": ["assets/archive-table.webp", "image/webp"],
   "/assets/evening-lamp.webp": ["assets/evening-lamp.webp", "image/webp"],
 };

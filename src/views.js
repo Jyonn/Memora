@@ -1,3 +1,5 @@
+import { exampleCover } from "./example.js";
+
 const entities = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 export const h = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => entities[c]);
 const icons = {
@@ -52,9 +54,7 @@ export function home({email,holding} = {}) {
     '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><span>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</span></p>':
     '<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>'+
     '<section class="invited-entry" aria-labelledby="invited-entry-title"><h2 id="invited-entry-title">收到亲友邀请？</h2><p>从原消息打开邀请链接，无需注册。</p></section>')+'</div>'+
-    '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/archive-canal.webp" srcset="/assets/archive-canal-small.webp 720w, /assets/archive-canal.webp 1440w" sizes="(max-width: 690px) calc(100vw - 36px), 53vw" alt="一位挎着菜篮的长辈沿河而行" width="1440" height="1080" fetchpriority="high"></div><figcaption><span>河边买菜</span><span class="print-number">No. 017</span></figcaption></figure>'+
-    '<div class="contact-prints"><figure class="archive-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="三代家人围坐在旧木窗旁吃饭" width="540" height="360"></div><figcaption><span>一桌饭</span><span class="print-number">No. 062</span></figcaption></figure><figure class="archive-print"><div class="print-image"><img src="/assets/windowsill-small.webp" alt="木窗边的枝叶与叠放的相片" width="720" height="480"></div><figcaption><span>窗台</span><span class="print-number">No. 083</span></figcaption></figure></div>'+
-    '<p class="archive-credit">家庭底片 <span>·</span> 图片为虚构示例</p></div></section></div></div>'+
+    '<div class="archive-images"><figure class="archive-print main-print"><div class="print-image"><img src="/assets/zhou-portrait.webp" srcset="/assets/zhou-portrait-small.webp 720w, /assets/zhou-portrait.webp 1440w" sizes="(max-width: 720px) 100vw, 68vw" alt="'+h(exampleCover.description)+'" width="1440" height="960" fetchpriority="high"></div><figcaption><span>周静宜 / 虚构纪念肖像</span><span class="print-number" aria-hidden="true">PL. 01</span></figcaption></figure></div></section></div></div>'+
     '<section class="shell archive-index" id="about" aria-labelledby="about-title"><div class="index-head"><h2 id="about-title">把故事留下</h2><p>可以从一件小事开始，也可以先只留一个名字。这里没有打卡，也不催你写完什么。</p></div><ol>'+index.map(([number,title,desc,path])=>'<li><a href="'+path+'"><span class="print-number">'+number+'</span><strong>'+title+'</strong><span>'+desc+'</span>'+icon("arrow")+'</a></li>').join("")+'</ol></section>';
 }
 
@@ -353,7 +353,7 @@ function memorialPrint(base,cover,caption) {
   const media = cover.asset?"/assets/"+cover.asset:base+"/photo/"+cover.id;
   return '<figure class="memorial-print"><div class="print-image"><picture>'+
     (cover.coverImage&&cover.preview?'<source media="(max-width: 560px)" srcset="'+media+'?size=preview 1x, '+media+'?size=cover 2x">':'')+
-    '<img src="'+media+(cover.coverImage?'?size=cover':'')+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||caption)+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>';
+    '<img src="'+media+(cover.coverImage?'?size=cover':'')+'"'+(cover.smallAsset?' width="1440" height="960" srcset="/assets/'+cover.smallAsset+' 720w, '+media+' 1440w" sizes="(max-width: 720px) 100vw, 70vw"':'')+' alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></picture></div><figcaption><span>'+h(cover.caption||caption)+'</span><span class="print-number" aria-hidden="true">PL. 01</span></figcaption></figure>';
 }
 
 export function reviewCover(s,{photo,scope},{expires,proof,message}) {
@@ -362,8 +362,8 @@ export function reviewCover(s,{photo,scope},{expires,proof,message}) {
     scope==="restricted"?"目前空间已暂停分享，只有负责人可看到封面。恢复分享后，获准访问的亲友也会看到。":"确认后，有权访问这个私密空间的亲友会看到这张封面。";
   return '<section class="shell contact-album cover-review" aria-labelledby="cover-review-title">'+dash("整理相册")+'<h1 id="cover-review-title">预览纪念页封面</h1>'+
     notice(message,"error")+'<p class="intro">'+(photo.cover?"这张照片已经是当前封面，没有替换其他照片。":audience+" 预览不会保存，也不会更改相册顺序。")+'</p>'+
-    '<div class="remembrance-header has-cover cover-sample" aria-label="纪念页首屏预览"><div class="memorial-identity">'+dash(scope==="public"?"公开纪念空间":"私密纪念空间")+
-    '<p class="cover-sample-name">'+h(s.name)+'</p>'+(s.years?'<p class="years">'+h(s.years)+'</p>':'')+'</div>'+memorialPrint("/m/"+s.id,photo,"封面照片")+'</div>'+
+    '<div class="remembrance-header edition-cover has-cover cover-sample" aria-label="纪念页首屏预览"><div class="memorial-identity">'+dash(scope==="public"?"公开纪念空间":"私密纪念空间")+
+    '<p class="cover-sample-name">'+h(s.name)+'</p>'+(s.years?'<p class="years">'+h(s.years)+'</p>':'')+'</div><div class="edition-image">'+memorialPrint("/m/"+s.id,photo,"封面照片")+'</div></div>'+
     '<div class="page-actions">'+link(back,"返回相册", "outline","back")+(photo.cover?'':form(base+'/photos/'+photo.id+'/cover',
       hidden("confirm","yes")+hidden("confirmation_until",expires)+hidden("confirmation_proof",proof)+button("确认更换封面","primary")))+'</div></section>';
 }
@@ -743,8 +743,10 @@ function invitationPaper(title, content, {opens = false} = {}) {
 }
 
 export function pagesMemorial(api) {
-  return '<article class="shell remembrance pages-reading" data-pages-reading data-api="'+h(api)+'">'+dash("家庭纪念 · 念归")+
-    '<h1 tabindex="-1" data-reading-title>纪念空间</h1><p class="quiet" role="status" tabindex="-1" data-reading-status>正在核对访问权限。</p>'+
+  return '<article class="remembrance reading-edition pages-reading" data-pages-reading data-api="'+h(api)+'">'+
+    '<header class="remembrance-header edition-cover" data-reading-cover><div class="memorial-identity">'+dash("念归 / 私密纪念")+
+    '<h1 tabindex="-1" data-reading-title>纪念空间</h1><p class="years" hidden data-reading-years></p></div><div class="edition-image" hidden data-reading-portrait></div></header>'+
+    '<p class="quiet reading-status" role="status" tabindex="-1" data-reading-status>正在核对访问权限。</p>'+
     '<p class="notice error" role="alert" tabindex="-1" hidden data-reading-error></p><div data-reading-content hidden></div>'+
     '<div class="page-actions"><button type="button" class="button outline" hidden data-reading-retry>重新打开</button>'+
     '<a class="button outline" hidden data-reading-original>打开完整纪念页</a>'+link(api+"/shared-device","离开共享设备","quiet-button")+link("/","返回念归","quiet-button")+'</div>'+
@@ -831,8 +833,8 @@ function memoryLengthHint(id,limit) {
 
 export function memorial(s, {owner, manager, example = false, holding, preview, publish, photos, memories, memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare,memoryScope,memoryAudienceChanged}) {
   const base = example ? "/example" : "/m/"+s.id;
-  const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
-  const art = cover ? memorialPrint(base,cover,example?"在家的日子":"封面照片") : "";
+  const cover = example ? exampleCover : photos.find(p=>p.cover);
+  const art = cover ? '<div class="edition-image">'+memorialPrint(base,cover,"封面照片")+'</div>' : "";
   const scope = example ? '虚构纪念示例' : s.visibility === "public" ? '公开纪念空间' : '私密纪念空间';
   const chapters = [["story","故事"],["album","相册"],["remember","点灯与留言"]];
   const reported = status==="反馈已提交给念归，不会展示在纪念空间。";
@@ -841,7 +843,7 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
     (memoryPage>1?link(memoryHref(memoryPage-1),"上一页","outline","back"):"")+
     '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
-  return (preview?previewBar(s,publish,preview):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
+  return (preview?previewBar(s,publish,preview):"")+'<article class="remembrance reading-edition'+(example?' edition-example':'')+'"><header class="remembrance-header edition-cover'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(holding?link("/","了解念归开放状态","quiet-button","arrow"):example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div>'+
@@ -849,7 +851,7 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
       '<label class="field"><span>公开纪念页链接</span><input id="memorial-share-address" aria-describedby="memorial-link-help" readonly value="'+h(publicShare.address)+'"></label>'+
       '<div class="page-actions" data-share-tools>'+shareTools("memorial-share-address",{copy:"复制链接",confirmation:"公开纪念页链接已复制",share:"打开分享菜单",title:publicShare.title})+
       '</div></div></details>':"")+'</div>'+art+'</header>'+
-    '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
+    '<div class="shell folio"><nav class="folio-index" aria-label="纪念空间章节"><p>目录 / INDEX</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
     '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?
       (photos.length>memorialAlbumPreviewSize?'<div class="album-preview-tools"><p class="quiet">先翻看前 '+memorialAlbumPreviewSize+' 张，完整相册共 '+photos.length+' 张。</p>'+link((preview||base)+'/album',"查看全部照片","outline","arrow")+'</div>':"")+

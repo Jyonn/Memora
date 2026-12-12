@@ -35,6 +35,8 @@ test("the default Pages build is a complete holding site with no personal data e
   assert.match(await readFile(join(output,"privacy/index.html"),"utf8"),/没有收集家人资料的表单/);
   const example=await readFile(join(output,"example/index.html"),"utf8");
   assert.match(example,/虚构纪念示例/);
+  assert.match(example,/edition-example/);
+  assert.match(example,/zhou-portrait-small\.webp/);
   assert.match(example,/name="robots" content="noindex, nofollow"/);
   await assert.rejects(buildPages(output),{code:"EEXIST"});
   await assert.rejects(buildPages(output,{holding:true,enableStart:true}),/cannot serve interactive routes/);
@@ -79,6 +81,8 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.doesNotMatch(invitation,/\/i\/[A-Za-z\d_-]{32}|href="\/m\//);
   const reading=await readFile(join(output,"remember/index.html"),"utf8");
   assert.match(reading,/<div data-reading-content hidden><\/div>/);
+  assert.match(reading,/hidden data-reading-portrait/);
+  assert.doesNotMatch(reading,/zhou-portrait\.webp/);
   assert.match(reading,/name="robots" content="noindex, nofollow"/);
   assert.ok(reading.includes("img-src 'self' blob:; connect-src "+appHost));
   assert.ok(!invitation.includes("blob:"));

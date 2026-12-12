@@ -1,6 +1,7 @@
 const reading=document.querySelector("[data-pages-reading]");
 if (reading) {
   const api=reading.dataset.api, title=reading.querySelector("[data-reading-title]"), body=reading.querySelector("[data-reading-content]");
+  const masthead=reading.querySelector("[data-reading-cover]"), portrait=reading.querySelector("[data-reading-portrait]"), years=reading.querySelector("[data-reading-years]");
   const status=reading.querySelector("[data-reading-status]"), error=reading.querySelector("[data-reading-error]");
   const retry=reading.querySelector("[data-reading-retry]"), original=reading.querySelector("[data-reading-original]");
   const date=new Intl.DateTimeFormat("zh-CN",{dateStyle:"long",timeZone:"Asia/Shanghai"});
@@ -58,6 +59,7 @@ if (reading) {
     body.hidden=original.hidden=true;
     original.removeAttribute("href");
     title.textContent="纪念空间";
+    years.textContent="";
     retry.textContent="重新打开";
   }
   function clearDisplay() {
@@ -66,6 +68,9 @@ if (reading) {
     albumView?.dispose();
     albumView=undefined;
     display?.replaceChildren();
+    portrait.replaceChildren();
+    portrait.hidden=years.hidden=true;
+    masthead.classList.remove("has-cover");
     for (const url of imageUrls) URL.revokeObjectURL(url);
     imageUrls=new Set();
   }
@@ -1091,9 +1096,8 @@ if (reading) {
     const controller=displayController=new AbortController();
     const base=api+"/m/"+id;
     original.href=base;
-    if (data.years) display.append(node("p",data.years,"years"));
-    display.append(node("p","私密纪念空间","quiet"));
-    if (data.cover&&idPattern.test(data.cover.id)) display.append(picture(data.cover,id,controller,current,true,{coverHasDisplay:data.coverHasDisplay===true}));
+    years.textContent=data.years||"";
+    if (data.cover&&idPattern.test(data.cover.id)) portrait.append(picture(data.cover,id,controller,current,true,{coverHasDisplay:data.coverHasDisplay===true}));
     const story=section("记得的那些日子");
     chapter(story.firstElementChild,"reading-story");
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));
@@ -1153,7 +1157,8 @@ if (reading) {
     personalView?.close(personalView.contains(document.activeElement));
     const active=document.activeElement;
     sheltered={position:scrollY,focus:body.contains(active)||active===original||active===title?active:null};
-    body.hidden=original.hidden=true;
+    body.hidden=original.hidden=portrait.hidden=years.hidden=true;
+    masthead.classList.remove("has-cover");
     title.textContent="纪念空间";
     status.textContent="正在重新核对访问权限。";
     error.hidden=retry.hidden=true;
@@ -1163,6 +1168,9 @@ if (reading) {
     sheltered=undefined;
     title.textContent=loaded.name;
     body.hidden=original.hidden=false;
+    portrait.hidden=!portrait.childElementCount;
+    years.hidden=!years.textContent;
+    masthead.classList.toggle("has-cover",!portrait.hidden);
     chapterIndex?.sync();
     const draft=updated&&composer?.draft();
     status.textContent=personalNotice||(updated?(draft?.text||draft?.author?"已更新纪念空间。你写下的文字仍在。":"已更新纪念空间。"):"");
@@ -1210,6 +1218,7 @@ if (reading) {
       if (data.visibility==="public") {publicChanged(id,data.draftKey);return;}
       loaded=readingRecord(data,id,response);
       display=node("div");
+      display.dataset.readingDisplay="";
       chapterIndex=makeChapterIndex();
       body.append(chapterIndex.nav,display);
       if (data.hasReport===true) reportView=feedbackForm(id,current);

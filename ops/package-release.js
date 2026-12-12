@@ -13,6 +13,7 @@ const files = [
   "public/app.js", "public/styles.css", "public/assets/archive-canal-small.webp", "public/assets/archive-canal.webp",
   "public/assets/archive-table.webp", "public/assets/evening-lamp.webp", "public/assets/mark.svg",
   "public/assets/windowsill-small.webp", "public/assets/windowsill.webp",
+  "public/assets/zhou-portrait.webp", "public/assets/zhou-portrait-small.webp",
   "src/archive.js", "src/example.js", "src/frienden.js", "src/mail.js", "src/photos.js", "src/release.js", "src/report-delivery.js", "src/runtime.js", "src/security.js",
   "src/server.js", "src/store.js", "src/story-drafts.js", "src/views.js",
   "ops/audit-backups.js", "ops/backup-alert.js", "ops/backup-policy.js", "ops/backup-sealed.js", "ops/check-config.js", "ops/check-deletions.js", "ops/check-frienden.js",

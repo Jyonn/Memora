@@ -6,7 +6,7 @@ import { album, albumSheet, holdingPrivacy, home, layout, memorial, pagesDirecto
 import { example, examplePhotos, exampleMemories } from "../src/example.js";
 
 export const appHost = "https://api.memora.jyonn.space";
-const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-canal.webp","archive-canal-small.webp","archive-table.webp","evening-lamp.webp"];
+const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-canal.webp","archive-canal-small.webp","archive-table.webp","evening-lamp.webp","zhou-portrait.webp","zhou-portrait-small.webp"];
 
 function routes(html,api,enableStart,holding) {
   return html.replace(/href="(\/[^"]*)"/g,(attribute,path)=>{

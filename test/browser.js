@@ -215,7 +215,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await invitedEntry.evaluate(section=>section.getBoundingClientRect().bottom<=innerHeight),true);
   assert.equal(await invitedEntry.getByRole("link").count(),0);
   assert.ok(await family.locator(".main-print img").evaluate(img=>img.complete && img.naturalWidth>0));
-  if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/archive-canal-small/);
+  if (process.env.BROWSER_ENGINE!=="webkit") assert.match(await friend.locator(".main-print img").evaluate(img=>img.currentSrc),/zhou-portrait-small/);
   await family.screenshot({path:resolve(screenshots,"home-desktop.png"),fullPage:true});
   await friend.screenshot({path:resolve(screenshots,"home-mobile.png"),fullPage:true});
   await narrow.goto(origin+"/privacy");
@@ -873,6 +873,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.match(coverSrc,/\?size=cover$/);
   const coverPath = new URL(coverSrc,origin).href.split("?")[0];
   assert.equal(await cover.evaluate(image=>image.currentSrc),coverPath+"?size=preview");
+  assert.equal(await cover.evaluate(image=>getComputedStyle(image).objectFit),"contain");
   assert.ok(visitingImages.has(coverPath+"?size=preview"));
   assert.ok(!visitingImages.has(coverPath));
   friend.off("request",rememberImage);
@@ -2106,7 +2107,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await outsider.getByText("已经审核的合成回忆",{exact:true}).isVisible(),false);
   assert.equal(await draft.isVisible(),false);
   assert.equal(await readerIndex.isVisible(),false);
-  assert.equal(await outsider.locator(".pages-reading [data-reading-content] img:visible").count(),0);
+  assert.equal(await outsider.locator(".pages-reading img:visible").count(),0);
   assert.equal(await outsider.getByRole("link",{name:"打开完整纪念页"}).isVisible(),false);
   assert.equal(observed.filter(url=>url===accessUrl).length,1);
   rejectCheck.resolve();

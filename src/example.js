@@ -3,6 +3,7 @@ export const example = {
   id:"example", name:"周静宜", years:"1948 – 2023", visibility:"private",
   story:"外婆总提着一只藤篮绕河走。先和桥头卖菜的打招呼，再挑两把还带着水的青菜。回家路上碰到放学的我们，她便从篮底摸出一小包糖。\n\n那时我们以为，那些下午和所有的下午一样。现在想起来，最难忘的，是她在饭桌边问的那句：「饿不饿？锅里还有呢。」",
 };
+export const exampleCover = {asset:"zhou-portrait.webp",smallAsset:"zhou-portrait-small.webp",caption:"周静宜 · 虚构肖像",description:"一位银发女性望向侧边的光，黑白肖像。"};
 export const examplePhotos = [
   {id:"canal",caption:"河边买菜",description:"一位挎着菜篮的长辈沿河而行。",asset:"archive-canal-small.webp"},
   {id:"table",caption:"一桌饭",description:"三代家人围坐在旧木窗旁吃饭。",asset:"archive-table.webp"},
