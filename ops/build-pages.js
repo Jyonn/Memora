@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { album, albumSheet, holdingPrivacy, home, layout, memorial, pagesDirectory, pagesInvitation, pagesMemorial, pagesSharing, pagesStart, pagesStory, problem } from "../src/views.js";
-import { example, examplePhotos, exampleMemories } from "../src/example.js";
+import { example, examplePhotos, exampleMemories, exampleYearbook } from "../src/example.js";
+import { yearbook } from "../src/views.js";
 
 export const appHost = "https://api.memora.jyonn.space";
 const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-canal.webp","archive-canal-small.webp","archive-table.webp","evening-lamp.webp","zhou-portrait.webp","zhou-portrait-small.webp"];
@@ -38,7 +39,7 @@ export async function buildPages(output,{api=appHost,enableStart=false,holding=!
     bundles["/"+file] = {version:createHash("sha256").update(bytes).digest("hex").slice(0,16)};
     await put(file,bytes);
   }
-  for (const file of assets) await put("assets/"+file,await source("assets/"+file));
+  for (const file of [...assets,"winter-lake.webp"]) await put("assets/"+file,await source("assets/"+file));
   const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,holding,...options}),api,enableStart,holding));
   await document("index.html","为想念留一处地方",home({holding}),{index:true,home:true});
   if (holding) await document("privacy/index.html","隐私与使用",holdingPrivacy());
@@ -46,6 +47,7 @@ export async function buildPages(output,{api=appHost,enableStart=false,holding=!
   await document("example/album/index.html","相册 · 虚构示例",albumSheet(example,examplePhotos,{example:true}));
   for (const [index,photo] of examplePhotos.entries()) await document("example/album/"+photo.id+"/index.html","相册 · 虚构示例",album(example,examplePhotos,index,{example:true}));
   if (enableStart) {
+    await document("example/yearbook/index.html","岁末年册 · 虚构示例",yearbook(example,exampleYearbook),{});
     for (const [route,title,body,file,options] of [
       ["start","开始",pagesStart(api),"pages-start.js"],
       ["spaces","我的纪念空间",pagesDirectory(api),"pages-directory.js"],

@@ -7,7 +7,8 @@ import { pipeline } from "node:stream/promises";
 import generateQR from "qrcode-generator";
 import { ArchiveChanged, archiveStream } from "./archive.js";
 import { reportDelivery } from "./report-delivery.js";
-import { example, examplePhotos, exampleMemories } from "./example.js";
+import { example, examplePhotos, exampleMemories, exampleYearbook } from "./example.js";
+import { readYearbook } from "./yearbook.js";
 import { openStore, cleanDeletedSpaces } from "./store.js";
 import { authorizationUrl, friendenCallback, friendenIdentity, FriendenVerificationRequired } from "./frienden.js";
 import { DeliveryError, makeMailer } from "./mail.js";
@@ -27,6 +28,7 @@ const assets = {
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/assets/mark.svg": ["assets/mark.svg", "image/svg+xml"],
+  "/assets/winter-lake.webp": ["assets/winter-lake.webp", "image/webp"],
   "/assets/windowsill.webp": ["assets/windowsill.webp", "image/webp"],
   "/assets/windowsill-small.webp": ["assets/windowsill-small.webp", "image/webp"],
   "/assets/archive-canal.webp": ["assets/archive-canal.webp", "image/webp"],
@@ -876,6 +878,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         return html("虚构示例",view.memorial(example,{example:true,photos:examplePhotos,memories:exampleMemories}),200,{reading:true});
       }
       const fromSheet = url.searchParams.get("from")==="album";
+      if (method !== "POST" && path === "/example/yearbook") return html("岁末年册 · 虚构示例",view.yearbook(example,exampleYearbook));
       if (method !== "POST" && path === "/example/album") return html("相册 · 虚构示例",view.albumSheet(example,examplePhotos,{example:true}));
       if (method !== "POST" && path.startsWith("/example/album/")) {
         const index = examplePhotos.findIndex(p=>path==="/example/album/"+p.id);
@@ -1435,6 +1438,12 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (action==="yearbook" && role==="owner") {
+            const edition=readYearbook(db,s,url.searchParams,now);
+            if (!edition) return html("找不到这本年册",view.problem("这本年册暂时无法打开","请回到空间概览，重新选择年份。"),404);
+            res.setHeader("Referrer-Policy","no-referrer");
+            return html(edition.year+" · 岁末年册",view.yearbook(s,edition));
+          }
           if (action==="delete") return confirmDeletion();
           const previewPath = action.match(/^preview(\/public|\/overview)?(\/album(?:\/([A-Za-z\d_-]{16}))?)?$/);
           if (previewPath) {

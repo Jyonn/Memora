@@ -1,4 +1,180 @@
 const historyPage = document.querySelector("[data-history-recheck]");
+const book=document.querySelector("[data-yearbook]");
+if (book) {
+  const find=selector=>book.querySelector(selector);
+  const leaves=[...book.querySelectorAll("[data-leaf]")];
+  const parts=[...book.querySelectorAll(".book-month")];
+  const writing=find("textarea"), output=find(".letter-output");
+  const curate=find("[data-curate]"), save=find("[data-letter-save]");
+  const check=find("[data-review-book]"), resume=find("[data-resume]");
+  const count=find("[data-book-count]"), error=find("[data-book-error]");
+  const printButtons=book.querySelectorAll("[data-print]");
+  const spine=find(".book-spine");
+  const bulk=find("[data-bulk]");
+  if (spine) {
+    const links=[...spine.querySelectorAll("a")];
+    const chapters=links.map(link=>find(link.hash));
+    function followMonth() {
+      const height=spine.offsetHeight;
+      const line=height+36;
+      const current=chapters.findLastIndex(section=>section.getBoundingClientRect().top<=line);
+      links.forEach((link,i)=>{
+        if (i===current) link.setAttribute("aria-current","location");
+        else link.removeAttribute("aria-current");
+      });
+    }
+    function measureSpine() {
+      const tooTall=spine.offsetHeight>window.innerHeight*.35;
+      spine.classList.toggle("unpin",tooTall);
+      book.style.setProperty("--spine",(tooTall?0:spine.offsetHeight)+"px");
+      followMonth();
+    }
+    if (typeof ResizeObserver==="function") new ResizeObserver(measureSpine).observe(spine);
+    window.addEventListener("resize",measureSpine);
+    window.addEventListener("scroll",followMonth,{passive:true});
+    followMonth();
+  }
+  const warning=event=>{event.preventDefault();event.returnValue=true;};
+  let downloaded="";
+  function updateBook() {
+    const text=writing.value.trim();
+    output.textContent=text;
+    find("[data-length]").textContent=writing.value.length+" / "+writing.maxLength;
+    save.disabled=!text;
+    error.hidden=true;
+    const selected=leaves.filter(leaf=>{
+      const picked=leaf.querySelector("input").checked;
+      leaf.classList.toggle("omit",!picked);
+      return picked;
+    });
+    for (const part of parts) part.classList.toggle("omit",!part.querySelector(".book-leaf:not(.omit)"));
+    find("#letter").classList.toggle("no-letter",!text);
+    count.textContent=(leaves.length?"已选 "+selected.length+" / "+leaves.length+" 篇":"")+
+      (text?(leaves.length?"，另附一封信。":"已写好一封信。"):leaves.length?"。":"写好信后，就能在这里预览和打印。");
+    check.disabled=!selected.length&&!text;
+    if (curate) {
+      curate.dataset.count=selected.length+" / "+leaves.length;
+      bulk.textContent=selected.length?"清空选择":"全选";
+    }
+    for (const button of printButtons) button.disabled=check.disabled;
+    if (text && text!==downloaded) window.addEventListener("beforeunload",warning);
+    else window.removeEventListener("beforeunload",warning);
+  }
+  function setPicking(picking) {
+    if (!curate) return;
+    curate.setAttribute("aria-pressed",String(picking));
+    curate.textContent=picking?"完成挑选":"挑选内容";
+    bulk.hidden=!picking;
+    for (const option of book.querySelectorAll(".book-select")) option.hidden=!picking;
+  }
+  if (curate) {
+    curate.hidden=false;
+    curate.addEventListener("click",()=>setPicking(curate.getAttribute("aria-pressed")!=="true"));
+    bulk.addEventListener("click",()=>{
+      const select=!book.querySelector("[data-leaf] input:checked");
+      for (const leaf of leaves) leaf.querySelector("input").checked=select;
+      updateBook();
+    });
+  }
+  find(".letter-compose").hidden=find(".book-finish").hidden=false;
+  book.addEventListener("input",updateBook);
+  for (const prompt of book.querySelectorAll("[data-prompt]")) {
+    prompt.addEventListener("click",()=>{
+      const prefix=writing.value&&!writing.value.endsWith("\n")?"\n":"";
+      const sentence=prefix+prompt.textContent+"，";
+      if (writing.value.length+sentence.length<=writing.maxLength) {
+        writing.value+=sentence;
+        updateBook();
+      } else {
+        find("[data-length]").textContent="剩余字数不足，请先删减一些文字。";
+      }
+      writing.focus();
+      writing.setSelectionRange(writing.value.length,writing.value.length);
+    });
+  }
+  save.addEventListener("click",()=>{
+    const file=document.createElement("a");
+    file.download="念归-"+find(".book-date").firstChild.textContent+"-岁末手记.txt";
+    file.href=URL.createObjectURL(new Blob(["\uFEFF",writing.value],{type:"text/plain;charset=utf-8"}));
+    file.click();
+    setTimeout(()=>URL.revokeObjectURL(file.href),30000);
+    downloaded=writing.value.trim();
+    updateBook();
+    count.textContent+=" 已请求下载，请确认文件已保存。";
+  });
+  function preview(on) {
+    setPicking(false);
+    book.classList.toggle("proofing",on);
+    find(".proof-actions").hidden=!on;
+    if (on) {
+      resume.focus({preventScroll:true});
+      find(".book-jacket").scrollIntoView();
+    } else check.focus();
+  }
+  check.addEventListener("click",()=>preview(true));
+  resume.addEventListener("click",()=>preview(false));
+  document.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && book.classList.contains("proofing")) preview(false);
+  });
+  for (const button of printButtons) button.addEventListener("click",()=>{
+    const missing=leaves.find(leaf=>{
+      const image=leaf.querySelector("img");
+      return !leaf.classList.contains("omit")&&image&&(!image.complete||!image.naturalWidth);
+    });
+    if (!missing) { error.hidden=true; window.print(); return; }
+    if (book.classList.contains("proofing")) preview(false);
+    setPicking(true);
+    error.textContent="有照片还未载入。请稍后再试，或取消选中未显示的照片后打印。";
+    error.hidden=false;
+    error.scrollIntoView({block:"center"});
+  });
+  function clearLetter() {
+    writing.value=downloaded="";
+    updateBook();
+  }
+  window.addEventListener("pagehide",clearLetter);
+  document.addEventListener("memora-browser-cleared",clearLetter);
+  updateBook();
+}
+
+function enhanceReading(root) {
+  const article=root.querySelector(".reading-edition");
+  if (!article) return;
+  const story=article.querySelector(".story, #story > .quiet, #reading-story + .quiet");
+  if (story&&!article.querySelector(".type-control")) {
+    const size=document.createElement("button");
+    size.type="button";
+    size.className="type-control";
+    size.textContent="大字阅读";
+    size.setAttribute("aria-pressed",String(article.classList.contains("large-reading")));
+    size.addEventListener("click",()=>{
+      size.setAttribute("aria-pressed",String(article.classList.toggle("large-reading")));
+    });
+    story.before(size);
+  }
+  const field=article.querySelector("textarea[name=memory]");
+  if (!field||article.querySelector(".memory-prompts")) return;
+  const suggestions=document.createElement("details"), title=document.createElement("summary");
+  title.textContent="想从哪儿说起？";
+  suggestions.className="memory-prompts";
+  suggestions.append(title);
+  for (const phrase of ["我一直记得，","每次走过那里，","今天想跟你说，"]) {
+    const choice=document.createElement("button");
+    choice.type="button";
+    choice.textContent=phrase;
+    choice.addEventListener("click",()=>{
+      if (field.disabled||field.readOnly) return;
+      field.setRangeText(phrase,field.selectionEnd,field.selectionEnd,"end");
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      suggestions.open=false;
+      field.focus();
+    });
+    suggestions.append(choice);
+  }
+  field.closest("form").prepend(suggestions);
+}
+enhanceReading(document);
+document.addEventListener("memora-reading-ready",()=>enhanceReading(document));
 const help = document.querySelector(".invitation-help");
 if (help) {
   document.addEventListener("click",event=>{

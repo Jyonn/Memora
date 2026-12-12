@@ -494,6 +494,53 @@ export async function setup(t, options = {}) {
 }
 
 const location = (res) => res.headers.get("location");
+test("yearbook is owner-only, uses Beijing year boundaries and rechecks displayed memories across volumes",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"memora-year-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dbPath=join(dir,"app.sqlite");
+  const {client,outbox}=await setup(t,{dbPath});
+  const owner=client(), helper=client(), guest=client();
+  for (const [browser,email] of [[owner,addresses[0]],[helper,addresses[1]]]) {
+    await browser("/login/send",{email});
+    await browser("/login/verify",{email,code:outbox.get(email)});
+  }
+  const base=location(await owner("/spaces",{name:"河岸"})).split("/edit")[0];
+  const id=base.split("/").at(-1), path=base+"/yearbook?year=2024";
+  const boundary=Date.UTC(2023,11,31,16);
+  const db=openStore(dbPath);
+  t.after(()=>db.close());
+  db.run("UPDATE spaces SET created=?,visibility='public' WHERE id=?",Date.UTC(2023,0,1),id);
+  db.run("INSERT INTO collaborations VALUES(?,?,?,?,?,?,?,?)",token(12),id,addresses[0],addresses[1],Date.now(),Date.now()+600000,"unused",Date.now());
+  db.run("INSERT INTO photos(id,space,caption,image,created,cover) VALUES(?,?,?,?,?,1)",token(12),id,"年初照片",Buffer.from("test"),boundary);
+  const add=(body,approved,created)=>db.run("INSERT INTO memories(id,space,author,body,approved,created) VALUES(?,?,?,?,?,?)",token(12),id,"亲友",body,approved,created);
+  add("旧年回忆",1,boundary-1);
+  add("待审回忆",0,boundary);
+  add("暂停回忆",-1,boundary);
+  for (let i=0;i<61;i++) add("新年片段"+i,1,boundary+i);
+  for (const browser of [guest,helper]) {
+    const result=await browser(path);
+    assert.ok([303,404].includes(result.status));
+    assert.doesNotMatch(await result.text(),/新年片段|年初照片/);
+  }
+  const result=await owner(path);
+  assert.equal(result.status,200);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  const first=await result.text();
+  assert.match(first,/noindex/);
+  assert.match(first,/年初照片/);
+  assert.match(first,/新年片段59/);
+  assert.doesNotMatch(first,/旧年回忆|待审回忆|暂停回忆|新年片段60/);
+  const next=await (await owner(path+"&volume=2")).text();
+  assert.match(next,/新年片段60/);
+  assert.doesNotMatch(next,/年初照片|新年片段59/);
+  assert.match(await (await owner(base+"/yearbook?year=2023")).text(),/旧年回忆/);
+  db.run("UPDATE memories SET approved=-1 WHERE space=?",id);
+  db.run("DELETE FROM photos WHERE space=?",id);
+  assert.match(await (await owner(path)).text(),/还没有收录/);
+  for (const query of ["year=2022","year=2024&volume=2","year=bad","year=2024&volume=-1"]) {
+    assert.equal((await owner(base+"/yearbook?"+query)).status,404);
+  }
+});
 const responseCode = (res, status) => assert.equal(res.status,status);
 function confirmationForm(markup) {
   return {

@@ -51,6 +51,12 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.doesNotMatch(home,/念归正在准备开放/);
   assert.match(home,/href="\/spaces\/"/);
   assert.match(home,/看看虚构示例/);
+  assert.match(home,/href="\/example\/yearbook\/"/);
+  const book=await readFile(join(output,"example/yearbook/index.html"),"utf8");
+  assert.match(book,/虚构年册示例/);
+  assert.match(book,/data-yearbook/);
+  assert.doesNotMatch(book,/\/spaces\/[^/]+\/yearbook/);
+  assert.ok((await stat(join(output,"assets/winter-lake.webp"))).isFile());
   assert.match(home,/从原消息打开邀请链接，无需注册。/);
   assert.doesNotMatch(home,/\/invite\/#|<form\b/);
   const start=await readFile(join(output,"start/index.html"),"utf8");

@@ -82,7 +82,77 @@ export function home({email,holding} = {}) {
     '<details><summary>还没整理好照片，也能开始吗？</summary><p>可以。只写名字或称呼就能创建纪念空间，照片、年份和故事都能以后再添。</p></details>'+
     '<details><summary>谁能看见这些回忆？</summary><p>新空间默认私密。拿到有效邀请链接的人都能访问，包括收到转发的人。你可以撤销邀请。<a href="/privacy">了解隐私与使用</a></p></details>'+
     '<details><summary>亲友能一起参与吗？</summary><p>亲友通过邀请链接就能来看照片、点灯、写下回忆，不需要注册。留言经审核后才会展示。<a href="/example#remember">看看点灯与留言</a></p></details>'+
-    link(create,"开始创建","primary","arrow"))+'</div></section>';
+    link(create,"开始创建","primary","arrow"))+'</div></section>'+
+    (holding?"":annualLink("/example/yearbook",true));
+}
+
+function annualLink(path,sample=false) {
+  return '<a href="'+path+'" class="annual-link">'+
+    '<img src="/assets/winter-lake.webp" alt="" loading="lazy" width="1536" height="1024">'+
+    '<span><i lang="en">A year in memory</i><strong>岁末年册</strong><span>'+
+    (sample?"翻阅周静宜的年册 · 虚构示例":"重温这一年的照片和回忆，给思念的人写封信。")+'</span></span>'+icon("arrow")+'</a>';
+}
+
+export function yearbook(s,{year,earliest,latest,photos,memories,example,volume,volumes}) {
+  const base="/spaces/"+s.id;
+  const local=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"long",day:"numeric"});
+  const monthOf=value=>new Date(value+8*3600000).getUTCMonth()+1;
+  const entries=[...photos.map(photo=>({...photo,photo:true})),...memories].sort((a,b)=>a.created-b.created);
+  const months=Array.from(new Set(entries.map(entry=>monthOf(entry.created))));
+  const firstDate=entries.length?local.format(entries[0].created):"";
+  const lastDate=entries.length?local.format(entries.at(-1).created):"";
+  const span=firstDate===lastDate?firstDate:"从 "+firstDate+" 到 "+lastDate;
+  const number=n=>String(n).padStart(2,"0");
+  const yearNav=[];
+  for (let y=latest;y>=earliest;y--) yearNav.push('<a href="'+base+'/yearbook?year='+y+'"'+(y===year?' aria-current="page"':'')+'>'+y+' 年</a>');
+  const back=example?link("/example","返回示例","quiet-button","back"):link(base+"/edit","返回空间概览","quiet-button","back");
+  const paging=volumes>1?'<nav class="book-volumes" aria-label="年册分卷">'+
+    (volume>1?link(base+"/yearbook?year="+year+"&amp;volume="+(volume-1),"上一卷","outline","back"):"")+
+    '<span>第 '+volume+' / '+volumes+' 卷 · 照片在第一卷</span>'+
+    (volume<volumes?link(base+"/yearbook?year="+year+"&amp;volume="+(volume+1),"下一卷","outline","arrow"):"")+'</nav>':"";
+  function leaf(entry,i) {
+    const day=local.format(entry.created);
+    const label=(entry.photo?"照片":"回忆")+" "+(i+1);
+    const path=example?"/assets/"+entry.asset:"/m/"+s.id+"/photo/"+entry.id+"?size=cover";
+    return '<li class="book-leaf '+(entry.photo?"book-image":"book-quote")+'" data-leaf>'+
+      (entry.photo?'<figure><img src="'+path+'" alt="'+h(entry.description||entry.caption||label)+'" decoding="async">'+
+        '<figcaption>'+h(entry.caption||"未题名")+'<small>'+day+' 入册</small></figcaption></figure>':
+        '<figure><blockquote>'+h(entry.body)+'</blockquote><figcaption>'+h(entry.author||"一位亲友")+'<small>'+day+' 写下</small></figcaption></figure>')+
+      '<label class="book-select" hidden><input type="checkbox" checked autocomplete="off" aria-label="选入纸本：'+label+'">选入纸本</label></li>';
+  }
+  const chapters=months.map(month=>'<section id="month-'+month+'" class="book-month"><h2><span aria-hidden="true">'+number(month)+'</span>'+month+' 月</h2>'+
+    '<ol>'+entries.map((entry,i)=>monthOf(entry.created)===month?leaf(entry,i):"").join("")+'</ol></section>').join("");
+  return '<article class="yearbook" data-yearbook><div class="shell book-tools">'+back+
+    (yearNav.length>1?'<details class="choose-year"><summary>'+year+' 年 · 切换年份</summary><nav aria-label="选择年份">'+yearNav.join("")+'</nav></details>':"")+
+    '<span>'+icon("lock")+(example?"虚构年册示例":"仅空间负责人可见")+'</span></div>'+
+    '<header class="book-jacket"><img src="/assets/winter-lake.webp" width="1536" height="1024" fetchpriority="high" alt="">'+
+    '<div class="shell"><span class="book-date">'+year+'<i lang="en">A year in memory</i></span>'+
+    '<h1>岁末年册</h1><p>致 '+h(s.name)+'</p>'+
+    '<div class="page-actions">'+link(entries.length?"#pages":"#letter",entries.length?"翻开年册":"写一封信","primary","arrow")+
+    (entries.length?'<a class="letter-link" href="#letter">写一封信</a>':'')+'</div></div></header>'+
+    '<div class="book-body shell"><div class="book-intro" id="pages">'+
+    (entries.length?'<div><h2>这一年，关于你。</h2><p>'+span+'，这一卷留下了<br>'+[photos.length?photos.length+" 张照片":"",memories.length?memories.length+" 段回忆":""].filter(Boolean).join("、")+'。</p></div>'+
+      '<p class="quiet">按照片入册和回忆写下的月份排列，以北京时间为准。只收录仍在相册的照片和当前已展示的回忆。</p>':
+      '<div><h2>还没有收录的篇章。</h2><p>这一年没有入册的照片或已展示的回忆。也可以只写一封信。</p></div>'+
+      '<div class="page-actions">'+(year===latest?link(base+"/edit?section=photos","添加照片","outline","photo"):"")+link("/m/"+s.id,"回到纪念空间","quiet-button")+'</div>')+
+    '</div>'+paging+
+    (entries.length?'<nav class="book-spine" aria-label="年册月份">'+months.map(month=>'<a href="#month-'+month+'">'+month+' 月</a>').join("")+
+      '<a href="#letter">书信</a><button type="button" hidden data-curate aria-pressed="false">挑选内容</button>'+
+      '<button type="button" hidden data-bulk>清空选择</button></nav>':"")+
+    chapters+
+    '<section class="letter-page" id="letter"><span class="eyebrow">岁末手记</span><h2>给你的一封信</h2>'+
+    '<div class="letter-compose" hidden><p class="quiet" id="letter-help">信件只在当前页面，离开后不保留。不会上传或发布到纪念空间。</p>'+
+    '<div class="letter-prompts"><span>从一句话开始</span>'+["今年，我最想告诉你的是","有一天，我忽然想起","你教我的那件事"].map(prompt=>'<button type="button" data-prompt>'+prompt+'</button>').join("")+'</div>'+
+    '<label class="field"><span>信的正文</span><textarea rows="7" maxlength="4000" autocomplete="off" spellcheck="false" aria-describedby="letter-help" placeholder="见字如面。"></textarea></label>'+
+    '<div class="letter-tools"><span class="quiet" data-length></span><button type="button" class="button outline" data-letter-save>下载信件文本</button></div></div>'+
+    '<p class="letter-output"></p><noscript>启用浏览器脚本后可以在这里写信、挑选内容。也可以直接使用浏览器打印年册。</noscript></section>'+
+    '<section class="book-finish" hidden><h2>留一份纸本</h2><p data-book-count role="status"></p>'+
+    '<p class="quiet">只打印本卷中选中的内容和写好的信。可在系统打印窗口选择另存为 PDF。文件不受空间权限保护，请妥善保存。</p>'+
+    '<div class="page-actions"><button class="button primary" type="button" data-print>打印或存为 PDF</button>'+
+    '<button class="button outline" type="button" data-review-book>预览纸本</button>'+
+    '<a href="#pages" class="text-link">回到卷首</a></div><p role="alert" hidden data-book-error></p></section>'+
+    '<div class="proof-actions" hidden><button type="button" data-resume class="button outline">返回编辑</button><button type="button" class="button primary" data-print>打印或存为 PDF</button></div>'+
+    (example?'<div class="book-end">'+link("/login?next=create","创建自己的纪念空间","quiet-button","arrow")+'</div>':"")+'</div></article>';
 }
 
 
@@ -237,7 +307,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
     const action=(path,title,style)=>'<a class="button '+style+'" href="'+path+'" aria-label="'+title+'：'+h(s.name)+'">'+title+'</a>';
     return '<div class="page-actions">'+action(edit,shared?"打开协管空间":"管理","outline")+
       action(edit+"?section=photos","整理相册","quiet-button")+(shared?"":action(edit+"?section=details","编辑故事","quiet-button")+
-      action(edit+"?section=sharing","邀请亲友","quiet-button"))+'</div>';
+      action(edit+"?section=sharing","邀请亲友","quiet-button")+action("/spaces/"+s.id+"/yearbook","岁末年册","quiet-button"))+'</div>';
   }
   return familyDirectory("这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
     notice(message)+'<div class="page-actions">'+reviewFilter+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
@@ -552,7 +622,7 @@ function workspaceOverview(s, options, href) {
       cover?cover.caption||"更换封面、整理顺序或补充照片说明。":"第一张照片会成为封面，以后可以更换。","photo")+
     (owner?row("details",summary?"编辑故事":"写下故事",summary||"从一句常说的话，或一件小事写起。","book"):"")+
     (!totals.pending?moderation:"")+'</ul></div>'+
-    (owner?workspaceAccess(s,options,"/spaces/"+s.id,href):link("/spaces/"+s.id+"/team/leave","退出协管","quiet-button"));
+    (owner?annualLink("/spaces/"+s.id+"/yearbook")+workspaceAccess(s,options,"/spaces/"+s.id,href):link("/spaces/"+s.id+"/team/leave","退出协管","quiet-button"));
 }
 
 
@@ -938,7 +1008,8 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
   return (preview?previewBar(s,publish,preview):"")+'<article class="remembrance reading-edition'+(example?' edition-example':'')+'"><header class="remembrance-header edition-cover'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(holding?link("/","了解念归开放状态","quiet-button","arrow"):example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
-    (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div>'+
+    (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+
+    (example&&!holding?link("/example/yearbook","翻阅岁末年册","quiet-button","book"):"")+'</div>'+
     (publicShare?'<details class="memorial-share"><summary>分享公开纪念页</summary><div><p class="quiet" id="memorial-link-help">这是公开地址。所有人都能打开，无需邀请。</p>'+
       '<label class="field"><span>公开纪念页链接</span><input id="memorial-share-address" aria-describedby="memorial-link-help" readonly value="'+h(publicShare.address)+'"></label>'+
       '<div class="page-actions" data-share-tools>'+shareTools("memorial-share-address",{copy:"复制链接",confirmation:"公开纪念页链接已复制",share:"打开分享菜单",title:publicShare.title})+

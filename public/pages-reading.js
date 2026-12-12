@@ -814,6 +814,7 @@ if (reading) {
     });
     form.append(local,problem,actions,status);
     wrap.append(heading,audience,note,form,receipt);
+    queueMicrotask(()=>document.dispatchEvent(new Event("memora-reading-ready")));
     if (personalView) wrap.append(personalView.panel);
     const preventLoss=event=>{event.preventDefault();event.returnValue=true;};
     const draft=()=>({text:text.value,author:author.value});
@@ -1125,6 +1126,7 @@ if (reading) {
     chapter(story.firstElementChild,"reading-story");
     story.append(node("p",data.story||"关于这个人的故事，还在慢慢整理。",data.story?"story reading-prose":"quiet"));
     display.append(story);
+    document.dispatchEvent(new Event("memora-reading-ready"));
     const album=section("留下来的照片"), list=node("ul",undefined,"photo-grid");
     chapter(album.firstElementChild,"reading-photos");
     if (data.hasAlbum===true && data.photoCount>0) albumView=privateAlbum(id,base,current);

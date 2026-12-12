@@ -174,6 +174,43 @@ const slowMobile = process.env.MEMORA_SLOW_MOBILE==="1";
 const testHeic = process.env.MEMORA_TEST_HEIC==="1";
 const dualHttps = process.env.MEMORA_BROWSER_HTTPS==="1";
 
+test("yearbook: curate, write locally, proof and print on a phone",{timeout:30000,skip:slowMobile},async t=>{
+  const {browser,origin}=await open(t);
+  const page=await browser.newPage({viewport:{width:320,height:700},reducedMotion:"reduce"});
+  page.setDefaultTimeout(5000);
+  await page.goto(origin+"/example/yearbook");
+  await checkLayout(page);
+  await checkLargeText(page,"Yearbook");
+  await checkAccessibility(page);
+  const requests=[];
+  page.on("request",request=>requests.push(request.method()));
+  await page.locator("[data-curate]").click();
+  await page.locator("[data-bulk]").click();
+  assert.equal(await page.locator("[data-review-book]").isDisabled(),true);
+  await page.locator("[data-bulk]").click();
+  const first=page.locator("[data-leaf]").first();
+  await first.getByRole("checkbox").uncheck();
+  await page.locator("[data-prompt]").first().click();
+  const letter=page.locator("textarea");
+  assert.match(await letter.inputValue(),/今年/);
+  await letter.fill("外婆，<img src=not-an-image>\n又是冬天了。");
+  await page.locator("[data-review-book]").click();
+  assert.equal(await first.isVisible(),false);
+  assert.equal(await page.locator("[data-leaf]:visible").count(),5);
+  assert.equal(await page.locator(".letter-output img").count(),0);
+  assert.match(await page.locator(".letter-output").innerText(),/又是冬天/);
+  await checkLayout(page);
+  await page.locator("[data-resume]").click();
+  assert.match(await letter.inputValue(),/又是冬天/);
+  assert.deepEqual(requests,[]);
+  await page.emulateMedia({media:"print"});
+  assert.equal(await first.isVisible(),false);
+  assert.equal(await letter.isVisible(),false);
+  assert.equal(await page.locator(".letter-output").isVisible(),true);
+  await page.emulateMedia({media:"screen"});
+  await letter.fill("");
+});
+
 test("responsive document and complete family-to-visitor workflow", {timeout:slowMobile?120000:65000}, async(t)=>{
   const {browser,origin,outbox,dropNextPostReply,readNextPost,ignoreNextVisitorCookie,expireInvite,expireLogin} = await open(t);
   const familyContext = await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"});
@@ -2276,6 +2313,13 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(outsider.url(),reading);
   const memoryUrl=origin+"/api/v1/memorials/"+id+"/memories?page=";
   assert.equal(observed.some(url=>url.startsWith(memoryUrl)),false);
+  await outsider.locator(".type-control").click();
+  assert.equal(await outsider.locator(".type-control").getAttribute("aria-pressed"),"true");
+  await outsider.locator(".type-control").click();
+  await draft.fill("那天");
+  await outsider.locator(".memory-prompts summary").click();
+  await outsider.getByRole("button",{name:"我一直记得，"}).click();
+  assert.equal(await draft.inputValue(),"那天我一直记得，");
   await draft.fill("翻阅亲友回忆时保留这一段草稿。");
   const memoryHeading=outsider.getByRole("heading",{name:"亲友留下的回忆",exact:true});
   const allMemories=outsider.getByRole("button",{name:"翻阅全部回忆"});

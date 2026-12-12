@@ -61,6 +61,9 @@ if (directory) {
         const sharing=link("/sharing/#"+record.id,"邀请亲友","button quiet-button");
         sharing.setAttribute("aria-label","邀请亲友："+record.name);
         actions.append(story,sharing);
+        const yearbook=link(api+"/spaces/"+record.id+"/yearbook","岁末年册","button quiet-button");
+        yearbook.setAttribute("aria-label","岁末年册："+record.name);
+        actions.append(yearbook);
       }
       list.append(item);
       items.push({item,words:normalize(record.name)+" "+normalize(years)});

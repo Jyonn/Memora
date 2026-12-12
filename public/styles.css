@@ -957,3 +957,136 @@ html:has(.portrait-viewer[open]) { overflow: hidden; }
   .space-list li > div { min-width: 0; }
 }
 @media (forced-colors: active) { .eyebrow i { border-top: 1px solid; } }
+
+/* Annual edition */
+.annual-link, .book-jacket { isolation:isolate; position:relative; color:#fafaf8; background:#141414; overflow:hidden; }
+.annual-link img, .book-jacket img, .annual-link::after, .book-jacket::after {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:70% 54%; z-index:-2;
+}
+.annual-link::after, .book-jacket::after { content:""; z-index:-1; background:linear-gradient(90deg,#101010b3, #1116 47%,transparent 75%); }
+.annual-link { display:flex; justify-content:space-between; align-items:center; padding:clamp(1.4rem,3vw,2.6rem); gap:1rem; margin-block:1.65rem; text-decoration:none; }
+.annual-link:hover { color:white; }
+.annual-link i, .book-date i { font:italic 1rem/1.5 var(--editorial); letter-spacing:.045em; }
+.annual-link strong { display:block; font:400 clamp(1.85rem,3.4vw,3rem)/1.5 var(--display); margin:.2rem 0; letter-spacing:.16em; }
+.annual-link > span > span { font-size:.87rem; letter-spacing:.04em; }
+.annual-link > svg { border:1px solid #fffb; border-radius:50%; width:3rem; height:3rem; padding:.7rem; background:#1117; }
+.annual-link:hover > svg { background:#111; }
+.home .annual-link { min-height:clamp(20rem,38vw,38rem); margin:0; padding:5vw 9vw; }
+.home .annual-link strong { font-size:clamp(2.3rem,5vw,5rem); }
+.yearbook { --book-gap:clamp(2rem,6vw,5.5rem); }
+.book-tools,.book-tools > span,.book-volumes,.letter-tools,.proof-actions { display:flex; gap:.55rem 1rem; flex-wrap:wrap; align-items:center; }
+.book-tools { padding-block:.42rem; color:var(--muted); font-size:.86rem; }
+.book-tools > span { margin-left:auto; gap:.4rem; }
+.book-tools .button { padding-inline:0; text-decoration:none; }
+.choose-year { position:relative; }
+.choose-year summary { cursor:pointer; padding:.65rem 0; }
+.choose-year nav { display:grid; position:absolute; z-index:3; padding:.6rem; background:white; width:100%; max-height:55vh; overflow:auto; box-shadow:0 10px 28px #0002; }
+.choose-year a { text-align:center; padding:.7rem .2rem; text-decoration:none; }
+.choose-year a:is(:hover,[aria-current]) { background:var(--fern); }
+.book-jacket { display:grid; align-items:center; min-height:clamp(28rem,65svh,51rem); padding-block:4.5rem; }
+.book-jacket img { object-position:68% 52%; }
+.book-jacket .shell { padding-left:3vw; }
+.book-date { display:flex; flex-wrap:wrap; gap:.75rem 1.3rem; align-items:center; font:1.3rem/1.4 var(--editorial); letter-spacing:.18em; }
+.book-date i { border-left:1px solid #fffa; padding-left:1.3rem; color:#eee; }
+.book-jacket h1 { font:400 clamp(2.8rem,7vw,7.4rem)/1.38 var(--display); margin:1.25rem 0 .7rem; letter-spacing:.12em; }
+.book-jacket p { font:400 clamp(1.22rem,2vw,2rem)/1.6 var(--display); letter-spacing:.13em; max-width:15em; overflow-wrap:anywhere; }
+.book-jacket .page-actions { margin-top:clamp(2rem,5vw,4rem); gap:.7rem 1.85rem; }
+.yearbook .button:not(.quiet-button) { border-radius:2rem; font-weight:500; padding-inline:1.4rem; min-height:3rem; }
+.book-jacket .button.primary { background:#fafaf8; color:#141414; border-color:transparent; }
+.book-jacket .button.primary:hover { background:#ddd; }
+.book-jacket :focus-visible { outline-color:white; }
+.letter-link { padding:.7rem 0; color:white; text-underline-offset:.55rem; font-size:.92rem; }
+.letter-link:hover { color:#ddd; }
+.book-body { max-width:66rem; padding-bottom:var(--book-gap); }
+.book-intro { display:flex; align-items:center; flex-wrap:wrap; gap:1rem 3rem; justify-content:space-between; padding-block:var(--book-gap); }
+.book-intro .quiet { max-width:26rem; line-height:1.95; font-size:.94rem; }
+.book-body h2 { font:500 clamp(1.7rem,3.2vw,3rem)/1.4 var(--display); margin-bottom:.65rem; }
+.book-volumes { margin-bottom:1rem; }
+.book-spine { display:flex; position:sticky; top:0; z-index:2; flex-wrap:wrap; align-items:center; gap:.3rem .9rem; padding-block:.6rem; background:var(--paper); border-block:1px solid var(--line); }
+.book-spine a,.book-spine button { display:inline-flex; align-items:center; justify-content:center; padding:.55rem .5rem; min-height:2.75rem; font-size:.94rem; text-decoration:none; }
+.book-spine a:hover,.book-spine a[aria-current] { text-underline-offset:.42rem; text-decoration:underline; }
+.book-spine button[aria-pressed=true]::after { content:attr(data-count); margin-left:.5rem; font: .85rem var(--editorial); }
+.book-spine button { background:none; border-radius:2rem; border:1px solid var(--control); padding-inline:1.2rem; margin-left:auto; }
+.book-spine button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.book-spine [data-bulk] { border:0; margin-left:0; padding-inline:.5rem; text-decoration:underline; text-underline-offset:.35em; }
+.book-spine.unpin { position:static; }
+.book-month, .letter-page { scroll-margin-top:calc(var(--spine,5rem) + .8rem); }
+.book-month { display:grid; grid-template-columns:minmax(6rem,.23fr) minmax(0,1fr); gap:2rem; padding-block:var(--book-gap); border-bottom:1px solid var(--line); }
+.book-month h2 { font:400 .92rem/1.5 var(--body); letter-spacing:.1em; color:var(--muted); }
+.book-month h2 span { display:block; font:italic clamp(3.2rem,5.8vw,5.5rem)/1 var(--editorial); margin-bottom:.6rem; color:var(--ink); }
+.book-month ol { list-style:none; margin:0; padding:0; display:grid; gap:clamp(2rem,5vw,4.2rem); }
+.book-leaf { min-width:0; overflow-wrap:anywhere; }
+.book-image img { width:100%; max-height:min(75svh,43rem); object-fit:contain; background:#191919; filter:grayscale(1); }
+.book-leaf figcaption { display:flex; justify-content:space-between; gap:1rem; align-items:baseline; font-size:.94rem; margin-top:1rem; }
+.book-leaf figcaption small { flex-shrink:0; color:var(--muted); font-size:.83rem; }
+.book-quote { max-width:39rem; }
+.book-quote blockquote,.letter-output { font:400 clamp(1.2rem,1.85vw,1.55rem)/2.05 var(--display); letter-spacing:.045em; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+.book-quote figcaption { justify-content:start; border-left:1.5rem solid transparent; position:relative; }
+.book-quote figcaption::before { content:""; position:absolute; width:1rem; border-top:1px solid; left:-1.5rem; top:50%; }
+.book-select { display:inline-flex; align-items:center; gap:.5rem; cursor:pointer; font-size:.94rem; min-height:2.85rem; }
+.book-select input { width:1.15rem; height:1.15rem; margin:0; accent-color:var(--ink); }
+.book-leaf.omit figure { opacity:.55; }
+.letter-page { padding-block:var(--book-gap); max-width:44rem; margin-inline:auto; }
+.letter-page h2 { margin:.7rem 0; }
+.letter-prompts { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin-block:1.7rem 1.25rem; }
+.letter-prompts span { width:100%; font-size:.86rem; }
+.letter-prompts button { border:1px solid var(--line); background:transparent; border-radius:2rem; min-height:2.75rem; padding:.4rem .9rem; font-size:.875rem; }
+.letter-prompts button:hover { border-color:var(--ink); }
+.letter-compose textarea { font:1.15rem/2 var(--display); padding:1.5rem; border-color:var(--line); }
+.letter-tools { justify-content:space-between; margin-top:1rem; }
+.yearbook button:disabled { cursor:default; opacity:.52; }
+.book-finish { padding:clamp(1.25rem,4vw,3.5rem); background:var(--soft); }
+.book-finish .quiet { margin:.55rem 0 1.4rem; max-width:38rem; }
+.book-finish .text-link { margin-left:auto; }
+.book-end { margin-top:1.6rem; text-align:center; }
+.letter-output { display:none; }
+.proofing :is(.book-tools,.book-intro,.book-volumes,.book-spine,.page-actions,.omit,.no-letter,.letter-compose,.book-finish,.book-end) { display:none; }
+.proofing .letter-output { display:block; }
+.proof-actions { position:sticky; bottom:0; justify-content:center; padding:.8rem; background:var(--paper); border-top:1px solid var(--line); }
+@media (max-width:48rem) {
+  .book-jacket { min-height:32rem; padding-block:3.2rem; align-items:end; }
+  .book-jacket img { object-position:88% center; height:65%; }
+  .book-jacket::after { background:linear-gradient(0deg,#141414 35%,#14141499 46%,transparent 75%),linear-gradient(70deg,#1119,transparent 70%); }
+  .book-jacket .shell { padding-left:0; }
+  .book-jacket h1 { font-size:min(11.8vw,4.2rem); }
+  .book-date { gap:.65rem; }
+  .book-date i { padding-left:.65rem; }
+  .book-spine { gap:.1rem; padding-block:.35rem; }
+  .book-spine a, .book-spine button { font-size:.85rem; padding-inline:.5rem; }
+  .book-month { grid-template-columns:minmax(0,1fr); gap:1rem; }
+  .book-month h2 span { display:inline-block; font-size:2.6rem; margin:0 .75rem 0 0; }
+  .book-leaf figcaption { flex-wrap:wrap; gap:.35rem .8rem; }
+  .annual-link::after { background:linear-gradient(90deg,#111e,#1119 67%,#1112); }
+  .book-tools > span { margin-left:0; }
+  .directory-body .space-list .page-actions:has(a[href$="/yearbook"]) { display:grid; width:100%; grid-template-columns:repeat(auto-fit,minmax(min(100%,5rem),1fr)); }
+}
+@media (max-height:32rem) {
+  .book-spine { position:static; }
+  .book-month,.letter-page { scroll-margin-top:1rem; }
+}
+.type-control,.memory-prompts button { display:inline-flex; align-items:center; min-height:2.75rem; border:1px solid var(--line); background:none; border-radius:2rem; padding:.4rem 1rem; font-size:.9rem; }
+.type-control { margin-bottom:1.25rem; }
+.type-control::before { content:"Aa"; font-family:var(--editorial); margin-right:.5rem; }
+.type-control[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.large-reading :is(.story,.entry-list li p) { font-size:clamp(1.4rem,2.2vw,1.75rem); line-height:2; }
+.memory-prompts summary { padding-block:.6rem; cursor:pointer; font-size:.93rem; }
+.memory-prompts button { margin:.3rem .5rem .3rem 0; }
+.memory-prompts button:hover,.type-control[aria-pressed=false]:hover { background:var(--fern); }
+@media print {
+  body:has(.yearbook) { display:block; background:white; color:black; }
+  body:has(.yearbook) :is(.site-header,.site-footer,.skip,.book-tools,.book-spine,.book-volumes,.book-end,.book-select,.book-intro,.book-finish,.letter-compose,.proof-actions,.page-actions,.omit,.no-letter) { display:none; }
+  .yearbook .shell { width:100%; }
+  .yearbook .book-jacket { display:block; background:white; color:black; min-height:0; padding:0; break-after:page; }
+  .book-jacket img { position:static; width:100%; height:auto; }
+  .book-jacket::after { display:none; }
+  .book-date { margin-top:2rem; }
+  .book-date i { color:black; border-color:black; }
+  .yearbook .book-month,.book-month ol,.yearbook .letter-output { display:block; }
+  .book-month { padding-block:1.6rem; }
+  .book-month h2 { break-after:avoid; }
+  .book-month h2 span { display:none; }
+  .book-leaf { break-inside:avoid; margin-bottom:1.6rem; }
+  .book-image img { max-height:15cm; background:white; }
+  .book-quote blockquote,.letter-output { font-size:13pt; }
+  .letter-page { break-before:page; }
+}
