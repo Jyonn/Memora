@@ -2,7 +2,7 @@ import { DatabaseSync, backup } from "node:sqlite";
 import { mkdir, mkdtemp, realpath, link, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { openStore } from "../src/store.js";
+import { openStore, verifyDatabaseVersion } from "../src/store.js";
 
 function check(db, label) {
   const results = db.prepare("PRAGMA quick_check").all();
@@ -27,6 +27,8 @@ export async function recover({snapshot, current, output}) {
   try {
     historical = new DatabaseSync(sources[0],{readOnly:true});
     authority = new DatabaseSync(sources[1],{readOnly:true});
+    verifyDatabaseVersion(historical);
+    verifyDatabaseVersion(authority);
     const historicalId = check(historical,"Snapshot");
     if (historicalId!==check(authority,"Current authority")) throw new Error("Snapshot and current authority are from different installations.");
     await backup(historical,stagedPath);

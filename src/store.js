@@ -1,8 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
-export function openStore(path) {
-  const db = new DatabaseSync(path);
+export const databaseVersion = 1;
+
+export function verifyDatabaseVersion(db) {
+  const version = db.prepare("PRAGMA user_version").get().user_version;
+  if (version<0 || version>databaseVersion) throw new Error("Database requires a newer Memora release. Do not start an older application on it.");
+  return version;
+}
+
+function initialize(db) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -127,6 +134,18 @@ export function openStore(path) {
   db.prepare("INSERT OR IGNORE INTO installation(slot,id) VALUES(1,?)").run(randomUUID());
   if (!db.prepare("PRAGMA table_info(installation)").all().some((col)=>col.name==="stage")) {
     db.exec("ALTER TABLE installation ADD COLUMN stage TEXT CHECK(stage IN ('pilot','public'));");
+  }
+  db.exec("PRAGMA user_version="+databaseVersion);
+}
+
+export function openStore(path) {
+  const db = new DatabaseSync(path);
+  try {
+    verifyDatabaseVersion(db);
+    initialize(db);
+  } catch (error) {
+    db.close();
+    throw error;
   }
   return {
     get: (sql, ...params) => db.prepare(sql).get(...params),

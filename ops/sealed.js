@@ -6,6 +6,7 @@ import { chmod, copyFile, lstat, statfs, link, mkdir, mkdtemp, open, readdir, rm
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { recover } from "./recovery.js";
+import { verifyDatabaseVersion } from "../src/store.js";
 
 const exec = promisify(execFile);
 const archiveName = /^memora-(pilot|public)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z\.sqlite\.age$/;
@@ -28,6 +29,7 @@ async function privateDirectory(path, { memory = false } = {}) {
 function verify(path, stage) {
   const db = new DatabaseSync(path,{readOnly:true});
   try {
+    verifyDatabaseVersion(db);
     const rows = db.prepare("PRAGMA integrity_check").all();
     if (rows.length!==1 || rows[0].integrity_check!=="ok" || db.prepare("PRAGMA foreign_key_check").get()) {
       throw new Error("Snapshot failed database integrity checks.");

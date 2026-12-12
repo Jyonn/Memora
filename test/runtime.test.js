@@ -5,8 +5,10 @@ import { access, chmod, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/server.js";
 import { runtimeConfig } from "../src/runtime.js";
+import { databaseVersion, openStore } from "../src/store.js";
 
 const exec = promisify(execFile);
 const production = {
@@ -66,4 +68,24 @@ test("offline config check does not disclose values, create a database, or open 
   await chmod(dbPath,0o640);
   await assert.rejects(check(),{stderr:/permissions/});
   await assert.rejects(check({NODE_ENV:"development"}),{stderr:/NODE_ENV=production/});
+});
+
+test("an older runtime and its offline check cannot modify a database with a newer version",async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"memora-version-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path = join(dir,"future.sqlite");
+  createApp({dbPath:path,origin:production.APP_ORIGIN,secret:production.APP_SECRET,stage:"public"}).close();
+  await chmod(path,0o600);
+  const future = databaseVersion+1;
+  const db = new DatabaseSync(path);
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version,databaseVersion);
+  db.exec("PRAGMA journal_mode=DELETE; PRAGMA user_version="+future);
+  db.close();
+  assert.throws(()=>openStore(path),/requires a newer Memora release/);
+  await assert.rejects(exec(process.execPath,["ops/check-config.js"],{env:{...production,RELEASE_STAGE:"public",PILOT_ORGANIZERS:"",DATABASE_PATH:path}}),{stderr:/requires a newer Memora release/});
+  const after = new DatabaseSync(path,{readOnly:true});
+  try {
+    assert.equal(after.prepare("PRAGMA user_version").get().user_version,future);
+    assert.equal(after.prepare("PRAGMA journal_mode").get().journal_mode,"delete");
+  } finally { after.close(); }
 });

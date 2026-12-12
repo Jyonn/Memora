@@ -1,11 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { privateDatabaseFile, runtimeConfig } from "../src/runtime.js";
+import { verifyDatabaseVersion } from "../src/store.js";
 
 function verifyDatabase(path,stage) {
   if (!privateDatabaseFile(path)) return "new";
   let db;
   try {
     db = new DatabaseSync(path,{readOnly:true});
+    verifyDatabaseVersion(db);
     const table = name => db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
     if (!table("installation")) throw new Error("Existing database has no release identity.");
     const row = db.prepare("SELECT stage FROM installation WHERE slot=1").get();
