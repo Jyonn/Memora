@@ -134,6 +134,10 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   });
   const family = await familyContext.newPage();
   const friendContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  await friendContext.addInitScript(()=>{
+    const shared = window.memoraPublicShare = [];
+    Object.defineProperty(navigator,"share",{configurable:true,value:async options=>{shared.push(options);}});
+  });
   const friend = await friendContext.newPage();
   const narrow = await browser.newPage({viewport:{width:320,height:700},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const browserErrors = [];
@@ -312,8 +316,18 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLargeText(family,"Public link with active invitation");
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"sharing-public-mobile.png"),fullPage:true});
-  const published = await friend.goto(publicLink);
+  const published = await friend.goto(publicLink+"?memories=1&done=memory#remember");
   assert.match(await published.headerValue("x-robots-tag"),/^index/);
+  assert.equal(await friend.locator('link[rel="canonical"]').getAttribute("href"),publicLink);
+  await friend.getByText("分享公开纪念页",{exact:true}).click();
+  assert.equal(await friend.getByLabel("公开纪念页链接").inputValue(),publicLink);
+  await friend.getByRole("button",{name:"打开分享菜单"}).click();
+  assert.deepEqual(await friend.evaluate(()=>window.memoraPublicShare),[{title:"周静宜 · 念归",url:publicLink}]);
+  await friend.setViewportSize({width:320,height:760});
+  await checkLargeText(friend,"Public memorial share");
+  await checkAccessibility(friend);
+  await friend.screenshot({path:resolve(screenshots,"public-memorial-share-mobile.png"),fullPage:true});
+  await friend.setViewportSize({width:390,height:844});
   await family.getByRole("radio",{name:/^私密/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByText("私密空间",{exact:true}).waitFor();
@@ -322,6 +336,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await narrow.goto(inviteLink);
   await narrow.getByRole("button",{name:"打开纪念空间"}).click();
   await narrow.getByText("私密纪念空间",{exact:true}).waitFor();
+  assert.equal(await narrow.getByText("分享公开纪念页",{exact:true}).count(),0);
   await family.getByRole("link",{name:"核对并停止访客访问"}).click();
   await family.getByRole("button",{name:"确认停止访客访问"}).click();
   await family.getByRole("status").filter({hasText:"已停止访客访问"}).waitFor();

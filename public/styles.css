@@ -239,6 +239,10 @@ legend { padding-inline: .4rem; font-weight: 600; }
 .remembrance-note { margin: .75rem 0 .15rem; color: var(--muted); font-size: .85rem; }
 .memorial-shortcuts { margin-top: 1.1rem; }
 .memorial-shortcuts .quiet-button { color: var(--forest-deep); padding-inline: 0; }
+.memorial-share { color: var(--forest-deep); margin-top: .5rem; max-width: 34rem; }
+.memorial-share summary { cursor: pointer; width: fit-content; min-height: 2.75rem; padding: .5rem 0; text-underline-offset: .22em; text-decoration: underline; }
+.memorial-share > div { padding: .25rem 0 .8rem; border-bottom: 1px solid var(--line); }
+.memorial-share .field { margin-block: .5rem .72rem; }
 .memorial-print img { inline-size: 100%; height: auto; aspect-ratio: 3/2; max-height: 25rem; object-fit: contain; background: var(--soft); }
 .memorial-print figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: .45rem; padding: .35rem .12rem 0; color: var(--muted); overflow-wrap: anywhere; font-size: .82rem; }
 .folio { display: grid; grid-template-columns: minmax(9rem, .27fr) minmax(0,1fr); gap: clamp(1.7rem,4.5vw,4rem); margin-top: clamp(1.55rem,3.2vw,2.8rem); }

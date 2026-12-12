@@ -24,14 +24,18 @@ const date = (value) => new Intl.DateTimeFormat("zh-CN", {dateStyle:"long",timeZ
 const brand = '<a href="/" class="brand" aria-label="念归 MEMORA 首页"><b>念归</b><small>MEMORA</small></a>';
 const archiveRetention = policy => policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     '<a href="'+(email?"/spaces":"/login")+'">我的空间</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
-  const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : "念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。";
-  const invitationPreview = invited ? '<meta property="og:title" content="念归 · 亲友邀请"><meta property="og:description" content="'+description+'">' : "";
+  const description = invited ? "一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。" : publicShare ?
+    "一处公开的纪念空间。来读一段故事，留一盏灯，或写下你的回忆。" :
+    "念归，一个安静的纪念空间。留住照片和故事，也给想念留一个可以回来的地方。";
+  const shareMetadata = invited ? '<meta property="og:title" content="念归 · 亲友邀请"><meta property="og:description" content="'+description+'">' :
+    publicShare ? '<link rel="canonical" href="'+h(publicShare.address)+'"><meta property="og:type" content="website"><meta property="og:title" content="'+h(publicShare.title)+'">'+
+    '<meta property="og:url" content="'+h(publicShare.address)+'"><meta property="og:description" content="'+description+'">' : "";
   const environment = rehearsal ? "私有验收 · 请勿使用真实资料 · 数据不会保留" : pilot ? "封闭试用 · 空间仅向受邀亲友开放" : "";
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+invitationPreview+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f0"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
     (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
@@ -286,8 +290,8 @@ function workspaceDetails(s, {draft,conflict,draftRevision,stored,loaded,draftCo
 const inviteDuration = days => '<label class="field invite-duration"><span>邀请有效期</span><select name="days">'+[1,7,30].map(value=>'<option value="'+value+'"'+(value===days?' selected':"")+'>'+value+' 天</option>').join("")+'</select></label>';
 
 function shareTools(id,{copy,confirmation,share,title}) {
-  return '<button type="button" class="button outline" data-copy="'+id+'" data-copied="'+confirmation+'">'+copy+'</button>'+
-    '<button type="button" class="button outline" data-share="'+id+'" data-share-title="'+title+'" hidden>'+share+'</button>'+
+  return '<button type="button" class="button outline" data-copy="'+id+'" data-copied="'+h(confirmation)+'">'+h(copy)+'</button>'+
+    '<button type="button" class="button outline" data-share="'+id+'" data-share-title="'+h(title)+'" hidden>'+h(share)+'</button>'+
     '<span class="quiet" role="status" data-copy-status></span>';
 }
 
@@ -481,7 +485,7 @@ export function withdrawMemory(s, item) {
     form(base+'/memory/'+item.id+'/withdraw','<div class="page-actions">'+button("确认撤回","danger-button")+link(base+'#my-memories',"保留回忆","outline")+'</div>','class="stack"'),"narrow");
 }
 
-export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket}) {
+export function memorial(s, {owner, manager, example = false, preview, publish, photos, memories, mine = [], memoryPage = 1, pages = 1, lit, lightNotice, lightTicket, status, error, panel, draft, submission, localDraft, reportTicket, publicShare}) {
   const base = example ? "/example" : "/m/"+s.id;
   const cover = example ? photos.find(p=>p.id==="table") : photos.find(p=>p.cover);
   const art = cover ? '<figure class="memorial-print"><div class="print-image"><img src="'+(cover.asset?"/assets/"+cover.asset:base+'/photo/'+cover.id)+'" alt="'+h(cover.description||cover.caption||"纪念空间封面照片")+'" fetchpriority="high"></div><figcaption><span>'+h(cover.caption||(example?"在家的日子":"封面照片"))+'</span><span class="print-number">FOLIO 01</span></figcaption></figure>' : "";
@@ -498,7 +502,11 @@ export function memorial(s, {owner, manager, example = false, preview, publish, 
   return (preview?previewBar(s,publish):"")+'<article class="shell remembrance"><header class="remembrance-header'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
     (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
-    (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div></div>'+art+'</header>'+
+    (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+'</div>'+
+    (publicShare?'<details class="memorial-share"><summary>分享公开纪念页</summary><div><p class="quiet" id="memorial-link-help">这是公开地址。所有人都能打开，无需邀请。</p>'+
+      '<label class="field"><span>公开纪念页链接</span><input id="memorial-share-address" aria-describedby="memorial-link-help" readonly value="'+h(publicShare.address)+'"></label>'+
+      '<div class="page-actions" data-share-tools>'+shareTools("memorial-share-address",{copy:"复制链接",confirmation:"公开纪念页链接已复制",share:"打开分享菜单",title:publicShare.title})+
+      '</div></div></details>':"")+'</div>'+art+'</header>'+
     '<div class="folio"><nav class="folio-index" aria-label="纪念空间章节"><p>家庭底片</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
     '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?photoList(photos,base,false,preview):'<p class="quiet">这里还没有照片。</p>')+'</section>'+

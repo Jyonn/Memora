@@ -2,25 +2,28 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 const [raw,...flags] = process.argv.slice(2);
-if (!raw || flags.some(flag=>!["--pilot","--invite-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin]");
+if (!raw || flags.some(flag=>!["--pilot","--invite-stdin","--public-page-stdin"].includes(flag)) || new Set(flags).size!==flags.length) throw new Error("Usage: npm run preflight -- https://your-verified-memora-host [--pilot] [--invite-stdin | --public-page-stdin]");
 const target = new URL(raw);
 if (target.protocol!=="https:" || target.origin!==raw) throw new Error("Use the exact canonical HTTPS origin, with no path.");
 const pilot = flags.includes("--pilot");
-const probe = flags.includes("--invite-stdin");
-let invitation;
-if (probe) {
+const inviteProbe = flags.includes("--invite-stdin");
+const publicProbe = flags.includes("--public-page-stdin");
+if ((inviteProbe && publicProbe) || (pilot && publicProbe)) throw new Error("Choose one compatible, disposable preview probe.");
+let suppliedPath;
+if (inviteProbe || publicProbe) {
   let input = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {
     input += chunk;
-    if (input.length>2048) throw new Error("Standard input is longer than a disposable invitation URL.");
+    if (input.length>2048) throw new Error("Standard input is longer than a disposable preview URL.");
   }
   const supplied = input.trim();
-  const prefix = target.origin+"/i/";
-  if (!supplied.startsWith(prefix) || !/^[A-Za-z\d_-]{32}$/.test(supplied.slice(prefix.length))) {
-    throw new Error("Pass one disposable invitation for the specified origin on standard input, with no query or fragment.");
+  const prefix = target.origin+(inviteProbe?"/i/":"/m/");
+  const id = inviteProbe ? /^[A-Za-z\d_-]{32}$/ : /^[A-Za-z\d_-]{16}$/;
+  if (!supplied.startsWith(prefix) || !id.test(supplied.slice(prefix.length))) {
+    throw new Error("Pass one disposable link for the specified origin on standard input, with no query or fragment.");
   }
-  invitation = supplied.slice(target.origin.length);
+  suppliedPath = supplied.slice(target.origin.length);
 }
 
 async function get(path) {
@@ -103,9 +106,9 @@ for (const path of ["/m/__not_a_space___","/i/________________________________",
   noCookie(unknown);
   await unknown.text();
 }
-if (invitation) {
+if (inviteProbe) {
   try {
-    const response = await get(invitation);
+    const response = await get(suppliedPath);
     assert.equal(response.status,200);
     notIndexed(response);
     notCached(response);
@@ -115,9 +118,30 @@ if (invitation) {
     assert.ok(page.includes('<meta property="og:title" content="念归 · 亲友邀请">'));
     assert.ok(page.includes('<meta property="og:description" content="一份来自亲友的纪念空间邀请。打开原邀请即可访问，无需注册。">'));
     assert.ok(!/<meta\b[^>]*(?:og:(?:image|url)|twitter:)|(?:href|src)="\/m\//i.test(page));
-    assert.ok(page.includes('<form action="'+invitation+'" method="post"'));
+    assert.ok(page.includes('<form action="'+suppliedPath+'" method="post"'));
   } catch {
     throw new Error("The disposable invitation did not pass anonymous preview checks. No invitation address or response content was logged.");
   }
 }
-console.log("Read-only HTTPS checks passed:",target.origin,probe?"(disposable invitation preview checked)":"(no invitation checked)");
+if (publicProbe) {
+  try {
+    const address = target.origin+suppliedPath;
+    for (const suffix of ["","?memories=1&done=memory"]) {
+      const response = await get(suppliedPath+suffix);
+      assert.equal(response.status,200);
+      assert.match(response.headers.get("x-robots-tag")||"",/^index/);
+      notCached(response);
+      noCookie(response);
+      const head=(await response.text()).split("</head>",1)[0];
+      assert.ok(head.includes('<link rel="canonical" href="'+address+'">'));
+      assert.ok(head.includes('<meta property="og:url" content="'+address+'">'));
+      assert.match(head,/<meta property="og:title" content="[^"]+ · 念归">/);
+      assert.ok(head.includes('<meta property="og:description" content="一处公开的纪念空间。来读一段故事，留一盏灯，或写下你的回忆。">'));
+      assert.ok(!/<meta\b[^>]*(?:og:image|twitter:)|\/i\/|\?memories=|done=memory/i.test(head));
+    }
+  } catch {
+    throw new Error("The disposable public page did not pass anonymous share checks. No page address or content was logged.");
+  }
+}
+console.log("Read-only HTTPS checks passed:",target.origin,inviteProbe?"(disposable invitation preview checked)":
+  publicProbe?"(disposable public share checked)":"(no share link checked)");

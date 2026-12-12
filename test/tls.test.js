@@ -217,6 +217,29 @@ for (const [stage, nginx] of stages) test(`${nginx?"Nginx":"real HTTPS reverse p
   assert.equal((await once(rejected,"close"))[0],1);
   assert.match(failure,/did not pass anonymous preview checks/);
   assert.ok(!failure.includes(invitation));
+  if (stage==="public") {
+    const pending = await owner(base+"/visibility",{visibility:"public"});
+    const confirmation_until=pending.body.match(/name="confirmation_until" value="(\d+)"/)[1];
+    const confirmation_proof=pending.body.match(/name="confirmation_proof" value="([a-f0-9]+)"/)[1];
+    assert.equal((await owner(base+"/visibility",{visibility:"public",confirmation_until,confirmation_proof})).status,303);
+    async function probe() {
+      const child=spawn(process.execPath,["ops/preflight.js",origin,"--public-page-stdin"],{env:sslEnv,stdio:["pipe","pipe","pipe"]});
+      let output="";
+      child.stdout.on("data",part=>{output+=part;});
+      child.stderr.on("data",part=>{output+=part;});
+      child.stdin.end(origin+path+"\n");
+      return {code:(await once(child,"close"))[0],output};
+    }
+    const publicCheck=await probe();
+    assert.equal(publicCheck.code,0,publicCheck.output);
+    assert.match(publicCheck.output,/disposable public share checked/);
+    assert.ok(!publicCheck.output.includes(path));
+    assert.equal((await owner(base+"/visibility",{visibility:"private"})).status,303);
+    const privateCheck=await probe();
+    assert.equal(privateCheck.code,1,privateCheck.output);
+    assert.match(privateCheck.output,/did not pass anonymous share checks/);
+    assert.ok(!privateCheck.output.includes(path));
+  }
   const {stdout} = await exec(process.execPath,["ops/preflight.js",origin,...(stage==="pilot"?["--pilot"]:[])],{
     env:sslEnv,
   });

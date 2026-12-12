@@ -939,7 +939,7 @@ test("a prospective public preview shows the reviewed inventory without granting
   assert.match(contents,/公开后预览/);
   assert.match(contents,/公开纪念空间/);
   assert.match(contents,/已经展示的回忆/);
-  assert.doesNotMatch(contents,/这一段先不公开|不公开的备注|data-memory-form|data-light-form|data-report-form/);
+  assert.doesNotMatch(contents,/这一段先不公开|不公开的备注|data-memory-form|data-light-form|data-report-form|memorial-share-address|rel="canonical"/);
   const album=contents.match(/href="([^"]+\/preview\/public\/album\/[^"]+)"/)[1];
   assert.match(await (await owner(album)).text(),/公开后预览/);
   for (const browser of [guest,anonymous]) {
@@ -964,13 +964,20 @@ test("a prospective public preview shows the reviewed inventory without granting
   assert.match(publicTools,/纪念空间的公开链接/);
   assert.match(publicTools,/改回私密会关闭无邀请访问，但不会撤销有效邀请/);
   responseCode(await guest(sharing),404);
-  const live=await anonymous(read);
+  const live=await anonymous(read+"?memories=1&done=memory");
   assert.match(live.headers.get("x-robots-tag"),/^index/);
-  assert.match(await live.text(),/这一段先不公开/);
+  const livePage=await live.text(), head=livePage.split("</head>",1)[0];
+  assert.match(livePage,/这一段先不公开/);
+  assert.ok(head.includes('<link rel="canonical" href="'+origin+read+'">'));
+  assert.ok(head.includes('<meta property="og:url" content="'+origin+read+'">'));
+  assert.match(head,/<meta property="og:title" content="一家人的合成纪念 · 念归">/);
+  assert.doesNotMatch(head,/会公开的故事|会公开的照片|已经展示的回忆|这一段先不公开|不公开的备注|og:image|\?memories=|done=memory|\/i\//);
   responseCode(await owner(action,{visibility:"private"}),303);
   assert.doesNotMatch(await (await owner(sharing)).text(),/id="public-address"/);
   responseCode(await anonymous(read),404);
-  responseCode(await guest(read),200);
+  const privateRead=await guest(read);
+  responseCode(privateRead,200);
+  assert.doesNotMatch(await privateRead.text(),/memorial-share-address|rel="canonical"|property="og:url"/);
   responseCode(await guest(invitation,{}),303);
   const close=base+"/visitors/close";
   responseCode(await owner(close,confirmationForm(await (await owner(close)).text())),303);

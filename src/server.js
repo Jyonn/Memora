@@ -184,15 +184,16 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     res.setHeader("X-Robots-Tag","noindex, nofollow");
     if (secure) res.setHeader("Strict-Transport-Security","max-age=31536000");
 
-    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false, resume} = {}) {
-      const allowed = index && !development && !pilot;
+    function html(title, content, status = 200, {index = false, home = false, reading = false, invited = false, localPhoto = false, resume, publicShare} = {}) {
+      const allowed = index && !development && !pilot && status===200 && method!=="POST";
       const managed = method==="POST" && path.match(/^\/spaces\/([A-Za-z\d_-]{16})\/(.+)$/);
       const recheck = method==="GET" && status===200 && (email || /^\/m\//.test(path) || path==="/login/code") ? "reload" :
         resume || (managed && email && status<400 ? "/spaces/"+managed[1]+"/edit?section="+sectionFor(managed[2]) : "");
       if (localPhoto) res.setHeader("Content-Security-Policy",contentPolicy.replace("img-src 'self';","img-src 'self' blob:;"));
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck}));
+      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,
+        publicShare:allowed?publicShare:undefined}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
     function issue(name, value, duration) { res.appendHeader("Set-Cookie",cookie(name,value,duration,secure)); }
@@ -283,6 +284,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
     }
     function remembrance(s, extra = {}, code = 200) {
       const preview = extra.preview;
+      const publicShare = !preview && !pilot && s.visibility==="public" && method!=="POST" && code===200 ?
+        {address:origin+"/m/"+s.id,title:s.name+" · 念归"} : undefined;
       const reportExpires = Date.now()+dayMs, reportNonce = preview?"":token(12);
       const reportTicket = preview?"":[reportExpires,reportNonce,creationProof(secret,["report-ticket-v1",s.id,reportExpires,reportNonce])].join(".");
       const lightNonce = !preview && !lightBrowser ? token(12) : "";
@@ -297,14 +300,14 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         owner:!preview && s.owner===email,manager:!preview && Boolean(roleFor(s)),photos:listPhotos(s.id),
         memories:db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",s.id,perPage,(memoryPage-1)*perPage),
         memoryPage,pages, submission:preview?"":token(),
-        reportTicket,
+        reportTicket,publicShare,
         localDraft:!preview && (browser || email) ? createHmac("sha256",secret).update(JSON.stringify(["tab-memory-v1",s.id,browser,email?session:""])).digest("hex") : "",
         mine,
         lit:!preview && lightBrowser && db.get("SELECT 1 FROM lights WHERE space=? AND visitor=? AND day=?",s.id,digest(lightBrowser),chinaDay(now)),
         lightTicket,
         lightNotice:!preview && url.searchParams.get("done")==="light",
         status:preview || url.searchParams.get("done")==="light"?"":status(),...extra,
-      }),code,{index:!preview && s.visibility==="public",reading:true,resume:method==="POST"?"/m/"+s.id:undefined});
+      }),code,{index:Boolean(publicShare),publicShare,reading:true,resume:method==="POST"?"/m/"+s.id:undefined});
     }
     async function getForm() {
       const type = req.headers["content-type"] || "";
