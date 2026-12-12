@@ -6,7 +6,7 @@
 
 1. 复制 .env.example 中的配置，设置 NODE_ENV 为 production。APP_ORIGIN 是用户看到的 HTTPS 源，不带尾部斜杠。为 APP_SECRET 生成至少 32 字符的随机值，不纳入 Git。将 DATABASE_PATH 设在持久卷。
 2. 在 [Resend](https://resend.com/docs/api-reference/emails/send-email) 配置经过验证的发件域、邮件 API 密钥和 MAIL_FROM。SUPPORT_EMAIL 应由实际负责反馈的人值守。用两家邮箱供应商验证验证码的收件、重发与过期体验。
-3. 反向代理只将请求转到本机服务。仅当代理覆盖 X-Real-IP 且应用端口不能被公网绕过时，才开启 TRUST_PROXY；否则应用只使用对端地址。不要记录邀请路径、验证码、访客 Cookie 或上传内容。配置请求体与速率限制，并给上传留出至少 8 MB。
+3. 反向代理只将请求转到本机服务。仅当代理覆盖 X-Real-IP 且应用端口不能被公网绕过时，才开启 TRUST_PROXY；否则应用只使用对端地址。不要记录邀请路径、验证码、访客 Cookie 或上传内容。配置请求体与速率限制；相册一批图最多 24 MiB，代理需给表单额外留空间，随附模板为 25 MiB。
 4. 用包管理器锁定依赖，在发布环境执行 npm ci --omit=dev，再用服务管理器启动 npm start。用 /healthz 检查进程；从站外验证 HTTPS、两个独立浏览器的权限，以及生产站没有打印验证码。
 
 ## 备份和恢复

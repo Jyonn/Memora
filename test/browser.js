@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import axe from "axe-core";
@@ -137,9 +137,34 @@ test("responsive document and complete family-to-visitor workflow", {timeout:650
   await family.getByRole("link",{name:"先不公开"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
   await sections.getByRole("link",{name:"相册",exact:true}).click();
-  await family.getByLabel("选择照片").setInputFiles("public/assets/windowsill-small.webp");
-  await family.getByLabel("照片说明").fill("窗边的枝叶");
+  await family.getByLabel("选择照片").setInputFiles([
+    {name:"window.webp",mimeType:"image/webp",buffer:await readFile("public/assets/windowsill-small.webp")},
+    {name:"bad.png",mimeType:"image/png",buffer:Buffer.from("not an image")},
+  ]);
+  await family.getByLabel("第 1 张说明 · 选填").fill("失败时仍保留的说明");
   await family.getByRole("button",{name:"上传照片"}).click();
+  await family.getByRole("alert").filter({hasText:"第 2 张"}).waitFor();
+  assert.equal(await family.getByLabel("第 1 张说明 · 选填").inputValue(),"失败时仍保留的说明");
+  assert.equal(await family.locator(".managed-photos > li").count(),0);
+  await family.getByLabel("选择照片").setInputFiles(["public/assets/windowsill-small.webp","public/assets/archive-table.webp"]);
+  await family.getByLabel("第 1 张说明 · 选填").fill("窗边的枝叶");
+  await family.getByLabel("第 2 张说明 · 选填").fill("家里的饭桌");
+  await family.getByRole("button",{name:"上传照片"}).click();
+  await family.getByRole("status").filter({hasText:"已保存 2 张照片"}).waitFor();
+  const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
+  await secondPhoto.getByText("编辑说明",{exact:true}).click();
+  await secondPhoto.getByLabel("这张照片的说明").fill("晚饭的时候");
+  await secondPhoto.getByRole("button",{name:"保存说明"}).click();
+  await family.getByRole("status").filter({hasText:"照片说明已保存"}).waitFor();
+  await family.locator(".managed-photos > li").filter({hasText:"晚饭的时候"}).getByRole("link",{name:"移除照片"}).click();
+  await family.getByRole("heading",{name:"移除这张照片？"}).waitFor();
+  await family.getByRole("link",{name:"保留照片"}).click();
+  await family.screenshot({path:resolve(screenshots,"album-management-desktop.png"),fullPage:true});
+  await family.setViewportSize({width:390,height:844});
+  await checkLayout(family);
+  await checkAccessibility(family);
+  await family.screenshot({path:resolve(screenshots,"album-management-mobile.png"),fullPage:true});
+  await family.setViewportSize({width:1440,height:1000});
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
   await family.getByRole("button",{name:"生成邀请链接"}).click();
   const invitation = await family.getByLabel("复制这条邀请链接").inputValue();

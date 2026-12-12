@@ -45,6 +45,111 @@ if (draft) {
   update();
 }
 
+const photoForm = document.querySelector("[data-photo-upload]");
+if (photoForm) {
+  const picker = photoForm.elements.photo;
+  const submit = photoForm.querySelector("[type=submit]");
+  const selection = photoForm.querySelector("[data-selection]");
+  const details = photoForm.querySelector("[data-selection-list]");
+  const fileStatus = photoForm.querySelector("[data-selection-status]");
+  const uploadStatus = photoForm.querySelector("[data-upload-status]");
+  const uploadError = photoForm.querySelector("[data-upload-error]");
+  const progress = photoForm.querySelector("[data-upload-progress]");
+  const oneCaption = photoForm.querySelector(".single-caption");
+  let active;
+  let currentFiles = [];
+  const fileKey = file => [file.name,file.size,file.lastModified].join(":");
+  picker.addEventListener("change", () => {
+    const files = Array.from(picker.files);
+    const oldInputs = [...details.querySelectorAll("input")];
+    const singleInput = photoForm.elements.caption;
+    const captions = new Map(currentFiles.map((file,index)=>[fileKey(file),oldInputs[index]?.value||(currentFiles.length===1?singleInput.value:"")]));
+    if (files.length===1 && currentFiles.length>1) singleInput.value = captions.get(fileKey(files[0])) || "";
+    currentFiles = files;
+    const remaining = Number(photoForm.dataset.remaining);
+    const oversized = files.findIndex(file => file.size > 8 * 1024 * 1024 || !file.size);
+    const tooMany = files.length > Math.min(remaining,6);
+    const total = files.reduce((sum,file)=>sum+file.size,0);
+    const issue = tooMany ? "目前最多还能选择 " + Math.min(remaining,6) + " 张，请重新选择。" :
+      oversized >= 0 ? "第 " + (oversized+1) + " 张是空文件或超过 8 MB，请重新选择。" :
+      total > 24 * 1024 * 1024 ? "所选照片合计超过 24 MB，请分批上传。" : "";
+    fileStatus.textContent = issue || "已选 " + files.length + " 张。";
+    details.replaceChildren();
+    uploadError.hidden = true;
+    picker.setCustomValidity(issue);
+    selection.hidden = !files.length;
+    oneCaption.hidden = files.length > 1;
+    if (files.length < 2 || issue) return;
+    for (const [index,file] of files.entries()) {
+      const row = document.createElement("li");
+      const label = document.createElement("label");
+      label.className = "field";
+      const title = document.createElement("span");
+      title.textContent = "第 " + (index+1) + " 张说明 · 选填";
+      const name = document.createElement("small");
+      name.textContent = file.name;
+      const input = document.createElement("input");
+      input.name = "caption." + index;
+      input.maxLength = 120;
+      input.value = captions.get(fileKey(file)) || "";
+      label.append(title,name,input);
+      row.append(label);
+      details.append(row);
+    }
+  });
+  const unlock = () => {
+    active = undefined;
+    picker.disabled = false;
+    submit.disabled = false;
+    progress.hidden = true;
+    progress.removeAttribute("value");
+    uploadStatus.textContent = "";
+  };
+  const uncertain = "没有收到保存结果。请先用另一个标签页打开相册确认，再决定是否重试。";
+  const failed = message => {
+    unlock();
+    uploadError.textContent = message;
+    uploadError.hidden = false;
+    uploadError.focus();
+  };
+  photoForm.addEventListener("submit", event => {
+    if (typeof XMLHttpRequest!=="function") return;
+    event.preventDefault();
+    if (active) return;
+    const payload = new FormData(photoForm);
+    const request = new XMLHttpRequest();
+    active = request;
+    picker.disabled = true;
+    submit.disabled = true;
+    uploadError.hidden = true;
+    progress.hidden = false;
+    uploadStatus.textContent = "正在上传照片。";
+    request.open("POST",photoForm.action);
+    request.setRequestHeader("Accept","application/json");
+    request.responseType = "json";
+    request.timeout = 150000;
+    request.upload.addEventListener("progress", e => {
+      if (e.lengthComputable) progress.value = Math.floor(e.loaded/e.total*100);
+    });
+    request.upload.addEventListener("load", () => {
+      progress.removeAttribute("value");
+      uploadStatus.textContent = "照片已传输，正在检查和保存。";
+    });
+    request.addEventListener("load", () => {
+      const path = request.response?.location;
+      if (request.status===201 && typeof path==="string" && /^\/spaces\/[A-Za-z\d_-]{16}\/edit\?section=photos&done=photo&added=[1-6]$/.test(path)) {
+        location.assign(path);
+      } else {
+        failed(request.response?.error || (request.status===413?"所选照片超过上传大小限制，请分批上传。":uncertain));
+      }
+    });
+    request.addEventListener("error",()=>failed(uncertain));
+    request.addEventListener("timeout",()=>failed(uncertain));
+    request.send(payload);
+  });
+  window.addEventListener("pageshow", e => { if (e.persisted) unlock(); });
+}
+
 const invite = document.querySelector("#invite-address, [data-focus]");
 if (invite) {
   invite.focus({ preventScroll: true });

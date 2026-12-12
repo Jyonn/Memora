@@ -3,10 +3,10 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import sharp from "sharp";
 import { strToU8, zipSync } from "fflate";
 import { openStore } from "./store.js";
 import { authorizationUrl, friendenIdentity } from "./frienden.js";
+import { photoLimits, preparePhotos } from "./photos.js";
 import { token, digest, code, codeHash, equals, cookieToken, cookie, cookies, readBody, field, emailField, InputError } from "./security.js";
 import * as view from "./views.js";
 
@@ -28,6 +28,7 @@ const feedback = {
   revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
   access:"访问设置已更新。", deleted:"纪念空间已删除。", photo:"照片已添加。",
   cover:"封面已更新。", removed:"照片已移除。", accepted:"这条留言现在会展示在空间里。",
+  caption:"照片说明已保存。", photoChanged:"这张照片已被移除，相册已更新。",
   moderated:"留言已移除。", memory:"回忆已交给家人。审核通过后，亲友就能在这里看到。",
   memoryChanged:"这条留言已经处理或撤回，列表已更新。",
   withdrawn:"你的这条回忆已撤回。", light:"今天的灯已经亮了。",
@@ -141,6 +142,8 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         photos:db.get("SELECT count(*) n FROM photos WHERE space=?",s.id).n,
         pending:db.get("SELECT count(*) n FROM memories WHERE space=? AND approved=0",s.id).n,
       };
+      const added = url.searchParams.get("added");
+      const result = url.searchParams.get("done")==="photo" && /^[2-6]$/.test(added||"") ? "已保存 "+added+" 张照片。" : status();
       return html("管理「"+s.name+"」",view.manage(s,{
         section,totals,
         invites:section==="sharing"?db.all("SELECT id,label,expires FROM invites WHERE space=? AND expires>? ORDER BY expires DESC,id",s.id,now):[],
@@ -150,7 +153,7 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         approved:section==="moderation"?db.all("SELECT id,author,body,created FROM memories WHERE space=? AND approved=1 ORDER BY created DESC,id",s.id):[],
         restricted:Boolean(db.get("SELECT 1 FROM restrictions WHERE space=?",s.id)),
         handover:db.get("SELECT recipient,expires FROM handovers WHERE space=? AND sender=? AND expires>?",s.id,s.owner,now),
-        status:status(),...extra,
+        status:result,...extra,
       }),code);
     }
     function remembrance(s, extra = {}, code = 200) {
@@ -390,6 +393,12 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         const edit = "/spaces/"+id+"/edit";
         const section = sectionFor(action);
         const after = (done) => go(edit+"?section="+section+"&done="+done);
+        const photoAction = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|caption|delete)$/);
+        const uploadJson = action==="photos" && req.headers.accept==="application/json";
+        function uploadReply(status,payload) {
+          res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
+          return res.end(JSON.stringify(payload));
+        }
         function stillOwner() {
           s = spaceById(id);
           return s?.owner===email && Boolean(db.get("SELECT 1 FROM sessions WHERE digest=? AND expires>?",digest(session),Date.now()));
@@ -401,6 +410,10 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         }
         if (method !== "POST") {
           if (action==="edit") return management(s);
+          if (photoAction && photoAction[2]==="delete") {
+            const record = db.get("SELECT id,caption,cover FROM photos WHERE id=? AND space=?",photoAction[1],id);
+            return record ? html("移除照片",view.confirmPhotoRemoval(s,record)) : notFound();
+          }
           if (action!=="export") return notFound();
           const {owner,revision,scope_revision,...details} = s;
           const entries = {};
@@ -417,12 +430,17 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
           res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="memora-'+id+'.zip"',"Content-Length":zip.length});
           return res.end(zip);
         }
-        renderError = (err) => stillOwner() ? management(s,{section,error:err.message,status:"",
-          draft:action==="edit"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000)}:undefined,
-          draftRevision:action==="edit"?bounded(form,"revision",12):undefined,
-          inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
-          photoCaption:action==="photos"?bounded(form,"caption",240):undefined,
-        },err.status) : notFound();
+        renderError = (err) => {
+          if (!stillOwner()) return notFound();
+          if (uploadJson) return uploadReply(err.status,{error:err.message});
+          return management(s,{section,error:err.message,status:"",
+            draft:action==="edit"?{name:bounded(form,"name",80),years:bounded(form,"years",60),story:bounded(form,"story",10000)}:undefined,
+            draftRevision:action==="edit"?bounded(form,"revision",12):undefined,
+            inviteLabel:action==="invites"?bounded(form,"label",80):undefined,
+            photoCaption:action==="photos"?bounded(form,"caption",240):undefined,
+            photoDraft:photoAction?.[2]==="caption"?{id:photoAction[1],caption:bounded(form,"caption",240)}:undefined,
+          },err.status);
+        };
         if (action==="edit") {
           const data = await ownerForm();
           const value = choose(data);
@@ -480,46 +498,56 @@ export function createApp({dbPath = ":memory:", origin, secret, sendCode, notify
         if (action==="photos") {
           limit("upload",email,30,3600000,now);
           const nPhotos = () => db.get("SELECT count(*) n FROM photos WHERE space=?",id).n;
-          if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
+          if (nPhotos()>=photoLimits.album) throw new InputError("相册最多保存 24 张照片。");
           const type = req.headers["content-type"] || "";
-          if (!type.startsWith("multipart/form-data;")) throw new InputError("请选择一张照片。");
-          const bytes = await readBody(req,8*1024*1024+16384);
-          let data;
-          try { data = await new Response(bytes,{headers:{"Content-Type":type}}).formData(); }
-          catch { throw new InputError("读不到照片，请重新选择后上传。"); }
-          const file = data.get("photo");
-          if (!(file instanceof File) || !file.size || file.size>8*1024*1024) throw new InputError("请选择一张不超过 8 MB 的照片。");
-          form = new URLSearchParams({caption:String(data.get("caption")||"")});
-          const caption = field(data,"caption",{max:120,label:"照片说明"});
+          if (!type.startsWith("multipart/form-data;")) throw new InputError("请选择照片后再上传。");
           if (conversions>=2) throw new InputError("正在处理其他照片，请稍后再试。",503);
           conversions++;
           let clean;
           try {
-            const image = sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:40000000,failOn:"error"});
-            if (!["jpeg","png","webp"].includes((await image.metadata()).format)) throw new Error("format");
-            clean = await image.rotate().resize(1600,1600,{fit:"inside",withoutEnlargement:true}).webp({quality:82}).timeout({seconds:8}).toBuffer();
-          } catch { throw new InputError("无法处理这张照片。请选择 JPG、PNG 或 WebP 格式的有效照片。"); }
+            const bytes = await readBody(req,photoLimits.batchBytes+131072);
+            let data;
+            try { data = await new Response(bytes,{headers:{"Content-Type":type}}).formData(); }
+            catch { throw new InputError("读不到照片，请重新选择后上传。"); }
+            form = new URLSearchParams({caption:String(data.get("caption")||"")});
+            if (!stillOwner()) return notFound();
+            clean = await preparePhotos(data,photoLimits.album-nPhotos());
+          }
           finally { conversions--; }
           if (!stillOwner()) return notFound();
-          if (nPhotos()>=24) throw new InputError("相册最多保存 24 张照片。");
           db.transaction(()=>{
-            db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,clean,now,nPhotos()===0?1:0);
+            const existing = db.get("SELECT count(*) AS total, max(created) AS latest, coalesce(max(cover),0) AS has_cover FROM photos WHERE space=?",id);
+            if (existing.total+clean.length>photoLimits.album) throw new InputError("相册剩余位置不足，本次没有保存任何照片。");
+            const timestamp = Math.max(Date.now(),(existing.latest||0)+1);
+            for (const [index,{caption,image}] of clean.entries()) {
+              db.run("INSERT INTO photos VALUES(?,?,?,?,?,?)",token(12),id,caption,image,timestamp+index,index===0&&!existing.has_cover?1:0);
+            }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
-          return after("photo");
+          const destination = edit+"?section=photos&done=photo&added="+clean.length;
+          return uploadJson ? uploadReply(201,{location:destination}) : go(destination);
         }
-        const photo = action.match(/^photos\/([A-Za-z\d_-]{16})\/(cover|delete)$/);
-        if (photo) {
-          if (!db.get("SELECT 1 FROM photos WHERE id=? AND space=?",photo[1],id)) return notFound();
+        if (photoAction) {
+          const [,photoId,operation] = photoAction;
+          let caption;
+          if (operation==="caption") {
+            const data = await ownerForm();
+            caption = field(data,"caption",{max:120,label:"照片说明"});
+          }
+          if (operation==="delete" && (await ownerForm()).get("remove")!=="yes") return notFound();
+          const record = db.get("SELECT id,caption FROM photos WHERE id=? AND space=?",photoId,id);
+          if (!record) return after("photoChanged");
           db.transaction(()=>{
-            if (photo[2]==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photo[1],id);
+            if (operation==="cover") db.run("UPDATE photos SET cover=(id=?) WHERE space=?",photoId,id);
+            else if (operation==="caption") db.run("UPDATE photos SET caption=? WHERE id=? AND space=?",caption,photoId,id);
             else {
-              db.run("DELETE FROM photos WHERE id=? AND space=?",photo[1],id);
+              db.run("DELETE FROM photos WHERE id=? AND space=?",photoId,id);
               db.run("UPDATE photos SET cover=1 WHERE id=(SELECT id FROM photos WHERE space=? ORDER BY created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM photos WHERE space=? AND cover=1)",id,id);
             }
             db.run("UPDATE spaces SET scope_revision=scope_revision+1 WHERE id=?",id);
           });
-          return after(photo[2]==="cover"?"cover":"removed");
+          if (operation==="caption") return go(edit+"?section=photos&done=caption#photo-"+photoId);
+          return after(operation==="cover"?"cover":"removed");
         }
         const mod = action.match(/^memories\/([A-Za-z\d_-]{16})\/(approve|delete)$/);
         if (mod) {

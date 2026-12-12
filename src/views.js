@@ -114,8 +114,22 @@ export function create(s = {}, error) {
 }
 
 function photoList(photos, base, manage) {
-  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+'">'+photos.map((p,i)=>'<li><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+(p.caption?'<figcaption>'+h(p.caption)+'</figcaption>':"")+'</figure>'+
-    (manage ? '<div class="photo-tools">'+(p.cover?'<span class="badge">封面</span>':form(manage+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")))+form(manage+'/photos/'+p.id+'/delete',button("移除照片","quiet-button"))+'</div>' : "")+'</li>').join("")+'</ul>';
+  return '<ul class="photo-grid'+(photos.length===1?" single-print":"")+(manage?" managed-photos":"")+'">'+photos.map((p,i)=>'<li id="photo-'+p.id+'"><figure><a href="'+base+'/album/'+p.id+'"><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id)+'" alt="'+h(p.caption||"查看第 "+(i+1)+" 张纪念照片")+'" loading="lazy"></a>'+
+    (p.caption||manage?'<figcaption>'+h(p.caption||"没有说明")+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
+    (manage ? '<div class="photo-tools">'+
+      '<details class="photo-note"'+(manage.photoDraft?.id===p.id?' open':"")+'><summary>编辑说明</summary>'+
+      form(manage.base+'/photos/'+p.id+'/caption',input("这张照片的说明","caption",manage.photoDraft?.id===p.id?manage.photoDraft.caption:p.caption,'maxlength="120"')+button("保存说明","outline"),'class="stack"')+'</details>'+
+      (!p.cover?form(manage.base+'/photos/'+p.id+'/cover',button("设为封面","quiet-button")):"")+
+      link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+'</div>' : "")+'</li>').join("")+'</ul>';
+}
+
+export function confirmPhotoRemoval(s, photo) {
+  const base = "/spaces/"+s.id;
+  const back = base+"/edit?section=photos#photo-"+photo.id;
+  return page("整理相册","移除这张照片？",photo.cover?"这张照片是当前封面。移除后，相册里的第一张照片会成为新封面。":"移除后，亲友将不能再从纪念空间打开它。此操作不可恢复。",
+    '<figure class="album-photo removal-print"><img src="/m/'+s.id+'/photo/'+photo.id+'" alt="'+h(photo.caption||"要移除的照片")+'">'+
+    (photo.caption?'<figcaption>'+h(photo.caption)+'</figcaption>':"")+'</figure>'+
+    form(base+'/photos/'+photo.id+'/delete',hidden("remove","yes")+'<div class="page-actions">'+button("确认移除","danger-button")+link(back,"保留照片","outline")+'</div>','class="stack"'),"narrow");
 }
 
 export function album(s, photos, index, {example=false} = {}) {
@@ -198,16 +212,20 @@ function workspaceHandover({handover,handoverProof,error},base) {
 }
 
 export function manage(s, options) {
-  const {section,totals,status,error,restricted,photos,photoCaption} = options;
+  const {section,totals,status,error,restricted,photos,photoCaption,photoDraft} = options;
   const base = "/spaces/"+s.id, memorial = "/m/"+s.id;
   const href = key => base+'/edit'+(key==="overview"?"":"?section="+key);
   const contents = {
     overview:()=>workspaceOverview(s,options,memorial,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options,base),
-    photos:()=>'<p>支持 JPG、PNG 和 WebP，单张不超过 8 MB，最多 24 张。上传时会移除照片的原始元数据。</p>'+
-      form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp" required')+
-      input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"')+button("上传照片","primary"),'class="stack" enctype="multipart/form-data"')+
-      (photos.length?photoList(photos,memorial,base):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
+    photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span>相册已保存</span></div><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
+      (photos.length<24?form(base+'/photos',input("选择照片","photo","",'type="file" accept="image/jpeg,image/png,image/webp" multiple required')+
+      '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><ol data-selection-list></ol></div>'+
+      '<div class="single-caption">'+input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"',"此处仅用于单张上传。")+'</div>'+
+      '<div class="page-actions">'+button("上传照片","primary")+'<span class="quiet" data-upload-status role="status"></span></div>'+
+      '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress><p class="notice error" hidden tabindex="-1" data-upload-error role="alert"></p>',
+      'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
+      (photos.length?photoList(photos,memorial,{base,photoDraft}):'<p class="quiet">相册是空的。第一张照片会用作封面，之后可以更换。</p>'),
     handover:()=>workspaceHandover(options,base),
     data:()=>'<p>备份包含故事、照片和回忆。导出的文件不受邀请权限保护，请妥善保存。</p>'+link(base+'/export',"下载空间备份","outline","arrow")+
       '<details class="danger"'+(error?" open":"")+'><summary>删除这个空间</summary><p>删除后，空间、照片、回忆与邀请都会失效，无法在念归中恢复。建议先导出备份。</p>'+
