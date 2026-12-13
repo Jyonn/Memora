@@ -115,8 +115,9 @@ if (reading) {
   function picture(photo,id,controller,current,cover=false,{full=false,hasPreview=false,coverHasDisplay=false,urls=imageUrls}={}) {
     const figure=node("figure",undefined,full?"contact-print":cover?"memorial-print":"reading-print");
     const frame=full?node("div",undefined,"contact-window"):figure;
-    const placeholder=node("span","正在加载照片。","quiet");
-    if (!full&&!cover) placeholder.setAttribute("aria-hidden","true");
+    const thumbnail=!full&&!cover;
+    const placeholder=thumbnail?node("span",undefined,"photo-placeholder"):node("span","正在加载照片。","quiet");
+    if (thumbnail) placeholder.setAttribute("aria-hidden","true");
     const coverDegraded=cover?node("p","当前显示的是较小的封面预览。","quiet reading-cover-quality"):null;
     const recovery=node("div",undefined,"contact-recovery"), message=node("p",undefined,"quiet");
     const reload=node("button","重新加载大图","button outline");
@@ -210,7 +211,11 @@ if (reading) {
           return;
         }
         if (!full) {
-          placeholder.textContent="照片暂时无法显示。";
+          if (thumbnail) {
+            const open=figure.closest("a");
+            placeholder.textContent="预览不可用";
+            if (open) open.setAttribute("aria-label",placeholder.textContent+" · "+open.getAttribute("aria-label"));
+          } else placeholder.textContent="照片暂时无法显示。";
           return;
         }
         recovery.hidden=false;

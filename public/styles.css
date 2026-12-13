@@ -217,7 +217,8 @@ legend { padding-inline: .4rem; font-weight: 600; }
 [data-expired-list] .manage-fold { margin-top: .55rem; }
 .photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,13rem),1fr)); gap: 1.2rem; }
 .photo-grid a { display: block; }
-.photo-grid img { width: 100%; aspect-ratio: 1.35; object-fit: contain; background: var(--soft); }
+.photo-grid :is(img,.photo-placeholder) { width: 100%; aspect-ratio: 1.35; object-fit: contain; background: var(--soft); }
+.photo-placeholder { display:grid; place-items:center; color:var(--muted); font-size:.86rem; }
 .photo-grid figcaption { margin-top: .3rem; overflow-wrap: anywhere; }
 .album-photo { margin-block: 1.3rem; }
 .album-photo img { width: 100%; max-height: 75vh; object-fit: contain; background: var(--soft); }
@@ -741,7 +742,7 @@ html:has(.portrait-viewer[open]) { overflow: hidden; }
 .reading-edition :is(#album, [data-reading-display] > section) > .photo-grid > li:first-child {
   grid-row: span 2;
 }
-.reading-edition :is(#album, [data-reading-display] > section) > .photo-grid > li:first-child img {
+.reading-edition :is(#album, [data-reading-display] > section) > .photo-grid > li:first-child :is(img,.photo-placeholder) {
   aspect-ratio: 1;
 }
 .reading-edition .button { border-radius: 0; }

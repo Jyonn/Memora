@@ -2098,6 +2098,12 @@ test("static Pages signs in across origins and creates a private memorial",{time
   dropReading.resolve();
   await outsider.getByRole("alert").filter({hasText:"暂时无法打开纪念空间"}).waitFor();
   const retryReading=outsider.getByRole("button",{name:"重新打开",exact:true});
+  const thumbnailReady=Promise.withResolvers();
+  t.after(thumbnailReady.resolve);
+  await outsider.route(origin+"/api/v1/memorials/"+id+"/photos/"+previewed,async route=>{
+    await thumbnailReady.promise;
+    await route.continue();
+  },{times:1});
   await retryReading.focus();
   await outsider.keyboard.press("Enter");
   const readingTitle=outsider.getByRole("heading",{name:"Pages 合成纪念",exact:true});
@@ -2106,6 +2112,10 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(outsider.url(),reading);
   assert.equal(await outsider.getByRole("alert").count(),0);
   await outsider.getByText("已经审核的合成回忆",{exact:true}).waitFor();
+  const pendingPhoto=outsider.getByRole("link",{name:"合成相册第 7 张",exact:true});
+  await pendingPhoto.locator(".photo-placeholder").waitFor();
+  assert.equal(await pendingPhoto.innerText(),"合成相册第 7 张");
+  thumbnailReady.resolve();
   assert.equal(await outsider.getByText("不应展示的合成回忆",{exact:true}).count(),0);
   await outsider.waitForFunction(()=>[...document.querySelectorAll(".pages-reading figure img")].length===7&&
     [...document.querySelectorAll(".pages-reading figure img")].every(img=>img.src.startsWith("blob:")&&img.naturalWidth>0));
