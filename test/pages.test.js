@@ -61,8 +61,10 @@ test("interactive Pages entry is opt-in and trusts only the selected app origin"
   assert.doesNotMatch(home,/\/invite\/#|<form\b/);
   const start=await readFile(join(output,"start/index.html"),"utf8");
   assert.ok(start.includes("connect-src "+appHost+"; form-action 'none'"));
-  assert.ok(start.includes('href="'+appHost+'/login"'));
-  assert.match(start,/autocomplete="one-time-code"/);
+  assert.ok(home.includes('data-entry-api="'+appHost+'"'));
+  assert.match(home,/data-enter="create"/);
+  assert.match(home,/data-enter="spaces"/);
+  assert.doesNotMatch(start,/one-time-code|data-step="email"|data-start-fallback/);
   assert.match(start,/hidden data-start-frienden/);
   assert.ok(start.includes('href="'+appHost+'/auth/frienden/web"'));
   assert.doesNotMatch(start,/code_challenge|client_id=/);

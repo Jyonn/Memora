@@ -1,4 +1,40 @@
 const historyPage = document.querySelector("[data-history-recheck]");
+// Start OAuth only on an explicit click. A prefetched page, logout or denied
+// callback must never start a new authorization attempt.
+let entering=false;
+document.addEventListener("click",async event=>{
+  const link=event.target.closest("a[data-enter],a[href='/login'],a[href='/login?next=create']");
+  if (!document.body.dataset.entryApi||!link||event.defaultPrevented||event.button||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||link.target) return;
+  event.preventDefault();
+  if (entering) return;
+  entering=true;
+  const api=document.body.dataset.entryApi;
+  const next=link.dataset.enter==="create"||new URL(link.href).searchParams.get("next")==="create"?"create":"spaces";
+  link.setAttribute("aria-busy","true");
+  try {
+    const response=await fetch(api+"/api/v1/frienden",{method:"POST",body:new URLSearchParams({next}),
+      credentials:"include",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
+    if (!response.ok) throw new Error("Login unavailable");
+    const reply=await response.json();
+    if (reply.authenticated) {
+      location.assign(api===location.origin?(next==="create"?"/spaces/new":"/spaces"):(next==="create"?"/start/?next=create":"/spaces/"));
+    } else if (reply.direct===false) location.assign(link.href);
+    else {
+      const url=new URL(reply.authorize);
+      if (url.pathname!=="/oauth/authorize" || (url.origin!=="https://frienden.jyonn.space" && url.origin!==location.origin)) throw new Error("Untrusted entry");
+      location.assign(url.href);
+    }
+  } catch {
+    if(!link.hasAttribute("data-enter")||link.pathname==="/start/"||link.pathname==="/spaces/") location.assign(link.href);
+    else {
+      const alert=link.closest("[data-pages-start]")?.querySelector("[data-start-error]");
+      if (alert) {alert.hidden=false;alert.textContent="暂时无法连接友间，请稍后再试。";}
+    }
+  } finally {
+    entering=false;
+    link.removeAttribute("aria-busy");
+  }
+});
 const book=document.querySelector("[data-yearbook]");
 if (book) {
   const find=selector=>book.querySelector(selector);
@@ -171,7 +207,31 @@ function enhanceReading(root) {
     });
     suggestions.append(choice);
   }
-  field.closest("form").prepend(suggestions);
+  const form=field.closest("form");
+  form.prepend(suggestions);
+  const author=form.elements.author;
+  const draft=form.querySelector(".memory-draft");
+  if (author&&draft) {
+    const options=document.createElement("details"), label=document.createElement("summary");
+    options.className="setting-fold writing-options";
+    label.textContent="署名与暂存";
+    const row=author.closest("label").parentElement===form?author.closest("label"):author.closest("label").parentElement;
+    row.before(options);
+    options.append(label,row,draft);
+    const sync=()=>{
+      const saved=draft.querySelector("input").checked;
+      label.textContent=(author.value.trim()?"已署名":"署名")+(saved?" · 暂存已开启":"与暂存");
+      if (draft.querySelector('[role="status"]')?.textContent) options.open=true;
+    };
+    form.addEventListener("input",sync);
+    form.addEventListener("change",sync);
+    new MutationObserver(sync).observe(draft,{childList:true,subtree:true});
+    author.addEventListener("invalid",()=>{options.open=true;});
+    new MutationObserver(()=>{
+      if (author.getAttribute("aria-invalid")==="true") options.open=true;
+    }).observe(author,{attributes:true,attributeFilter:["aria-invalid"]});
+    sync();
+  }
 }
 enhanceReading(document);
 document.addEventListener("memora-reading-ready",()=>enhanceReading(document));
@@ -353,6 +413,261 @@ function selectShareAddress(source) {
     source.select();
     return source.selectionStart===0 && source.selectionEnd===source.value.length;
   } catch { return false; }
+}
+
+// Keep panels inside the protected record: revoking access also removes its dialog.
+if (typeof HTMLDialogElement!=="undefined" && HTMLDialogElement.prototype.showModal) {
+  const make=(tag,cls,text)=>{
+    const el=document.createElement(tag);
+    el.className=cls;
+    if (text) el.textContent=text;
+    return el;
+  };
+  const paths={
+    plus:"M12 4v16M4 12h16",
+    more:"M5 12h.1M12 12h.1M19 12h.1",close:"M6 6l12 12M18 6 6 18",
+    back:"M15 5l-7 7 7 7",next:"M9 5l7 7-7 7",
+    sort:"M6 20V4l-4 4m4-4 4 4m8-4v16l4-4m-4 4-4-4",
+    search:"M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+    pencil:"M4 16 16 4l4 4-12 12H4zM13 7l4 4",trash:"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    cover:"M3 5h18v14H3zM3 16l6-6 5 5 3-3 4 4M15 9h.2",
+  };
+  function glyph(id) {
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+    svg.setAttribute("aria-hidden","true");
+    svg.setAttribute("viewBox","0 0 24 24");
+    path.setAttribute("d",paths[id]);
+    path.setAttribute("stroke-width",id==="more"?"3.5":"1.65");
+    svg.append(path);
+    svg.classList.add("tool-icon");
+    return svg;
+  }
+  function tool(label,id,caption) {
+    const button=make("button",caption?"tool-text":"tool-round");
+    button.type="button";
+    button.setAttribute("aria-label",label);
+    button.append(glyph(id));
+    if (caption) button.append(caption);
+    return button;
+  }
+  function sheet(parent,title,items) {
+    const open=tool("更多操作："+title,"more"), close=tool("关闭面板","close");
+    const dialog=make("dialog","action-sheet"), head=make("header","sheet-head");
+    open.setAttribute("aria-haspopup","dialog");
+    dialog.setAttribute("aria-label",title+"的操作");
+    head.append(make("strong","",title),close);
+    dialog.append(head,...items);
+    parent.append(open,dialog);
+    open.addEventListener("click",()=>{
+      dialog.showModal();
+      dialog.scrollTop=0;
+    });
+    close.addEventListener("click",()=>dialog.close());
+    dialog.addEventListener("click",event=>{
+      if (event.target!==dialog) return;
+      const box=dialog.getBoundingClientRect();
+      if (event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom) dialog.close();
+    });
+    dialog.addEventListener("close",()=>open.focus({preventScroll:true}));
+    return {dialog,open,head};
+  }
+  const dismiss=()=>document.querySelectorAll("dialog.action-sheet[open],dialog.album-viewer[open]").forEach(panel=>panel.close());
+  window.addEventListener("pagehide",dismiss);
+  document.addEventListener("memora-browser-cleared",dismiss);
+  function directoryMenus() {
+    for (const actions of document.querySelectorAll(".owned-spaces .space-list li > .page-actions")) {
+      const links=[...actions.querySelectorAll(":scope > a.quiet-button")];
+      if (!links.length) continue;
+      sheet(actions,actions.closest("li").querySelector("h3").textContent,links);
+    }
+  }
+  directoryMenus();
+  document.addEventListener("memora-directory-ready",directoryMenus);
+  document.querySelectorAll(".panel-moderation .entry-list .page-actions").forEach((actions,index)=>{
+    const remove=actions.querySelector('a[href*="/delete"]');
+    if (!remove) return;
+    remove.prepend(glyph("trash"));
+    sheet(actions,"第 "+(index+1)+" 条回忆",[remove]);
+  });
+
+  const album=document.querySelector(".managed-album");
+  if (album) {
+    const grid=album.querySelector(".managed-photos"), photos=[...grid.children];
+    const search=album.querySelector(".album-finder"), field=search?.querySelector("input");
+    const upload=document.querySelector("[data-photo-upload]");
+    const bar=make("div","album-bar"), counter=document.querySelector(".album-counter");
+    const main=album.closest(".workspace-main");
+    main.querySelector("h2").after(bar);
+    bar.append(main.querySelector("h2"),counter);
+    const add=tool("添加照片","plus","添加照片");
+    const sort=tool("排序","sort","排序"), find=tool("查找照片","search");
+    const instructions=make("div","order-hint");
+    instructions.setAttribute("role","status");
+    instructions.hidden=true;
+    album.prepend(instructions);
+    let selected;
+    function order(on) {
+      selected=null;
+      grid.classList.toggle("ordering",on);
+      sort.setAttribute("aria-pressed",String(on));
+      sort.lastChild.textContent=on?"取消":"排序";
+      sort.setAttribute("aria-label",on?"取消排序":"排序");
+      find.disabled=on;
+      add.disabled=on;
+      instructions.hidden=!on;
+      instructions.textContent=on?"先选一张要移动的照片。":"";
+      for (const item of photos) {
+        const pick=item.querySelector(".order-pick");
+        item.querySelector("figure a").tabIndex=on?-1:0;
+        if (!pick) continue;
+        pick.hidden=!on;
+        pick.setAttribute("aria-pressed","false");
+      }
+    }
+    if (field) {
+      sort.setAttribute("aria-pressed","false");
+      bar.append(find,sort);
+      find.setAttribute("aria-expanded","false");
+      search.classList.add("finder-closed");
+      function searchMode(on) {
+        search.classList.toggle("finder-closed",!on);
+        find.setAttribute("aria-expanded",String(on));
+        if (on) field.focus();
+        else {
+          field.value="";
+          field.dispatchEvent(new Event("input"));
+          find.focus();
+        }
+      }
+      find.addEventListener("click",()=>searchMode(search.classList.contains("finder-closed")));
+      field.addEventListener("keydown",e=>{if(e.key==="Escape") searchMode(false);});
+      sort.addEventListener("click",()=>{
+        if (!search.classList.contains("finder-closed")) searchMode(false);
+        order(!grid.classList.contains("ordering"));
+        sort.focus();
+      });
+      document.addEventListener("keydown",e=>{
+        if(e.key==="Escape"&&grid.classList.contains("ordering")) {order(false);sort.focus();}
+      });
+    }
+    if (upload) {
+      bar.append(add);
+      add.classList.add("add-photos");
+      upload.id="album-upload";
+      add.setAttribute("aria-controls",upload.id);
+      function expand(on) {
+        upload.hidden=!on;
+        add.setAttribute("aria-expanded",String(on));
+        const label=on?"收起上传":upload.querySelector("[data-selection]:not([hidden])")?"继续上传":"添加照片";
+        add.lastChild.textContent=label;
+        add.setAttribute("aria-label",label);
+        add.firstChild.replaceWith(glyph(on?"close":"plus"));
+      }
+      expand(!!main.querySelector('[role="alert"]:not([hidden])'));
+      add.addEventListener("click",()=>expand(upload.hidden));
+    }
+    const viewer=make("dialog","album-viewer"), large=make("img",""), caption=make("p",""), close=tool("关闭大图","close");
+    const prev=tool("上一张","back"), next=tool("下一张","next"), turns=make("div","viewer-turns");
+    const feedback=make("p","viewer-note");
+    viewer.setAttribute("aria-label","相册大图");
+    large.alt="";
+    caption.setAttribute("aria-live","polite");
+    feedback.setAttribute("role","status");
+    turns.append(prev,caption,next);
+    viewer.append(close,large,feedback,turns);
+    album.append(viewer);
+    let active,opener;
+    function show(item) {
+      if (!item) return;
+      active=item;
+      const visible=photos.filter(photo=>!photo.hidden), index=visible.indexOf(item);
+      const image=item.querySelector("figure img");
+      large.alt=image.alt;
+      feedback.textContent="载入中";
+      large.src=item.querySelector(".photo-tools").dataset.full;
+      caption.textContent=(index+1)+" / "+visible.length+"　"+item.querySelector("[data-photo-caption]").textContent;
+      prev.disabled=index===0;
+      next.disabled=index===visible.length-1;
+    }
+    function turn(step) {
+      const visible=photos.filter(photo=>!photo.hidden);
+      show(visible[visible.indexOf(active)+step]);
+    }
+    large.onload=()=>{feedback.textContent="";};
+    large.onerror=()=>{feedback.textContent="大图暂时无法显示";};
+    close.onclick=()=>viewer.close();
+    prev.onclick=()=>turn(-1);
+    next.onclick=()=>turn(1);
+    viewer.onkeydown=e=>{
+      if (e.key==="ArrowLeft") turn(-1);
+      if (e.key==="ArrowRight") turn(1);
+    };
+    let touch;
+    large.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null;};
+    large.ontouchend=e=>{
+      if(!touch||e.touches.length) return;
+      const dx=e.changedTouches[0].clientX-touch.clientX,dy=e.changedTouches[0].clientY-touch.clientY;
+      if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5) turn(dx<0?1:-1);
+      touch=null;
+    };
+    viewer.onclose=()=>{large.removeAttribute("src");opener?.focus({preventScroll:true});};
+    photos.forEach((item,index)=>{
+      const tools=item.querySelector(".photo-tools"), figure=item.querySelector("figure"), original=figure.querySelector("a");
+      const num="第 "+(index+1)+" 张", note=tools.querySelector(".photo-note"), position=tools.querySelector(".photo-position");
+      const {dialog,open,head}=sheet(item,num,[tools]);
+      const mini=figure.querySelector("img").cloneNode();
+      mini.alt="";
+      mini.loading="lazy";
+      head.prepend(mini);
+      dialog.classList.add("photo-sheet");
+      note.querySelector("summary").prepend(glyph("pencil"));
+      position?.querySelector("summary").prepend(glyph("sort"));
+      for (const link of tools.querySelectorAll("a")) link.prepend(glyph(link.href.endsWith("/delete")?"trash":"cover"));
+      const moves=make("div","step-moves");
+      moves.append(...tools.querySelectorAll(":scope > form"));
+      if (position) {
+        position.querySelector("summary").after(moves);
+        note.after(position);
+      }
+      for (const detail of tools.querySelectorAll("details")) {
+        detail.addEventListener("toggle",()=>{
+          if (detail.open) for (const other of tools.querySelectorAll("details")) if (other!==detail) other.open=false;
+        });
+      }
+      if (note.open) {
+        const error=main.querySelector('[role="alert"]:not([hidden])');
+        if(error) head.after(error.cloneNode(true));
+        open.click();
+      }
+      original.setAttribute("aria-haspopup","dialog");
+      original.addEventListener("click",e=>{
+        if(e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return;
+        e.preventDefault();
+        opener=original;
+        viewer.showModal();
+        show(item);
+      });
+      if (!position) return;
+      const pick=make("button","order-pick");
+      pick.type="button";
+      pick.hidden=true;
+      pick.setAttribute("aria-pressed","false");
+      pick.setAttribute("aria-label","选择位置："+num);
+      item.append(pick);
+      pick.onclick=()=>{
+        if (!selected) {
+          selected=item;
+          pick.setAttribute("aria-pressed","true");
+          instructions.textContent="已选"+num+"，点目标位置保存。";
+        } else if (selected===item) order(true);
+        else {
+          const target=selected.querySelector(".photo-position input[name=position]");
+          target.value=index+1;
+          target.form.requestSubmit();
+        }
+      };
+    });
+  }
 }
 
 const albumFinder=document.querySelector("[data-album-finder]");

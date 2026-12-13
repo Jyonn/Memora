@@ -12,8 +12,9 @@ const assets = ["mark.svg","windowsill.webp","windowsill-small.webp","archive-ca
 function routes(html,api,enableStart,holding) {
   return html.replace(/href="(\/[^"]*)"/g,(attribute,path)=>{
     if (holding && (path==="/privacy"||path==="/privacy/")) return 'href="/privacy/"';
-    if (enableStart && path==="/login?next=create") return 'href="/start/?next=create"';
-    if (enableStart && (path==="/login" || path==="/spaces/")) return 'href="/spaces/"';
+    if (enableStart && path==="/login?next=create") return 'href="/start/?next=create" data-enter="create"';
+    if (enableStart && path==="/login") return 'href="/spaces/" data-enter="spaces"';
+    if (enableStart && path==="/spaces/") return 'href="/spaces/"';
     if (/^\/(?:login|spaces|privacy)(?:[/?#]|$)/.test(path)) return 'href="'+api+path+'"';
     if (!/^\/example(?:\/|[?#]|$)/.test(path)) return attribute;
     const parts = path.match(/^([^?#]*)(.*)$/);
@@ -21,7 +22,7 @@ function routes(html,api,enableStart,holding) {
   });
 }
 
-export async function buildPages(output,{api=appHost,enableStart=false,holding=!enableStart}={}) {
+export async function buildPages(output,{api=appHost,enableStart=false,holding=!enableStart,friendenOnly=true}={}) {
   if (holding&&enableStart) throw new Error("A holding site cannot serve interactive routes.");
   const url = new URL(api);
   if (url.origin!==api || (url.protocol!=="https:" && !(url.protocol==="http:"&&url.hostname==="127.0.0.1"))) throw new Error("Use a canonical HTTPS app origin.");
@@ -40,7 +41,10 @@ export async function buildPages(output,{api=appHost,enableStart=false,holding=!
     await put(file,bytes);
   }
   for (const file of [...assets,"winter-lake.webp"]) await put("assets/"+file,await source("assets/"+file));
-  const document = (file,title,body,options) => put(file,routes(layout(title+" · 念归",body,{bundles,holding,...options}),api,enableStart,holding));
+  const document = (file,title,body,options) => {
+    const html=routes(layout(title+" · 念归",body,{bundles,holding,entryApi:enableStart?api:null,...options}),api,enableStart,holding);
+    return put(file,html);
+  };
   await document("index.html","为想念留一处地方",home({holding}),{index:true,home:true});
   if (holding) await document("privacy/index.html","隐私与使用",holdingPrivacy());
   await document("example/index.html","虚构示例",memorial(example,{example:true,holding,photos:examplePhotos,memories:exampleMemories}),{reading:true});
@@ -49,7 +53,7 @@ export async function buildPages(output,{api=appHost,enableStart=false,holding=!
   if (enableStart) {
     await document("example/yearbook/index.html","岁末年册 · 虚构示例",yearbook(example,exampleYearbook),{});
     for (const [route,title,body,file,options] of [
-      ["start","开始",pagesStart(api),"pages-start.js"],
+      ["start","开始",pagesStart(api,friendenOnly),"pages-start.js"],
       ["spaces","我的纪念空间",pagesDirectory(api),"pages-directory.js"],
       ["story","整理纪念故事",pagesStory(api),"pages-story.js"],
       ["sharing","邀请亲友",pagesSharing(api),"pages-sharing.js"],
@@ -58,7 +62,7 @@ export async function buildPages(output,{api=appHost,enableStart=false,holding=!
     ]) {
       const script = await source(file);
       await put(file,script);
-      const html = layout(title+" · 念归",body,{bundles,...options}).replace("</head>",
+      const html = layout(title+" · 念归",body,{bundles,entryApi:api,...options}).replace("</head>",
         '<meta name="referrer" content="no-referrer">'+
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'self\'; img-src \'self\''+(route==="remember"?" blob:":"")+'; connect-src '+api+'; form-action \'none\'; base-uri \'none\'"><script src="/'+file+'?v='+
         createHash("sha256").update(script).digest("hex").slice(0,16)+'" defer></script></head>');

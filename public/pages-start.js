@@ -8,10 +8,10 @@ if (root) {
   const entryCopy=[heading.textContent,intro.textContent];
   const stepCopy={code:["查看你的邮箱","输入最新的六位验证码。回到这个页面时，不需要重新发信。"],
     ready:["欢迎回到念归",""],create:["先写下一个名字","新空间仅你可见。"]};
-  const frienden=root.querySelector("[data-start-frienden]"), fallback=root.querySelector("[data-start-fallback]");
+  const frienden=root.querySelector("[data-start-frienden]"), retry=root.querySelector("[data-retry-entry]");
   let friendenAvailable=false, friendenOnly=false;
   if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";
-  const resend = root.querySelector("[data-resend]"), code = panels.code.elements.code;
+  const resend = root.querySelector("[data-resend]"), code = panels.code?.elements.code;
   const create=panels.create, createLabel=create.querySelector("[data-create-submit]"), createSubmit=createLabel.closest("button");
   const checkCreation=create.querySelector("[data-check-creation]"), reviewDirectory=create.querySelector("[data-review-directory]"), recovery=create.querySelector("[data-creation-recovery]");
   const saveDraft=create.querySelector("[data-save-draft]"), openDraft=create.querySelector("[data-open-draft]"), savedDraft=create.querySelector("[data-start-draft]"), extras=create.querySelector("[data-creation-extras]");
@@ -26,19 +26,21 @@ if (root) {
     intro.hidden=!intro.textContent;
     for (const [key,panel] of Object.entries(panels)) panel.hidden = key!==name;
     frienden.hidden=name!=="email"||!friendenAvailable;
-    if (friendenOnly) panels.email.hidden=true;
-    fallback.hidden=friendenOnly||name==="create"||name==="ready";
+    if (friendenOnly && panels.email) panels.email.hidden=true;
     if (moveFocus) {
       (name==="email"&&!friendenOnly?panels.email.elements.email:heading).focus();
     }
   }
   function controls() {
     const wait = Math.max(0,Math.ceil((until-Date.now())/1000));
-    resend.disabled = active || wait>0;
-    resend.textContent = wait ? wait+" 秒后可重新发送" : "重新发送";
-    code.disabled = active || !canVerify;
-    panels.code.querySelector("button[type=submit]").disabled = active || !canVerify;
-    panels.email.querySelector("button[type=submit]").disabled = active;
+    if (code) {
+      resend.disabled = active || wait>0;
+      resend.textContent = wait ? wait+" 秒后可重新发送" : "重新发送";
+      code.disabled = active || !canVerify;
+      panels.code.querySelector("button[type=submit]").disabled = active || !canVerify;
+      panels.email.querySelector("button[type=submit]").disabled = active;
+      root.querySelector("[data-change]").disabled = active;
+    }
     const phase=creation?.phase;
     createSubmit.disabled=active||phase==="review";
     createLabel.textContent=phase==="uncertain"?"按原内容重试":"保存私密空间";
@@ -58,7 +60,6 @@ if (root) {
       else button.removeAttribute("aria-describedby");
     }
     root.querySelector("[data-new-space]").disabled = active;
-    root.querySelector("[data-change]").disabled = active;
     if (!wait) clearInterval(timer);
   }
   function cooldown(wait) {
@@ -86,7 +87,8 @@ if (root) {
       if (flowController.signal.aborted) return;
       status.textContent = "";
       error.textContent = onError?.(fail)||(typeof fail.payload?.error==="string"?fail.payload.error:
-        fallback.hidden?"暂时无法连接念归。请稍后重试。":"暂时无法连接念归。请稍后重试，或使用下方的备用登录页。");
+        "暂时无法连接念归。请稍后重试。");
+      retry.hidden=!frienden.hidden||Object.values(panels).some(panel=>!panel.hidden);
       error.hidden = false;
       error.focus();
     } finally { active=false; controls(); }
@@ -101,11 +103,13 @@ if (root) {
     status.textContent="";
   }
   async function signedIn() {
-    code.value="";
-    panels.email.elements.email.value="";
+    if (code) {
+      code.value="";
+      panels.email.elements.email.value="";
+    }
+    if (createNext) return beginCreate();
     show("ready",true);
-    status.textContent="已登录念归。";
-    if (createNext) await beginCreate();
+    status.textContent="";
   }
   function challenge(reply) {
     canVerify=reply.canVerify===true;
@@ -121,13 +125,13 @@ if (root) {
     challenge(state);
     status.textContent="验证码已发出，10 分钟内有效。也可以看看垃圾邮件。";
   }
-  panels.email.addEventListener("submit",event=>{
+  panels.email?.addEventListener("submit",event=>{
     event.preventDefault();
     const body=new URLSearchParams(new FormData(panels.email));
     if (createNext) body.set("next","create");
     perform("正在发送验证码。",()=>send(body));
   });
-  panels.code.addEventListener("submit",event=>{
+  panels.code?.addEventListener("submit",event=>{
     event.preventDefault();
     const body=new URLSearchParams({code:code.value});
     perform("正在确认验证码。",async()=>{
@@ -143,7 +147,7 @@ if (root) {
       await signedIn();
     });
   });
-  resend.addEventListener("click",()=>{
+  resend?.addEventListener("click",()=>{
     perform("正在重新发送。",async()=>{
       try { await send(new URLSearchParams({resend:"yes"})); }
       catch (error) {
@@ -153,7 +157,7 @@ if (root) {
       }
     });
   });
-  root.querySelector("[data-change]").addEventListener("click",()=>{
+  root.querySelector("[data-change]")?.addEventListener("click",()=>{
     error.hidden=true; status.textContent=""; code.value=""; show("email",true);
   });
   root.querySelector("[data-new-space]").addEventListener("click",()=>perform("正在准备创建表单。",beginCreate));
@@ -283,14 +287,16 @@ if (root) {
     frienden.hidden=true;
     location.replace("/");
   });
+  retry.addEventListener("click",()=>location.reload());
   perform("正在确认登录状态。",async()=>{
     const reply=await request("session");
     if (reply.authenticated) return signedIn();
     friendenAvailable=reply.frienden===true;
-    friendenOnly=reply.friendenOnly===true;
+    friendenOnly=!panels.email||reply.friendenOnly===true;
     if (friendenOnly) {
       if (!friendenAvailable) throw new Error("Missing identity provider");
       frienden.querySelector("a").classList.replace("outline","primary");
+      frienden.querySelector("a").dataset.enter=createNext?"create":"spaces";
       show("email");
       status.textContent="";
       return;

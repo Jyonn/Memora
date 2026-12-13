@@ -129,6 +129,12 @@ async function pagesOverHttps(root, webSite) {
   return {server,fixture,web,api};
 }
 
+async function openWritingOptions(page) {
+  const summary=page.locator(".writing-options summary");
+  await summary.waitFor();
+  if (!await summary.evaluate(el=>el.parentElement.open)) await summary.click();
+}
+
 async function checkLayout(page) {
   const issues = await page.evaluate(()=>{
     const failures = [];
@@ -527,6 +533,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const audienceEditor = await family.context().newPage();
   audienceEditor.setDefaultTimeout(8000);
   await audienceEditor.goto(management+"?section=sharing");
+  await audienceEditor.locator(".panel-sharing .setting-fold summary").click();
   await audienceEditor.getByRole("radio",{name:/^公开/}).check();
   await audienceEditor.getByRole("button",{name:"保存访问设置"}).click();
   await audienceEditor.getByRole("button",{name:"确认公开",exact:true}).click();
@@ -543,6 +550,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await narrow.getByText("这段等核对可见范围后再更新。",{exact:true}).count(),0);
   await family.getByRole("button",{name:"删除草稿"}).click();
   await family.getByRole("status").filter({hasText:"私人草稿已删除"}).waitFor();
+  await audienceEditor.locator(".panel-sharing .setting-fold summary").click();
   await audienceEditor.getByRole("radio",{name:/^私密/}).check();
   await audienceEditor.getByRole("button",{name:"保存访问设置"}).click();
   await audienceEditor.getByText("私密空间",{exact:true}).waitFor();
@@ -558,6 +566,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.locator("[data-memory-form]").count(),0);
   assert.equal(await family.getByRole("button",{name:"点亮这盏灯"}).count(),0);
   await family.getByRole("link",{name:"返回访问与邀请"}).click();
+  await family.locator(".panel-sharing .setting-fold summary").click();
   await family.getByRole("radio",{name:/^公开/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByRole("heading",{name:"公开纪念空间？"}).waitFor();
@@ -577,6 +586,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await scopePreview.close();
   await family.getByRole("link",{name:"先不公开"}).click();
   assert.equal((await friend.goto(origin+memorial)).status(),404);
+  await family.locator(".panel-sharing .setting-fold summary").click();
   await family.getByRole("radio",{name:/^公开/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByRole("button",{name:"确认公开",exact:true}).click();
@@ -635,6 +645,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkAccessibility(friend);
   await friend.screenshot({path:resolve(screenshots,"public-memorial-share-mobile.png"),fullPage:true});
   await friend.setViewportSize({width:390,height:844});
+  await family.locator(".panel-sharing .setting-fold summary").click();
   await family.getByRole("radio",{name:/^私密/}).check();
   await family.getByRole("button",{name:"保存访问设置"}).click();
   await family.getByText("私密空间",{exact:true}).waitFor();
@@ -691,6 +702,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   assert.equal(await family.getByLabel("第 3 张说明 · 选填").count(),0);
   const scopeEditor = await family.context().newPage();
   await scopeEditor.goto(management+"?section=sharing");
+  await scopeEditor.locator(".panel-sharing .setting-fold summary").click();
   await scopeEditor.getByRole("radio",{name:/^公开/}).check();
   await scopeEditor.getByRole("button",{name:"保存访问设置"}).click();
   await scopeEditor.getByRole("button",{name:"确认公开",exact:true}).click();
@@ -703,6 +715,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLargeText(family,"Changed album audience");
   await checkAccessibility(family);
   await family.setViewportSize({width:390,height:844});
+  await scopeEditor.locator(".panel-sharing .setting-fold summary").click();
   await scopeEditor.getByRole("radio",{name:/^私密/}).check();
   await scopeEditor.getByRole("button",{name:"保存访问设置"}).click();
   await scopeEditor.getByText("私密空间",{exact:true}).waitFor({timeout:8000});
@@ -748,14 +761,32 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   if (retryBody) assert.deepEqual(Buffer.from(await (await retryBody).getAll("photo")[1].arrayBuffer()),jpeg);
   assert.equal(await family.locator(".managed-photos > li").count(),2);
   const secondPhoto = family.locator(".managed-photos > li").filter({hasText:"家里的饭桌"});
-  await secondPhoto.getByRole("button",{name:"上移：家里的饭桌"}).click();
+  const photoTools=async item=>item.locator(":scope > .tool-round").click();
+  await family.getByRole("button",{name:"添加照片",exact:true}).click();
+  await picker.waitFor();
+  await family.getByRole("button",{name:"收起上传"}).click();
+  assert.equal(await picker.isVisible(),false);
+  assert.equal(await secondPhoto.locator(".photo-tools").isVisible(),false);
+  await secondPhoto.locator("figure a").click();
+  const albumViewer=family.getByRole("dialog",{name:"相册大图"});
+  await albumViewer.getByText(/2 \/ 2.*家里的饭桌/).waitFor();
+  await family.keyboard.press("ArrowLeft");
+  await albumViewer.getByText(/1 \/ 2.*窗边的枝叶/).waitFor();
+  await family.keyboard.press("Escape");
+  assert.ok(await secondPhoto.locator("figure a").evaluate(a=>a===document.activeElement));
+  await family.getByRole("button",{name:"排序",exact:true}).click();
+  await family.getByRole("button",{name:"选择位置：第 2 张"}).click();
+  await family.getByRole("button",{name:"选择位置：第 1 张"}).click();
   await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
   assert.match(await family.locator(".managed-photos > li").first().textContent(),/家里的饭桌/);
   assert.match(await family.locator(".managed-photos > li").last().textContent(),/封面/);
   await checkLayout(family);
   await checkAccessibility(family);
+  await photoTools(secondPhoto);
+  await secondPhoto.locator(".photo-position summary").click();
   await secondPhoto.getByRole("button",{name:"下移：家里的饭桌"}).click();
   await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
+  await family.getByRole("button",{name:"查找照片"}).click();
   const localAlbumSearch=family.getByRole("searchbox",{name:"查找已入册的照片"});
   const beforeFilter=family.url(), albumRequests=[];
   const observeAlbum=request=>albumRequests.push(request.url());
@@ -771,6 +802,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   family.off("request",observeAlbum);
   assert.equal(albumRequests.some(url=>url.includes("找不到")||url.includes("饭桌")),false);
   assert.equal(family.url(),beforeFilter);
+  await photoTools(secondPhoto);
   await secondPhoto.getByText("移动到指定位置",{exact:true}).click();
   await secondPhoto.getByLabel(/目标位置/).fill("1");
   await checkLargeText(family,"Move an album photo directly to a position");
@@ -778,11 +810,18 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await secondPhoto.getByRole("button",{name:"保存位置"}).click();
   await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
   assert.match(await family.locator(".managed-photos > li").first().textContent(),/第 1 张家里的饭桌/);
+  await photoTools(secondPhoto);
+  await secondPhoto.locator(".photo-position summary").click();
   await secondPhoto.getByRole("button",{name:"下移：家里的饭桌"}).click();
   await family.getByRole("status").filter({hasText:"照片顺序已保存"}).waitFor();
   await family.setViewportSize({width:1440,height:1000});
+  await photoTools(secondPhoto);
   await secondPhoto.getByText("编辑说明与描述",{exact:true}).click();
   await secondPhoto.getByLabel("照片说明 · 可选").fill("晚饭的时候");
+  await family.keyboard.press("Escape");
+  assert.ok(await secondPhoto.locator(":scope > .tool-round").evaluate(b=>b===document.activeElement));
+  await photoTools(secondPhoto);
+  assert.equal(await secondPhoto.getByLabel("照片说明 · 可选").inputValue(),"晚饭的时候");
   const picture = "三代人坐在木窗边，桌上摆着热饭。";
   await secondPhoto.getByLabel("画面描述 · 可选").fill(picture);
   await family.setViewportSize({width:320,height:760});
@@ -791,11 +830,13 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await secondPhoto.getByRole("button",{name:"保存照片文字"}).click();
   await family.getByRole("status").filter({hasText:"照片说明和画面描述已保存"}).waitFor();
   await family.setViewportSize({width:1440,height:1000});
+  await photoTools(family.locator(".managed-photos > li").filter({hasText:"晚饭的时候"}));
   await family.locator(".managed-photos > li").filter({hasText:"晚饭的时候"}).getByRole("link",{name:"移除照片"}).click();
   await family.getByRole("heading",{name:"移除这张照片？"}).waitFor();
   const coverEditor = await family.context().newPage();
   await coverEditor.goto(management+"?section=photos");
   await coverEditor.setViewportSize({width:320,height:760});
+  await photoTools(coverEditor.locator(".managed-photos > li:not(:has(.badge))"));
   await coverEditor.getByRole("link",{name:"预览设为封面"}).click();
   await coverEditor.getByRole("heading",{name:"预览纪念页封面",exact:true}).waitFor();
   await coverEditor.locator(".cover-sample .memorial-print").getByText("晚饭的时候",{exact:true}).waitFor();
@@ -805,6 +846,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await coverEditor.screenshot({path:resolve(screenshots,"cover-preview-mobile.png"),fullPage:true});
   await coverEditor.getByRole("link",{name:"返回相册",exact:true}).click();
   assert.match(await coverEditor.locator(".managed-photos .badge").locator("..").textContent(),/窗边的枝叶/);
+  await photoTools(coverEditor.locator(".managed-photos > li:not(:has(.badge))"));
   await coverEditor.getByRole("link",{name:"预览设为封面"}).click();
   await coverEditor.getByRole("button",{name:"确认更换封面"}).click();
   await coverEditor.getByRole("status").filter({hasText:"封面已更新"}).waitFor({timeout:8000});
@@ -826,6 +868,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"photo-removal-recheck-mobile.png"),fullPage:true});
   await family.getByRole("link",{name:"保留照片"}).click();
+  await photoTools(coverEditor.locator(".managed-photos > li:not(:has(.badge))"));
   await coverEditor.getByRole("link",{name:"预览设为封面"}).click();
   await coverEditor.getByRole("button",{name:"确认更换封面"}).click();
   await coverEditor.getByRole("status").filter({hasText:"封面已更新"}).waitFor({timeout:8000});
@@ -1183,6 +1226,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("link",{name:"写一段回忆",exact:true}).click();
   assert.match(friend.url(),/#write$/);
   await friend.getByLabel("你记得的事").fill("我还记得她温好的茶。");
+  await openWritingOptions(friend);
   const localDraft = friend.getByRole("checkbox",{name:"暂存在此标签页"});
   const storageKeys = page=>page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key.startsWith("memora:tab-memory:")));
   assert.equal(await localDraft.isChecked(),false);
@@ -1196,6 +1240,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const independentTab = await friend.context().newPage();
   await independentTab.goto(origin+memorial+"#write");
   assert.equal(await independentTab.getByLabel("你记得的事").inputValue(),"");
+  await openWritingOptions(independentTab);
   assert.equal(await independentTab.getByRole("checkbox",{name:"暂存在此标签页"}).isChecked(),false);
   await independentTab.close();
   assert.equal(await narrow.getByLabel("你记得的事").inputValue(),"");
@@ -1206,6 +1251,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const memoryAudienceEditor = await family.context().newPage();
   memoryAudienceEditor.setDefaultTimeout(8000);
   await memoryAudienceEditor.goto(management+"?section=sharing");
+  await memoryAudienceEditor.locator(".panel-sharing .setting-fold summary").click();
   await memoryAudienceEditor.getByRole("radio",{name:/^公开/}).check();
   await memoryAudienceEditor.getByRole("button",{name:"保存访问设置"}).click();
   await memoryAudienceEditor.getByRole("button",{name:"确认公开",exact:true}).click();
@@ -1217,6 +1263,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await checkLargeText(friend,"Memory audience changed");
   await checkAccessibility(friend);
   await friend.setViewportSize({width:390,height:844});
+  await memoryAudienceEditor.locator(".panel-sharing .setting-fold summary").click();
   await memoryAudienceEditor.getByRole("radio",{name:/^私密/}).check();
   await memoryAudienceEditor.getByRole("button",{name:"保存访问设置"}).click();
   await memoryAudienceEditor.getByText("私密空间",{exact:true}).waitFor();
@@ -1279,8 +1326,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.reload();
   await friend.locator("#remember > .entry-list").getByText("我还记得她温好的茶。").waitFor();
   await family.setViewportSize({width:320,height:760});
-  await family.getByRole("link",{name:"已展示的回忆 · 1",exact:true}).click();
-  await family.getByRole("navigation",{name:"回忆审核列表"}).locator('a[aria-current="page"]').getByText("已展示的回忆 · 1").waitFor();
+  await family.getByRole("link",{name:"已展示 · 1",exact:true}).click();
+  await family.getByRole("navigation",{name:"回忆审核列表"}).locator('a[aria-current="page"]').getByText("已展示 · 1").waitFor();
   await checkLargeText(family,"Moderation queues");
   await checkAccessibility(family);
   await family.screenshot({path:resolve(screenshots,"moderation-published-mobile.png"),fullPage:true});
@@ -1299,7 +1346,8 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await family.getByRole("link",{name:"核对并恢复展示",exact:true}).click();
   await family.getByText("恢复后，有权访问这个空间的亲友和管理者都能看到这段回忆。",{exact:true}).waitFor();
   await family.getByRole("button",{name:"确认恢复展示",exact:true}).click();
-  await family.getByRole("link",{name:"已展示的回忆 · 1",exact:true}).click();
+  await family.getByRole("link",{name:"已展示 · 1",exact:true}).click();
+  await family.getByRole("button",{name:"更多操作：第 1 条回忆"}).click();
   await family.getByRole("link",{name:"移除留言",exact:true}).click();
   await family.getByRole("heading",{name:"移除这段回忆？"}).waitFor();
   await checkAccessibility(family);
@@ -1322,6 +1370,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   await friend.getByRole("status").filter({hasText:"反馈已提交给念归"}).waitFor();
   assert.equal(await friend.getByLabel("说明问题").inputValue(),"");
   assert.equal(await friend.locator("#my-memories").getByText("这张照片可能需要重新核对授权。",{exact:true}).count(),0);
+  await openWritingOptions(friend);
   await localDraft.check();
   await friend.getByLabel("你记得的事").fill("不会送出的本地文字。");
   await sections.getByRole("link",{name:"访问与邀请",exact:true}).click();
@@ -1398,6 +1447,7 @@ test("responsive document and complete family-to-visitor workflow", {timeout:slo
   const sharedInvitation = await family.getByLabel("复制这条邀请链接").inputValue();
   await sharedMemory.goto(sharedInvitation);
   await sharedMemory.getByRole("button",{name:"打开纪念空间"}).click();
+  await openWritingOptions(sharedMemory);
   await sharedMemory.getByRole("checkbox",{name:"暂存在此标签页"}).check();
   await sharedMemory.getByLabel("你记得的事").fill("不要留在共享浏览器的合成草稿。");
   assert.equal((await storageKeys(sharedMemory)).length,1);
@@ -1650,7 +1700,7 @@ async function openPages(t,options={}) {
   const root=await mkdtemp(resolve(tmpdir(),"memora-pages-browser-")), output=resolve(root,"site");
   const requestsToPages=[];
   const cookieNamesAtPages=new Set();
-  const consentPath="/fixture/frienden";
+  const consentPath="/oauth/authorize";
   const files={"/":"index.html","/start/":"start/index.html","/spaces/":"spaces/index.html","/invite/":"invite/index.html","/remember/":"remember/index.html","/app.js":"app.js",
     "/story/":"story/index.html","/pages-story.js":"pages-story.js",
     "/sharing/":"sharing/index.html","/pages-sharing.js":"pages-sharing.js",
@@ -1697,7 +1747,7 @@ async function openPages(t,options={}) {
   }};
   const server=await open(t,{webOrigin,webInviteReading:true,frienden,https:transport?.fixture,...options});
   const {origin,browser}=server;
-  await buildPages(output,{api:origin,enableStart:true});
+  await buildPages(output,{api:origin,enableStart:true,friendenOnly:!!options.friendenOnly});
   const familyContext=await browser.newContext({viewport:{width:320,height:760},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const page=await familyContext.newPage();
   page.setDefaultTimeout(7000);
@@ -1709,17 +1759,13 @@ test("static Pages signs in with Frienden alone and discloses single-copy storag
   await page.goto(webOrigin);
   await page.getByRole("link",{name:"创建纪念空间",exact:true}).click();
   for (const choice of ["拒绝授权","同意邮箱授权"]) {
-    const entry=page.getByRole("link",{name:"使用友间登录"});
-    await entry.waitFor();
-    assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
-    assert.equal(await page.getByRole("link",{name:"改用备用登录页"}).count(),0);
-    await checkAccessibility(page);
-    await entry.click();
-    await page.getByRole("button",{name:"前往友间授权"}).click();
+    await page.getByRole("heading",{name:"合成友间授权"}).waitFor();
+    assert.equal(new URL(page.url()).pathname,"/oauth/authorize");
     await page.getByRole("link",{name:choice}).click();
     if (choice==="拒绝授权") {
       await page.getByRole("heading",{name:"未完成授权"}).waitFor();
       await page.getByRole("link",{name:"返回念归",exact:true}).click();
+      await page.getByRole("link",{name:"使用友间登录"}).click();
     }
   }
   await page.getByText(/服务器故障可能导致资料永久丢失/).waitFor();
@@ -1742,6 +1788,14 @@ test("static Pages signs in with Frienden alone and discloses single-copy storag
   await page.getByRole("button",{name:"退出登录"}).click();
   await page.getByRole("link",{name:"使用友间登录"}).waitFor();
   assert.equal(await page.getByLabel("邮箱地址").isVisible(),false);
+  await page.goto(webOrigin);
+  await page.getByRole("link",{name:"我的空间",exact:true}).click();
+  await page.getByRole("link",{name:"同意邮箱授权"}).click();
+  await page.getByRole("heading",{name:"我负责的空间"}).waitFor();
+  assert.equal(page.url(),webOrigin+"/spaces/");
+  await page.goto(webOrigin);
+  await page.getByRole("link",{name:"创建纪念空间",exact:true}).click();
+  await page.getByRole("heading",{name:"先写下一个名字"}).waitFor();
   assert.equal(outbox.size,0);
   if (dualHttps) assert.deepEqual([...cookieNamesAtPages],[]);
 });
@@ -1908,6 +1962,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("status").filter({hasText:"找到 1 个空间"}).waitFor();
   await reviewsOnly.click();
   await page.getByRole("heading",{name:"合成协管"}).waitFor();
+  await page.getByRole("button",{name:"更多操作：Pages 合成纪念"}).click();
   await page.getByRole("link",{name:"邀请亲友：Pages 合成纪念",exact:true}).click();
   assert.equal(page.url(),sharing);
   const inviteLabel=page.getByLabel("邀请备注 · 仅你可见"), inviteDays=page.locator("[data-invite-compose]").getByLabel("邀请有效期");
@@ -2422,6 +2477,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await page.getByRole("button",{name:"确认暂停展示"}).click();
   await page.getByRole("status").filter({hasText:"这段回忆已暂停展示"}).waitFor();
   await page.goto(origin+"/spaces/"+id+"/edit?section=photos");
+  await page.locator(".managed-photos > li").filter({hasText:"一张合成窗台照片"}).locator(":scope > .tool-round").click();
   await page.getByRole("listitem").filter({hasText:"一张合成窗台照片"}).getByRole("link",{name:"移除照片",exact:true}).click();
   await page.getByRole("button",{name:"确认移除",exact:true}).click();
   await page.getByRole("status").filter({hasText:"照片已移除"}).waitFor();
@@ -2440,9 +2496,11 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await draft.inputValue(),"翻阅亲友回忆时保留这一段草稿。");
   assert.equal(await draft.evaluate(field=>field===document.activeElement),true);
   await draft.fill("合成访客写下的回忆。🌿");
+  await openWritingOptions(outsider);
   await author.fill("合成访客");
   const tabDraft=outsider.getByRole("checkbox",{name:"暂存在此标签页"});
   const storedDrafts=page=>page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key.startsWith("memora:tab-memory:v1:website:")));
+  await openWritingOptions(outsider);
   assert.equal(await tabDraft.isChecked(),false);
   assert.deepEqual(await storedDrafts(outsider),[]);
   await tabDraft.check();
@@ -2567,6 +2625,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const writerInBackground=await visitorContext.newPage();
   await writerInBackground.goto(reading);
   await writerInBackground.getByLabel("你记得的事").fill("公开前写下的合成回忆，不自动发表。");
+  await openWritingOptions(writerInBackground);
   await writerInBackground.getByRole("checkbox",{name:"暂存在此标签页"}).check();
   const audiencePath=origin+"/spaces/"+id+"/edit?section=sharing";
   const sharingTab=await familyContext.newPage();
@@ -2579,6 +2638,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   },hidden);
   await setAudienceBackground(true);
   await page.goto(audiencePath);
+  await page.locator(".panel-sharing .setting-fold summary").click();
   await page.getByRole("radio",{name:/^公开/}).check();
   await page.getByRole("button",{name:"保存访问设置"}).click();
   await page.getByRole("button",{name:"确认公开",exact:true}).click();
@@ -2599,6 +2659,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   assert.equal(await writerInBackground.getByRole("button",{name:"提交给家人"}).count(),0);
   assert.deepEqual(await storedDrafts(writerInBackground),[]);
   await writerInBackground.close();
+  await page.locator(".panel-sharing .setting-fold summary").click();
   await page.getByRole("radio",{name:/^私密/}).check();
   await page.getByRole("button",{name:"保存访问设置"}).click();
   await page.getByRole("status").filter({hasText:"访问设置已更新"}).waitFor();
@@ -2607,6 +2668,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const anotherReader=await outsider.context().newPage(), clearTab=await outsider.context().newPage();
   await anotherReader.goto(reading);
   await anotherReader.getByLabel("你记得的事").fill("共享设备上的未提交草稿。");
+  await openWritingOptions(anotherReader);
   await anotherReader.getByRole("checkbox",{name:"暂存在此标签页"}).check();
   await clearTab.goto(webOrigin+"/device-cleared/");
   assert.equal(anotherReader.url(),reading);
@@ -2644,6 +2706,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   await returning.getByRole("button",{name:"反馈这个纪念空间"}).click();
   await returning.getByRole("textbox",{name:"问题说明"}).fill("失去访问前写下的合成说明。");
   await draft.fill("这段未提交的文字留给自己复制。");
+  await openWritingOptions(outsider);
   await tabDraft.check();
   await page.goto(sharing);
   const stopVisits=page.getByRole("link",{name:"核对并停止访客访问"});
@@ -2753,6 +2816,7 @@ test("static Pages signs in across origins and creates a private memorial",{time
   const ownerTab=await page.context().browser().newContext();
   await ownerTab.addCookies(await page.context().cookies());
   const concurrentEditor=await ownerTab.newPage();
+  await page.getByRole("button",{name:"更多操作：Pages 合成纪念"}).click();
   await page.getByRole("link",{name:"编辑故事：Pages 合成纪念",exact:true}).click();
   const textbox=page.getByLabel("想留下的故事 · 选填");
   await textbox.waitFor();

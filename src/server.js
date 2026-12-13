@@ -168,6 +168,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
   }
 
   const apiRoutes = {"/api/v1/session":["GET","/api/session"],"/api/v1/login/send":["POST","/login/send"],
+    "/api/v1/frienden":["POST","/api/frienden"],
     "/api/v1/invites/visit":["POST","/api/invites/visit"],
     "/api/v1/login/verify":["POST","/login/verify"],"/api/v1/logout":["POST","/logout"],
     "/api/v1/spaces/new":["GET","/spaces/new"],"/api/v1/spaces":["POST","/spaces/create"],"/api/v1/spaces/mine":["GET","/spaces"],
@@ -214,7 +215,7 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
       if (deviceCleared && webOrigin) res.setHeader("Content-Security-Policy",contentPolicy+"; frame-src "+webOrigin);
       res.setHeader("X-Robots-Tag",allowed ? "index, follow" : "noindex, nofollow");
       res.writeHead(status,{"Content-Type":"text/html; charset=utf-8"});
-      res.end(view.layout(title + " · 念归",content,{email,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,sharedDevice:path!=="/shared-device"&&Boolean(email||visitor||lightBrowser),
+      res.end(view.layout(title + " · 念归",content,{email,entryApi:friendenOnly?origin:null,index:allowed,home,support,reading,invited,bundles,pilot,rehearsal,recheck,sharedDevice:path!=="/shared-device"&&Boolean(email||visitor||lightBrowser),
         publicShare:allowed?publicShare:undefined}));
     }
     function go(location) { res.writeHead(303,{Location:location}); res.end(); }
@@ -913,13 +914,16 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         res.setHeader("Referrer-Policy","strict-origin");
         return html("使用友间登录",view.friendenWeb(next,webLogin(next)));
       }
-      if (frienden && method==="POST" && path==="/auth/frienden/start") {
+      const direct=api&&path==="/api/frienden";
+      if (direct&&(!friendenOnly||!frienden)) return apiReply(200,{direct:false});
+      if (frienden && method==="POST" && (direct||path==="/auth/frienden/start")) {
         const data = await getForm();
-        const linking = data.get("mode")==="link";
+        const linking = !direct&&data.get("mode")==="link";
+        if (direct&&email) return apiReply(200,{authenticated:true});
         if (linking!==Boolean(email)) return go(email?"/spaces":"/login");
         const account = linking ? email : "";
         const next=data.get("next")==="create";
-        const fromWeb=Boolean(!linking&&webOrigin&&data.get("entry")==="web");
+        const fromWeb=Boolean(!linking&&webOrigin&&(direct?req.headers.origin===webOrigin:data.get("entry")==="web"));
         const destination=fromWeb?(next?"web-create":"web-spaces"):next?"/spaces/new":"/spaces";
         limit("frienden-start",client,30,3600000,now);
         const previous = cookieToken(current[oauthName]);
@@ -928,7 +932,9 @@ export function createApp({dbPath = ":memory:", origin, webOrigin, webInviteRead
         db.run("INSERT INTO frienden_attempts VALUES(?,?,?,?,?,?)",digest(attempt),state,verifier,account,destination,now+600000);
         issue(oauthName,attempt,600);
         res.setHeader("Referrer-Policy","no-referrer");
-        return html("即将打开友间",view.friendenContinue(authorizationUrl(frienden,callbackUrl,state,verifier),fromWeb?webLogin(next):account?"/spaces":"/login"));
+        const authorize=authorizationUrl(frienden,callbackUrl,state,verifier);
+        if (direct) return apiReply(200,{authorize});
+        return html("即将打开友间",view.friendenContinue(authorize,fromWeb?webLogin(next):account?"/spaces":"/login"));
       }
       if (frienden && method==="GET" && path===friendenCallback) {
         res.setHeader("Referrer-Policy","no-referrer");

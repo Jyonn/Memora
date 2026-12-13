@@ -1057,7 +1057,6 @@ html:has(.portrait-viewer[open]) { overflow: hidden; }
   .book-leaf figcaption { flex-wrap:wrap; gap:.35rem .8rem; }
   .annual-link::after { background:linear-gradient(90deg,#111e,#1119 67%,#1112); }
   .book-tools > span { margin-left:0; }
-  .directory-body .space-list .page-actions:has(a[href$="/yearbook"]) { display:grid; width:100%; grid-template-columns:repeat(auto-fit,minmax(min(100%,5rem),1fr)); }
 }
 @media (max-height:32rem) {
   .book-spine { position:static; }
@@ -1088,4 +1087,115 @@ html:has(.portrait-viewer[open]) { overflow: hidden; }
   .book-image img { max-height:15cm; background:white; }
   .book-quote blockquote,.letter-output { font-size:13pt; }
   .letter-page { break-before:page; }
+}
+
+/* Shared action sheets and progressive controls */
+.tool-icon { width:1.22rem; height:1.22rem; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; }
+a[data-enter][aria-busy=true] { cursor:progress; opacity:.65; }
+.tool-round,.tool-text { display:inline-flex; align-items:center; justify-content:center; gap:.45rem; min-width:44px; min-height:44px; padding:.5rem; border:1px solid var(--line); border-radius:50%; background:transparent; }
+.tool-text { border-radius:3rem; font-size:.92rem; padding-inline:1rem; }
+:is(.tool-round,.tool-text):hover { background:var(--fern); }
+.tool-text[aria-pressed=true],.tool-round[aria-expanded=true] { color:white; background:var(--ink); border-color:var(--ink); }
+.tool-round:disabled { opacity:.4; cursor:default; }
+html:has(:is(.action-sheet,.album-viewer)[open]) { overflow:hidden; }
+.action-sheet { width:min(28rem,94vw); max-width:100%; max-height:85dvh; padding:0 1.45rem 1rem; color:var(--ink); background:var(--paper); border:none; border-radius:1.15rem; box-shadow:0 2rem 7rem #0003; overscroll-behavior:contain; overflow-wrap:anywhere; }
+.action-sheet::backdrop { background:#10101075; backdrop-filter:blur(5px); }
+.sheet-head { position:sticky; top:0; z-index:1; background:var(--paper); display:flex; gap:.9rem; align-items:center; padding:1.15rem 0; }
+.sheet-head strong { font:500 1.32rem/1.45 var(--display); }
+.sheet-head .tool-round { margin-left:auto; }
+.action-sheet .sheet-head img { width:4.5rem; height:3.4rem; object-fit:contain; background:var(--fern); border-radius:.25rem; }
+.action-sheet .photo-tools { display:block; font-size:1rem; padding:0; }
+.action-sheet .photo-tools > *, .action-sheet > .button { border-top:1px solid var(--line); }
+.action-sheet .photo-tools > a,.action-sheet :is(.photo-position,.photo-note) summary,.directory-body .space-list .action-sheet .button,.action-sheet > a.button {
+  display:flex; align-items:center; justify-content:flex-start; gap:1rem; width:100%; min-height:3.55rem; text-decoration:none; padding:.65rem .25rem; font-size:1rem; font-weight:400; border-radius:0; text-align:left;
+}
+.action-sheet a[href*="/delete"] { color:var(--error); }
+.workspace .action-sheet .photo-tools > a,.workspace .action-sheet > a.button { border-radius:0; }
+.action-sheet summary,.add-photos summary,.setting-fold summary { list-style:none; }
+:is(.action-sheet,.setting-fold,.add-photos) summary::-webkit-details-marker { display:none; }
+.action-sheet summary::after,.setting-fold summary::after,.action-sheet > a::after {
+  content:""; width:.5rem; height:.5rem; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(45deg); margin:0 .5rem .2rem auto; flex-shrink:0; color:var(--muted);
+}
+.action-sheet > a::after { transform:rotate(-45deg); }
+.action-sheet [open] > summary::after,.setting-fold[open] > summary::after { transform:rotate(225deg); margin-bottom:0; }
+.action-sheet summary:hover,.setting-fold summary:hover { background:var(--fern); }
+.action-sheet .stack { grid-template-columns:minmax(0,1fr); margin:.4rem 0 1.2rem; }
+.action-sheet .stack > .button { width:100%; }
+.step-moves { display:flex; gap:.6rem; margin:.5rem 0 1rem; }
+.step-moves form { flex:1; }
+.step-moves .quiet-button { width:100%; background:var(--fern); text-decoration:none; }
+.setting-fold { width:100%; margin-block:1.45rem; border-block:1px solid var(--line); }
+.setting-fold summary { display:flex; align-items:center; gap:.7rem; padding-block:1rem; cursor:pointer; font-weight:500; }
+.setting-fold summary span { display:inline-flex; gap:.4rem; align-items:center; margin-left:auto; font-size:.87rem; color:var(--muted); }
+.setting-fold summary:has(span)::after { margin-left:.25rem; }
+.writing-options { margin:0; }
+.writing-options summary { font-size:.9rem; }
+.writing-options .memory-draft { border:0; padding-block:.55rem 1rem; }
+.writing-options .memory-draft label { font-size:.94rem; }
+.writing-options .memory-draft input { appearance:none; width:2.5rem; height:1.5rem; border-radius:1rem; background:var(--control); padding:.2rem; cursor:pointer; }
+.writing-options .memory-draft input::after { display:block; content:""; width:1.1rem; height:1.1rem; border-radius:100%; background:white; }
+.writing-options .memory-draft input:checked { background:var(--ink); }
+.writing-options .memory-draft input:checked::after { transform:translateX(1rem); }
+.workspace .moderation-queues { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:.28rem; background:var(--fern); border-radius:.8rem; }
+.workspace .moderation-queues .button { border-radius:.6rem; padding:.55rem .2rem; border:none; min-width:0; }
+.panel-moderation .setting-fold { margin:0; }
+.panel-moderation .setting-fold p { padding-bottom:1rem; }
+.panel-moderation .entry-list .page-actions { justify-content:flex-end; }
+.album-bar { display:flex; gap:.65rem; align-items:center; flex-wrap:wrap; margin-block:1rem; }
+.album-bar .album-counter { margin:0 auto 0 0; border:none; }
+.album-bar h2 { margin:0; }
+.album-bar .add-photos { color:white; background:var(--ink); border-color:var(--ink); }
+.album-bar .add-photos:hover { background:#40403f; }
+.album-bar ~ .managed-album { margin-top:1rem; }
+a[data-enter][aria-busy=true] { cursor:progress; opacity:.64; }
+.finder-closed { display:none; }
+.album-finder input[type=search] { border-radius:2rem; padding-left:1.1rem; }
+.managed-album:has(.action-sheet) .managed-photos { grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:1.55rem 1.2rem; margin-block:1.3rem; }
+.managed-photos > li:has(.action-sheet) { position:relative; border:0; }
+.managed-photos:has(.action-sheet) figure > a { cursor:zoom-in; overflow:hidden; border-radius:.45rem; }
+.managed-photos:has(.action-sheet) figure img { background:#e9e9e6; aspect-ratio:1.45; }
+.managed-photos:has(.action-sheet) figcaption { display:flex; align-items:center; min-height:44px; margin:.18rem 0 0; padding-right:2.85rem; }
+.managed-photos:has(.action-sheet) figcaption > span:first-child { display:flex; align-items:baseline; gap:.7rem; min-width:0; }
+.managed-photos:has(.action-sheet) [data-photo-caption] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:500 1rem/1.55 var(--display); }
+.managed-photos:has(.action-sheet) .managed-print-number { white-space:nowrap; color:var(--muted); letter-spacing:.025em; }
+.managed-photos:has(.action-sheet) .badge { position:absolute; top:.6rem; left:.6rem; padding:.16rem .65rem; color:white; background:#121212db; border:0; border-radius:2rem; pointer-events:none; }
+.managed-photos > li > .tool-round { position:absolute; bottom:0; right:0; border:none; }
+.order-pick { position:absolute; inset:0; width:100%; background:transparent; border:0; border-radius:.5rem; }
+.order-pick[aria-pressed=true] { box-shadow:0 0 0 3px var(--ink); background:#0001; }
+.order-pick[aria-pressed=true]::after { content:"✓"; position:absolute; right:.5rem; top:.5rem; width:2rem; height:2rem; color:#fff; background:#111; border-radius:50%; }
+.ordering > li > .tool-round { display:none; }
+.order-hint { position:sticky; top:0; z-index:1; padding:.72rem 1rem; background:var(--ink); color:white; font-size:.9rem; }
+.album-viewer { width:100vw; height:100dvh; max-width:none; max-height:none; border:0; background:#101010; color:white; padding:1rem; }
+.album-viewer[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; gap:.6rem; }
+.album-viewer > button { justify-self:end; }
+.album-viewer > img { width:100%; height:100%; object-fit:contain; min-height:0; touch-action:pan-y pinch-zoom; }
+.album-viewer .tool-round { border-color:#fff7; }
+.album-viewer .tool-round:hover { background:#fff2; }
+.album-viewer :focus-visible { outline-color:white; }
+.viewer-note { text-align:center; }
+.viewer-turns { display:flex; align-items:center; gap:.8rem; width:min(100%,42rem); margin:auto; padding-bottom:env(safe-area-inset-bottom); }
+.viewer-turns p { flex:1; text-align:center; font-size:.95rem; overflow-wrap:anywhere; max-height:20dvh; overflow:auto; }
+@media(max-width:40rem) {
+  .workspace:has(.workspace-head:not(.workspace-cover)) .workspace-path { padding-block:.25rem; }
+  .workspace-head:not(.workspace-cover) { gap:.6rem; padding:.25rem 0 .8rem; }
+  .workspace-head:not(.workspace-cover) h1 { font-size:1.5rem; }
+  .workspace-head:not(.workspace-cover) .workspace-meta { margin-top:.2rem; }
+  .workspace-head:not(.workspace-cover) .page-actions a.button { width:44px; height:44px; font-size:0; gap:0; padding:0; border-radius:50%; }
+  .workspace-head:not(.workspace-cover) .page-actions svg { width:1.2rem; height:1.2rem; }
+  .album-bar { gap:.35rem; margin:0; }
+  .album-bar .tool-text { padding-inline:.7rem; gap:.25rem; }
+  .album-bar h2 { font-size:1.3rem; }
+  .album-bar .album-counter [data-album-count-label] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .album-bar .album-counter .print-number { font-size:.88rem; letter-spacing:0; }
+  .album-bar .add-photos { font-size:0; gap:0; padding:0; }
+  .action-sheet { width:100%; margin:auto 0 0; padding:0 1.15rem calc(1rem + env(safe-area-inset-bottom)); border-radius:1.25rem 1.25rem 0 0; }
+  .managed-album:has(.action-sheet) .managed-photos { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem; }
+  .managed-photos:has(.action-sheet) .managed-print-number:has(+ [data-photo-caption]:not(:empty)) { display:none; }
+  .managed-photos:has(.action-sheet) .badge { font-size:.72rem; top:.35rem; left:.35rem; }
+  .managed-photos:has(.action-sheet) figcaption { padding-right:2.45rem; }
+  .workspace .moderation-queues .button { font-size:.81rem; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .action-sheet[open] { animation:sheet-in .2s ease-out; }
+  @keyframes sheet-in { from { transform:translateY(1.75rem); opacity:.2; } }
 }

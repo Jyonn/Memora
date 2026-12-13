@@ -101,6 +101,7 @@ if (directory) {
     review.hidden=count<2||!content.querySelector(".dashboard-queue");
     search.hidden=count<3&&review.hidden;
     actions.hidden=content.hidden=false;
+    document.dispatchEvent(new Event("memora-directory-ready"));
   }
   async function load() {
     clear();

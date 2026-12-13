@@ -39,7 +39,7 @@ const invitationHelp = '<details class="invitation-help"><summary>收到邀请�
 const noBackupNotice = "念归不提供自动备份。服务器故障可能导致资料永久丢失，请保留原件，定期从「导出与删除」下载空间备份。";
 const archiveRetention = policy => policy?.backupDays===0 ? noBackupNotice : policy ? '此前的加密备份最多保留 <strong>'+h(policy.backupDays)+' 天</strong>。' : '此前的加密备份按其保留规则清理。';
 
-export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice, holding} = {}) {
+export function layout(title, body, {email, index = false, home = false, support, reading, invited, bundles, pilot, rehearsal, recheck, publicShare, sharedDevice, holding, entryApi} = {}) {
   const asset = path => path+(bundles?.[path] ? "?v="+bundles[path].version : "");
   const navigation = holding ? '<a href="/example/">看看示例</a><a href="/privacy/">隐私与使用</a>' : invited ? '<a href="/privacy">隐私与使用</a>' : reading ? link("#remember","点灯与留言","small outline") :
     (home?invitationHelp:"")+'<a href="'+(email?"/spaces":"/login")+'">我的空间'+(home?icon("arrow"):"")+'</a>'+(home?"":link(email?"/spaces/new":"/login?next=create","创建空间","small outline","arrow"));
@@ -50,7 +50,7 @@ export function layout(title, body, {email, index = false, home = false, support
     publicShare ? '<link rel="canonical" href="'+h(publicShare.address)+'"><meta property="og:type" content="website"><meta property="og:title" content="'+h(publicShare.title)+'">'+
     '<meta property="og:url" content="'+h(publicShare.address)+'"><meta property="og:description" content="'+description+'">' : "";
   const environment = rehearsal ? "私有验收 · 请勿使用真实资料 · 数据不会保留" : pilot ? "封闭试用 · 空间仅向受邀亲友开放" : "";
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="'+(home?"#151515":"#fafaf8")+'"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="'+(home?"#151515":"#fafaf8")+'"><meta name="robots" content="'+(index?"index, follow":"noindex, nofollow")+'"><meta name="description" content="'+description+'">'+shareMetadata+'<title>'+h(title)+'</title><link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="'+asset("/styles.css")+'"><script src="'+asset("/app.js")+'" defer></script></head><body'+(entryApi?' data-entry-api="'+h(entryApi)+'"':'')+' class="'+(home ? "home" : "inside")+'"><a class="skip" href="#main">跳到主要内容</a><header class="site-header"><div class="shell top">'+brand+'<nav aria-label="主导航">'+navigation+'</nav></div></header><main id="main" tabindex="-1"'+(recheck?' data-history-recheck="'+h(recheck)+'"':"")+'>'+(environment?'<div class="pilot-note"><p class="shell">'+environment+'</p></div>':"")+body+'</main>'+
     (recheck?'<p class="shell history-check" hidden data-history-message role="status">正在重新确认访问权限。</p>':"")+'<footer class="site-footer"><div class="shell footer-inner">'+brand+'<p>把想念，也把日常，好好留下。</p><nav aria-label="页脚"><a href="/privacy">隐私与使用</a>'+(sharedDevice?'<a href="/shared-device">离开共享设备</a>':'')+(support?'<a href="mailto:'+h(support)+'">联系念归</a>':'')+'</nav></div></footer></body></html>';
 }
 
@@ -181,14 +181,14 @@ function authFolio(title,intro,content) {
     '<figure class="auth-print"><div class="print-image"><img src="/assets/archive-table.webp" alt="" width="540" height="360"></div><figcaption><span>晚饭的时候 · 虚构示例</span><span class="print-number" aria-hidden="true">MEMORA / 01</span></figcaption></figure></div>';
 }
 
-export function pagesStart(api) {
+export function pagesStart(api,friendenOnly=false) {
   const feedback = '<p class="notice error" role="alert" tabindex="-1" hidden data-start-error></p><p class="quiet" role="status" data-start-status></p>';
   return authFolio("为想念留个地方","受邀亲友凭链接访问，无需登录。",
     '<div data-pages-start data-api="'+h(api)+'">'+feedback+
-    '<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>'+
+    (friendenOnly?"":'<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>')+
     '<div class="auth-choice" hidden data-start-frienden>'+link(api+"/auth/frienden/web","使用友间登录","outline","arrow")+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>'+
-    '<form class="stack" hidden data-step="code">'+input("六位验证码","code","","inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required")+button("登入念归","primary")+
-    '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
+    (friendenOnly?"":'<form class="stack" hidden data-step="code">'+input("六位验证码","code","","inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required")+button("登入念归","primary")+
+    '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>')+
     '<div class="stack" hidden data-step="ready">'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
     '<form class="stack creation-form" autocomplete="off" hidden data-step="create">'+nameField({})+
@@ -201,7 +201,7 @@ export function pagesStart(api) {
     '<button class="button outline" type="button" data-use-draft>改用已保存的草稿</button></details>'+
     creationExtras({},'<button class="button outline" type="button" data-save-draft>保存私人草稿</button>')+
     '</form>'+
-    '<p class="form-help" data-start-fallback>'+link(api+"/login","改用备用登录页","quiet-button")+'</p></div>');
+    '<button type="button" class="button outline" hidden data-retry-entry>重新连接</button></div>');
 }
 
 export function friendenLogin(next) {
@@ -458,15 +458,15 @@ function photoList(photos, base, manage, preview, {fromSheet=false}={}) {
         button("保存位置","outline"),'class="stack"')+'</details>':"";
     return '<li id="photo-'+p.id+'"'+(manage?' tabindex="-1"':"")+'><figure><a '+(manage?'':'id="print-'+p.id+'" ')+'href="'+(preview||base)+'/album/'+p.id+(fromSheet?'?from=album':'')+'"'+
     (description?' aria-label="'+h(name)+'" aria-describedby="picture-'+p.id+'"':"")+'><img src="'+(p.asset?"/assets/"+p.asset:base+'/photo/'+p.id+(p.preview?'?size=preview':''))+'" alt="'+h(description || name)+'" loading="lazy" decoding="async"></a>'+
-    (p.caption||manage?'<figcaption>'+(manage?'<span><span class="print-number managed-print-number" data-photo-position="'+position+'">第 '+position+' 张</span><span data-photo-caption>'+h(p.caption||"没有说明")+'</span></span>':h(p.caption))+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
+    (p.caption||manage?'<figcaption>'+(manage?'<span><span class="print-number managed-print-number" data-photo-position="'+position+'">第 '+position+' 张</span><span data-photo-caption>'+h(p.caption)+'</span></span>':h(p.caption))+(manage&&p.cover?'<span class="badge">封面</span>':"")+'</figcaption>':"")+'</figure>'+
     (description?'<span id="picture-'+p.id+'" hidden>'+h(description)+'</span>':"")+
-    (manage ? '<div class="photo-tools">'+
+    (manage ? '<div class="photo-tools" data-full="'+base+'/photo/'+p.id+'">'+
       '<details class="photo-note"'+(draft?' open':"")+'><summary>编辑说明与描述</summary>'+
       (draft?.conflict?'<div class="saved-copy photo-saved"><p><strong>目前已保存</strong></p><dl><dt>照片说明</dt><dd>'+h(p.caption||"未填写")+'</dd><dt>画面描述</dt><dd>'+h(p.description||"未填写")+'</dd></dl></div>':"")+
       form(manage.base+'/photos/'+p.id+'/caption',hidden("text_proof",draft?.textProof??p.textProof)+
-        input("照片说明 · 可选","caption",draft?.caption??p.caption,'maxlength="120"',"例如：搬来新家那天。会显示在照片下方。")+
-        area("画面描述 · 可选","description",draft?.description??p.description,'maxlength="220" rows="2"',"例如：三位家人坐在窗边，桌上摆着一壶茶。用于朗读，也可在大图页展开。")+
-        button(draft?.conflict?"以我的版本保存":"保存照片文字","outline"),'class="stack"')+'</details>'+
+        input("照片说明 · 可选","caption",draft?.caption??p.caption,'maxlength="120" placeholder="例如：搬来新家那天"')+
+        area("画面描述 · 可选","description",draft?.description??p.description,'maxlength="220" rows="2" placeholder="供朗读和大图查看"')+
+        button(draft?.conflict?"以我的版本保存":"保存照片文字","primary"),'class="stack"')+'</details>'+
       move(p,photos[i-1],true)+move(p,photos[i+1],false)+(!p.cover?link(manage.base+'/photos/'+p.id+'/cover',"预览设为封面","quiet-button"):"")+
       link(manage.base+'/photos/'+p.id+'/delete',"移除照片","quiet-button")+reorder+'</div>' : "")+'</li>';
   }).join("")+'</ul>';
@@ -692,7 +692,7 @@ function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTick
       link(base+'/invites/'+i.id+'/revoke',"撤销这条邀请","quiet-button")+'</div></li>').join("")+'</ul>':'<p class="quiet">没有有效邀请。</p>')+'</div>'+
     (expiredInvites.length?'<details class="manage-fold"><summary>最近到期的邀请</summary><p class="quiet">展示最近 30 天内到期的最多 20 条邀请。续发会保留备注，但旧链接不会恢复。</p><ul class="invite-list">'+expiredInvites.map(i=>
       '<li><span><strong>'+h(i.label||"未命名邀请")+'</strong><small class="quiet">到期于 '+preciseDate(i.expires)+'</small></span>'+link(base+'/invites/'+i.id+'/renew',"续发邀请","outline")+'</li>').join("")+'</ul></details>':"")+
-    '<div class="subsection"><h3>空间可见范围</h3>'+scope+'</div>'+
+    '<details class="setting-fold"><summary>空间可见范围<span>'+icon(publicAddress?"globe":"lock")+(publicAddress?"公开":"私密")+'</span></summary>'+scope+'</details>'+
     (invites.length || s.visibility==="public"?'<div class="subsection"><h3>停止访客访问</h3><p>如果链接被误转，可一次撤销所有邀请；如果空间是公开的，也会同时改为私密。</p>'+link(base+'/visitors/close',"核对并停止访客访问","outline")+'</div>':"");
 }
 
@@ -772,14 +772,14 @@ function workspaceModeration({mode,current,pages,approved,pending,hidden:paused,
     '<p class="quiet">'+(isPending?"目前没有待审核的回忆。":isHidden?"目前没有暂停展示的回忆。":"还没有已展示的回忆。")+'</p>';
   const audience = scope==="public" ? "这是公开空间。通过后，任何人都能看到这段回忆，也可能被搜索引擎收录。" :
     scope==="restricted" ? "空间目前暂停分享，只有负责人可进入。" : "这是私密空间。通过后，只有目前有权访问这个空间的亲友和家属管理者能看到。";
-  const tabs = [["pending","待审核",pending],["published","已展示的回忆",approved],["hidden","暂停展示",paused]].map(([key,label,total])=>
+  const tabs = [["pending","待审核",pending],["published","已展示",approved],["hidden","暂停展示",paused]].map(([key,label,total])=>
     '<a class="button outline" href="'+moderationLink(base,key)+'"'+(mode===key?' aria-current="page"':"")+'>'+label+' · '+total+'</a>').join("");
   const pagesNav = pages>1?'<nav class="page-actions receipt-pagination" aria-label="审核列表翻页">'+
     (current>1?link(moderationLink(base,mode,current-1),"上一页","outline","back"):"")+'<span class="quiet">第 '+current+' / '+pages+' 页</span>'+
     (current<pages?link(moderationLink(base,mode,current+1),"下一页","outline","arrow"):"")+'</nav>':"";
   const hint = isHidden?"这些回忆不在纪念页上展示。原作者可以查看自己的回忆，家属可以核对后恢复展示。":audience;
-  return '<p>访客的回忆只有经过家人确认才会展示。</p><p class="quiet">'+hint+'</p><nav class="page-actions moderation-queues" aria-label="回忆审核列表">'+tabs+'</nav>'+
-    '<h3>'+(isPending?"等待审核的回忆":isHidden?"暂停展示的回忆":"已经展示的回忆")+'</h3>'+list+pagesNav;
+  return '<nav class="page-actions moderation-queues" aria-label="回忆审核列表">'+tabs+'</nav>'+
+    '<details class="setting-fold"><summary>展示范围</summary><p class="quiet">'+hint+'</p></details>'+list+pagesNav;
 }
 
 export function confirmMemoryVisibility(s,item,{operation,mode,page:current,expires,proof,message,scope}) {
@@ -853,8 +853,8 @@ export function manage(s, options) {
       '<details class="photo-upload-help"><summary>照片格式与上传限制</summary><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       '<p id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p></details>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?'<section class="managed-album" aria-labelledby="managed-album-title"><h3 id="managed-album-title">已入册的照片</h3>'+
-      (photos.length>1?'<p class="quiet">排序不改变封面。</p>'+
+      (photos.length?'<section class="managed-album" aria-label="已入册的照片">'+
+      (photos.length>1?
         '<div class="album-finder" data-album-finder hidden><label class="field"><span>查找已入册的照片</span><input type="search" autocomplete="off" placeholder="说明、画面描述或序号"></label>'+
         '<p class="quiet" data-album-matches role="status"></p></div>':"")+
       photoList(photos,memorial,{base,photoDraft,orderProof})+'</section>':''),

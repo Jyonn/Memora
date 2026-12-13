@@ -253,6 +253,15 @@ test("Frienden-only entry can sign in but cannot issue, redeem, or unlink via em
   assert.match(login,/使用友间登录/);
   assert.doesNotMatch(login,/验证码|login\/send/);
   assert.equal((await (await visit("/api/v1/session")).json()).friendenOnly,true);
+  assert.equal((await visit("/api/v1/frienden")).status,405);
+  const direct=await visit("/api/v1/frienden",{next:"create",mode:"link",return:"https://untrusted.example/"});
+  assert.equal(direct.status,200);
+  const auth=new URL((await direct.json()).authorize);
+  assert.equal(auth.origin+auth.pathname,"https://frienden.example.org/oauth/authorize");
+  assert.equal(auth.searchParams.get("code_challenge_method"),"S256");
+  assert.equal(auth.searchParams.get("redirect_uri"),origin+"/auth/frienden/callback");
+  const denied=await visit("/auth/frienden/callback?error=access_denied&state="+auth.searchParams.get("state"));
+  assert.match(await denied.text(),/未完成授权/);
   for (const path of ["/login/send","/login/verify"]) {
     const data={email:"example@example.org",code:"123456"};
     assert.equal((await visit(path,data)).headers.get("location"),"/login");
@@ -262,6 +271,7 @@ test("Frienden-only entry can sign in but cannot issue, redeem, or unlink via em
   const state=new URL(start.match(/data-frienden-continue href="([^"]+)"/)[1].replaceAll("&amp;","&")).searchParams.get("state");
   const reply=await visit("/auth/frienden/callback?code=test_authorization_code&state="+state);
   assert.equal(reply.headers.get("location"),webOrigin+"/start/?next=create");
+  assert.deepEqual(await (await visit("/api/v1/frienden",{next:"create"})).json(),{authenticated:true});
   assert.equal((await (await visit("/api/v1/session")).json()).authenticated,true);
   assert.equal((await (await visit("/api/v1/spaces/new")).json()).noBackup,true);
   assert.match(await (await visit("/spaces/new")).text(),/永久丢失/);
