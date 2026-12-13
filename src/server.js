@@ -39,7 +39,7 @@ const assets = {
   "/assets/evening-lamp.webp": ["assets/evening-lamp.webp", "image/webp"],
 };
 const feedback = {
-  saved:"修改已保存。", made:"私密空间已创建。准备好以后，再邀请亲友。",
+  saved:"修改已保存。", made:"私密空间已创建。",
   revoked:"邀请已撤销，使用过这条邀请的访客也无法再用它进入。",
   visitorsClosed:"已停止访客访问。空间现在是私密的，原有邀请均已失效。",
   access:"访问设置已更新。", deleted:"纪念空间已删除，页面和邀请已立即失效。", photo:"照片已添加。",

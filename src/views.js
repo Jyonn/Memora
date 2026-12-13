@@ -67,21 +67,21 @@ export function home({email,holding} = {}) {
   return '<section class="archive" aria-labelledby="hero-title">'+
     '<div class="main-print"><img src="/assets/zhou-portrait.webp" srcset="/assets/zhou-portrait-small.webp 720w, /assets/zhou-portrait.webp 1440w" sizes="100vw" alt="'+h(exampleCover.description)+'" width="1440" height="960" fetchpriority="high"></div>'+
     '<div class="archive-copy"><span class="dedication" lang="en">In loving memory</span>'+
-    '<h1 id="hero-title">给想念，<br>留个地方。</h1><p>为逝去的家人留下一本纪念册，<br>和亲友一起，记住那些平常的日子。</p><div class="hero-actions">'+
+    '<h1 id="hero-title">给想念，<br>留个地方。</h1><div class="hero-actions">'+
     (holding?link("/example","看看虚构示例","primary","arrow")+link("/privacy/","了解隐私设计","quiet-button"):
       link(create,"创建纪念空间","primary","arrow")+'<a class="sample-link" href="/example">'+icon("book")+'看看虚构示例</a>')+
     '</div>'+(holding?'<p class="opening-note"><strong>念归正在准备开放</strong><br>目前仅提供虚构示例，暂不接收真实姓名、照片或回忆。</p>':
-      '<span class="privacy-line">'+icon("lock")+'默认私密，谁能看见由你决定。</span>')+'</div>'+
+      '<span class="privacy-line">'+icon("lock")+'默认私密</span>')+'</div>'+
     '<div class="archive-foot"><a class="discover" href="#about">'+icon("arrow")+'了解念归</a>'+
     '<div class="plate-picker"><a class="plate-caption" href="/example" aria-live="polite" aria-atomic="true"><span>周静宜</span><small>虚构示例</small></a>'+
     '<div class="negatives" role="group" aria-label="翻阅示例照片" hidden>'+selector+'</div></div></div></section>'+
     '<section class="shell first-page" id="about" aria-labelledby="about-title"><figure><img loading="lazy" src="/assets/archive-table.webp" alt="三代人围坐在窗边吃饭。" width="540" height="360">'+
     '<figcaption>「饿不饿？锅里还有呢。」<a href="/example#story">读外婆的故事'+icon("arrow")+'</a></figcaption></figure>'+
-    '<div><h2 id="about-title">从一个名字开始。</h2><p>一张旧照，一句常挂在嘴边的话。想起什么，就记下一点。不必一次写完。</p>'+
+    '<div><h2 id="about-title">从一个名字开始。</h2>'+
     (holding?link("/privacy/","了解开放前的隐私安排","outline","arrow"):
-    '<details><summary>还没整理好照片，也能开始吗？</summary><p>可以。只写名字或称呼就能创建纪念空间，照片、年份和故事都能以后再添。</p></details>'+
-    '<details><summary>谁能看见这些回忆？</summary><p>新空间默认私密。拿到有效邀请链接的人都能访问，包括收到转发的人。你可以撤销邀请。<a href="/privacy">了解隐私与使用</a></p></details>'+
-    '<details><summary>亲友能一起参与吗？</summary><p>亲友通过邀请链接就能来看照片、点灯、写下回忆，不需要注册。留言经审核后才会展示。<a href="/example#remember">看看点灯与留言</a></p></details>'+
+    '<details><summary>需要准备什么？</summary><p>名字或称呼就够了。照片和故事可以后补。</p></details>'+
+    '<details><summary>谁能看到？</summary><p>默认私密。持有有效链接的人都能访问，包括收到转发的人。邀请可撤销。<a href="/privacy">隐私与使用</a></p></details>'+
+    '<details><summary>亲友如何参与？</summary><p>凭邀请免注册访问，留言审核后展示。<a href="/example#remember">看看点灯与留言</a></p></details>'+
     link(create,"开始创建","primary","arrow"))+'</div></section>'+
     (holding?"":annualLink("/example/yearbook",true));
 }
@@ -89,8 +89,8 @@ export function home({email,holding} = {}) {
 function annualLink(path,sample=false) {
   return '<a href="'+path+'" class="annual-link">'+
     '<img src="/assets/winter-lake.webp" alt="" loading="lazy" width="1536" height="1024">'+
-    '<span><i lang="en">A year in memory</i><strong>岁末年册</strong><span>'+
-    (sample?"翻阅周静宜的年册 · 虚构示例":"重温这一年的照片和回忆，给思念的人写封信。")+'</span></span>'+icon("arrow")+'</a>';
+    '<span><i lang="en">A year in memory</i><strong>岁末年册</strong>'+
+    (sample?"<span>周静宜 · 虚构示例</span>":"")+'</span>'+icon("arrow")+'</a>';
 }
 
 export function yearbook(s,{year,earliest,latest,photos,memories,example,volume,volumes}) {
@@ -101,7 +101,7 @@ export function yearbook(s,{year,earliest,latest,photos,memories,example,volume,
   const months=Array.from(new Set(entries.map(entry=>monthOf(entry.created))));
   const firstDate=entries.length?local.format(entries[0].created):"";
   const lastDate=entries.length?local.format(entries.at(-1).created):"";
-  const span=firstDate===lastDate?firstDate:"从 "+firstDate+" 到 "+lastDate;
+  const span=firstDate===lastDate?firstDate:firstDate+" 至 "+lastDate;
   const number=n=>String(n).padStart(2,"0");
   const yearNav=[];
   for (let y=latest;y>=earliest;y--) yearNav.push('<a href="'+base+'/yearbook?year='+y+'"'+(y===year?' aria-current="page"':'')+'>'+y+' 年</a>');
@@ -124,30 +124,30 @@ export function yearbook(s,{year,earliest,latest,photos,memories,example,volume,
     '<ol>'+entries.map((entry,i)=>monthOf(entry.created)===month?leaf(entry,i):"").join("")+'</ol></section>').join("");
   return '<article class="yearbook" data-yearbook><div class="shell book-tools">'+back+
     (yearNav.length>1?'<details class="choose-year"><summary>'+year+' 年 · 切换年份</summary><nav aria-label="选择年份">'+yearNav.join("")+'</nav></details>':"")+
-    '<span>'+icon("lock")+(example?"虚构年册示例":"仅空间负责人可见")+'</span></div>'+
+    '<span>'+(example?"虚构年册示例":icon("lock")+"仅负责人可见")+'</span></div>'+
     '<header class="book-jacket"><img src="/assets/winter-lake.webp" width="1536" height="1024" fetchpriority="high" alt="">'+
     '<div class="shell"><span class="book-date">'+year+'<i lang="en">A year in memory</i></span>'+
     '<h1>岁末年册</h1><p>致 '+h(s.name)+'</p>'+
     '<div class="page-actions">'+link(entries.length?"#pages":"#letter",entries.length?"翻开年册":"写一封信","primary","arrow")+
     (entries.length?'<a class="letter-link" href="#letter">写一封信</a>':'')+'</div></div></header>'+
     '<div class="book-body shell"><div class="book-intro" id="pages">'+
-    (entries.length?'<div><h2>这一年，关于你。</h2><p>'+span+'，这一卷留下了<br>'+[photos.length?photos.length+" 张照片":"",memories.length?memories.length+" 段回忆":""].filter(Boolean).join("、")+'。</p></div>'+
-      '<p class="quiet">按照片入册和回忆写下的月份排列，以北京时间为准。只收录仍在相册的照片和当前已展示的回忆。</p>':
-      '<div><h2>还没有收录的篇章。</h2><p>这一年没有入册的照片或已展示的回忆。也可以只写一封信。</p></div>'+
+    (entries.length?'<div class="book-range"><h2>'+span+'</h2><p>'+[photos.length?photos.length+" 张照片":"",memories.length?memories.length+" 段回忆":""].filter(Boolean).join(" · ")+'</p></div>'+
+      '<details><summary>收录规则</summary><p class="quiet">按入册和写下的时间排列（北京时间）。仅收录现有照片和已展示的回忆。</p></details>':
+      '<h2>这一年还没有收录内容</h2>'+
       '<div class="page-actions">'+(year===latest?link(base+"/edit?section=photos","添加照片","outline","photo"):"")+link("/m/"+s.id,"回到纪念空间","quiet-button")+'</div>')+
     '</div>'+paging+
     (entries.length?'<nav class="book-spine" aria-label="年册月份">'+months.map(month=>'<a href="#month-'+month+'">'+month+' 月</a>').join("")+
       '<a href="#letter">书信</a><button type="button" hidden data-curate aria-pressed="false">挑选内容</button>'+
       '<button type="button" hidden data-bulk>清空选择</button></nav>':"")+
     chapters+
-    '<section class="letter-page" id="letter"><span class="eyebrow">岁末手记</span><h2>给你的一封信</h2>'+
-    '<div class="letter-compose" hidden><p class="quiet" id="letter-help">信件只在当前页面，离开后不保留。不会上传或发布到纪念空间。</p>'+
-    '<div class="letter-prompts"><span>从一句话开始</span>'+["今年，我最想告诉你的是","有一天，我忽然想起","你教我的那件事"].map(prompt=>'<button type="button" data-prompt>'+prompt+'</button>').join("")+'</div>'+
-    '<label class="field"><span>信的正文</span><textarea rows="7" maxlength="4000" autocomplete="off" spellcheck="false" aria-describedby="letter-help" placeholder="见字如面。"></textarea></label>'+
+    '<section class="letter-page" id="letter"><h2>给你的一封信</h2>'+
+    '<div class="letter-compose" hidden><p class="quiet" id="letter-help">不上传，离开本页后不保留。</p>'+
+    '<details class="letter-prompts"><summary>选一句开头</summary>'+["今年，我最想告诉你的是","有一天，我忽然想起","你教我的那件事"].map(prompt=>'<button type="button" data-prompt>'+prompt+'</button>').join("")+'</details>'+
+    '<label class="field"><textarea aria-label="信的正文" rows="7" maxlength="4000" autocomplete="off" spellcheck="false" aria-describedby="letter-help" placeholder="见字如面。"></textarea></label>'+
     '<div class="letter-tools"><span class="quiet" data-length></span><button type="button" class="button outline" data-letter-save>下载信件文本</button></div></div>'+
     '<p class="letter-output"></p><noscript>启用浏览器脚本后可以在这里写信、挑选内容。也可以直接使用浏览器打印年册。</noscript></section>'+
     '<section class="book-finish" hidden><h2>留一份纸本</h2><p data-book-count role="status"></p>'+
-    '<p class="quiet">只打印本卷中选中的内容和写好的信。可在系统打印窗口选择另存为 PDF。文件不受空间权限保护，请妥善保存。</p>'+
+    '<p class="quiet">仅打印本卷所选内容。导出的文件不受空间权限保护。</p>'+
     '<div class="page-actions"><button class="button primary" type="button" data-print>打印或存为 PDF</button>'+
     '<button class="button outline" type="button" data-review-book>预览纸本</button>'+
     '<a href="#pages" class="text-link">回到卷首</a></div><p role="alert" hidden data-book-error></p></section>'+
@@ -183,13 +183,13 @@ function authFolio(title,intro,content) {
 
 export function pagesStart(api) {
   const feedback = '<p class="notice error" role="alert" tabindex="-1" hidden data-start-error></p><p class="quiet" role="status" data-start-status></p>';
-  return authFolio("为想念留个地方","登录后即可创建私密纪念空间。受邀亲友凭链接就能访问。",
+  return authFolio("为想念留个地方","受邀亲友凭链接访问，无需登录。",
     '<div data-pages-start data-api="'+h(api)+'">'+feedback+
     '<form class="stack" hidden data-step="email">'+input("邮箱地址","email","","type=\"email\" required maxlength=\"254\" autocomplete=\"email\"")+button("发送登录验证码","primary","arrow")+'</form>'+
     '<div class="auth-choice" hidden data-start-frienden>'+link(api+"/auth/frienden/web","使用友间登录","outline","arrow")+'<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p></div>'+
     '<form class="stack" hidden data-step="code">'+input("六位验证码","code","","inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required")+button("登入念归","primary")+
     '<div class="page-actions"><button type="button" class="button outline" data-resend>重新发送</button><button type="button" class="button quiet-button" data-change>更换邮箱</button></div></form>'+
-    '<div class="stack" hidden data-step="ready"><p>你已登录。可以直接打开「我的纪念空间」，或先创建一个仅自己可见的空间。</p>'+
+    '<div class="stack" hidden data-step="ready">'+
     '<div class="page-actions">'+link("/spaces/","我的纪念空间","outline")+'<button type="button" class="button primary" data-new-space>创建纪念空间</button></div></div>'+
     '<form class="stack creation-form" autocomplete="off" hidden data-step="create">'+nameField({})+
     '<p class="quiet" hidden data-no-backup>'+noBackupNotice+'</p>'+
@@ -205,7 +205,7 @@ export function pagesStart(api) {
 }
 
 export function friendenLogin(next) {
-  return authFolio(next?"为想念留个地方":"欢迎回到念归","使用友间账号创建和管理纪念空间。受邀亲友凭链接就能访问。",
+  return authFolio(next?"为想念留个地方":"欢迎回到念归","受邀亲友凭链接访问，无需登录。",
     form("/auth/frienden/start",hidden("next",next?"create":"")+button("使用友间登录","primary","arrow"),'class="stack"')+
     '<p class="quiet">念归只申请你的已验证邮箱，不会读取聊天或通讯录。</p>');
 }
@@ -221,18 +221,18 @@ export function friendenContinue(address,back) {
     '<div class="page-actions"><a class="button primary" data-frienden-continue href="'+h(address)+'">继续到友间</a>'+link(h(back),"返回念归","outline")+'</div>',"narrow auth-page");
 }
 
-function familyDirectory(description,content) {
+function familyDirectory(content) {
   return '<div class="shell dashboard family-edition"><header class="directory-masthead">'+
     '<img class="still-life" src="/assets/windowsill-small.webp" alt="" width="720" height="480">'+
     '<div><span class="directory-imprint" aria-hidden="true">Family archive</span>'+
-    '<h1>我的纪念空间</h1><p>'+description+'</p></div></header><div class="directory-body">'+content+'</div></div>';
+    '<h1>我的纪念空间</h1></div></header><div class="directory-body">'+content+'</div></div>';
 }
 
 const reviewFilter='<button type="button" class="review-filter" aria-pressed="false" hidden data-review-filter>'+icon("moderation")+'只看待审核</button>';
 
 
 export function pagesDirectory(api) {
-  return familyDirectory("这里是你负责或协管的空间。可以按名字或年份查找。",
+  return familyDirectory(
     '<div data-pages-directory data-api="'+h(api)+'">'+
     '<p class="notice error" role="alert" tabindex="-1" hidden data-directory-error></p><p class="quiet" role="status" data-directory-status></p>'+
     '<div class="page-actions" hidden data-directory-actions>'+reviewFilter+link("/start/?next=create","创建空间","primary","plus")+
@@ -248,7 +248,7 @@ export function pagesStory(api) {
     '<div data-pages-story data-api="'+h(api)+'"><p class="quiet" role="status" data-story-status>正在核对管理权限。</p>'+
     '<p class="notice error" role="alert" tabindex="-1" hidden data-story-error></p>'+
     '<form method="post" class="stack" hidden><p class="quiet" data-story-audience></p>'+fields({})+
-    '<p class="quiet" data-draft-explanation>只想先留一份文字，可以另存私人草稿。更新纪念页正文不会覆盖这份草稿。</p>'+
+    '<p class="quiet" data-draft-explanation>私人草稿仅自己可见，更新正文不会覆盖草稿。</p>'+
     '<details class="saved-copy" hidden data-story-conflict><summary>核对服务器已保存的版本</summary><dl><dt>名字</dt><dd data-current="name"></dd><dt>年份</dt><dd data-current="years"></dd><dt>故事</dt><dd data-current="story"></dd></dl>'+
     '<div class="page-actions"><button class="button outline" type="button" data-use-current>改用已保存的版本</button><label><input type="checkbox" data-confirm-version> 我已核对，使用我的版本</label></div></details>'+
     '<details class="saved-copy" hidden data-story-draft-comparison><summary>核对私人草稿</summary><dl><dt>名字</dt><dd data-draft-name></dd><dt>年份</dt><dd data-draft-years></dd><dt>故事</dt><dd data-draft-story></dd></dl>'+
@@ -259,14 +259,14 @@ export function pagesStory(api) {
 }
 
 export function pagesSharing(api) {
-  return page("亲友邀请","邀请亲友","生成邀请不会将空间设为公开。拿到有效链接的人无需注册，即使链接是别人转发的，也能打开。请只发给信任的亲友。",
+  return page("亲友邀请","邀请亲友","生成邀请不会将空间设为公开。免注册，即使链接是别人转发的也能打开。",
     '<div data-pages-sharing data-api="'+h(api)+'"><p class="quiet" role="status" data-invite-progress></p><p class="notice error" role="alert" tabindex="-1" hidden data-invite-problem></p>'+
     '<button class="button outline" type="button" hidden data-recheck-invites>重新核对邀请</button>'+
     '<section hidden data-share-space><h2 data-share-name></h2><section class="sharing-review" aria-labelledby="sharing-review-title">'+
     '<h3 id="sharing-review-title">发出之前，先看看</h3><p class="quiet" data-sharing-audience></p>'+
     '<p class="quiet" hidden data-public-hint>撤销邀请不会关闭公开地址；如需一起关闭，请用「核对并停止访客访问」。</p>'+
     '<div class="page-actions"><a class="button outline" target="_blank" rel="noopener noreferrer" data-sharing-preview>预览亲友看到的页面（新标签页）'+icon("arrow")+'</a></div>'+
-    '<p class="quiet">预览不生成邀请。回来后，已填写的备注和有效期仍在。</p></section>'+
+    '<p class="quiet">预览不会生成邀请。</p></section>'+
     '<div class="sharing-stop" hidden data-sharing-stop><p class="quiet">如果链接被误转，可以一次撤销所有邀请；公开地址也会一起关闭。下一步先核对，不会立即停止访问。</p><a class="text-link" data-stop-visitors>核对并停止访客访问</a></div>'+
     '<section class="invite-result share-ready" hidden data-share-result><h3 tabindex="-1">可发给亲友的邀请</h3><p class="quiet" data-share-expiry></p>'+
     '<label class="field"><span>邀请链接</span><input readonly spellcheck="false" autocomplete="off" id="pages-share-address"></label><div class="page-actions" data-share-tools>'+
@@ -300,8 +300,8 @@ export function login({email, phase, next, error, sent, development, rehearsal, 
 
 export function dashboard(items, email, message, incoming = [], frienden, {shared=[],requests=[]} = {}) {
   const filter = items.length+shared.length>=2 ? '<section class="space-search" hidden data-space-search aria-label="查找空间">'+
-    '<label class="field"><span>查找空间</span><input type="search" maxlength="80" placeholder="输入名字或年份" aria-describedby="space-search-help" autocomplete="off"></label>'+
-    '<p class="quiet" id="space-search-help">只查找你负责或协管的空间。</p><p role="status" class="quiet" data-space-search-status></p></section>' : '';
+    '<label class="field"><span>查找空间</span><input type="search" maxlength="80" placeholder="输入名字或年份" autocomplete="off"></label>'+
+    '<p role="status" class="quiet" data-space-search-status></p></section>' : '';
   function manageLink(s,shared=false) {
     const edit="/spaces/"+s.id+"/edit";
     const action=(path,title,style)=>'<a class="button '+style+'" href="'+path+'" aria-label="'+title+'：'+h(s.name)+'">'+title+'</a>';
@@ -309,7 +309,7 @@ export function dashboard(items, email, message, incoming = [], frienden, {share
       action(edit+"?section=photos","整理相册","quiet-button")+(shared?"":action(edit+"?section=details","编辑故事","quiet-button")+
       action(edit+"?section=sharing","邀请亲友","quiet-button")+action("/spaces/"+s.id+"/yearbook","岁末年册","quiet-button"))+'</div>';
   }
-  return familyDirectory("这里是你负责或协管的空间。私密空间不会被搜索引擎收录。",
+  return familyDirectory(
     notice(message)+'<div class="page-actions">'+reviewFilter+link("/spaces/new","创建空间","primary","plus")+form("/logout",button("退出登录","quiet-button"))+'</div>'+
     (incoming.length ? '<section class="incoming"><h2>收到的交接请求</h2><ul class="space-list">'+incoming.map(item=>'<li><div><h3>家人发来的交接</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/handover/"+item.id,"核对交接","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
     (requests.length ? '<section class="incoming"><h2>收到的协管邀请</h2><ul class="space-list">'+requests.map(item=>'<li><div><h3>家人邀请你协管</h3><span class="quiet">有效至 '+date(item.expires)+'</span></div>'+link("/collaborate/"+item.id,"核对协管邀请","outline","arrow")+'</li>').join("")+'</ul></section>':"")+
@@ -429,7 +429,7 @@ function privateDraftFeedback() {
 export function create({stored,loaded,status,error,entered,current,missing,ticket,noBackup} = {}) {
   const values = entered || loaded || {};
   const draftPath="/spaces/new/draft";
-  return page("新建纪念空间","先写下一个名字","只有你能看到刚创建的空间。以后再决定要不要分享。",
+  return page("新建纪念空间","先写下一个名字","新空间仅你可见。",
     notice(error,"error")+notice(status)+
     (current?draftComparison(current):"")+
     form("/spaces/create",hidden("creation_ticket",ticket)+hidden("draft_version",values.version??"")+
@@ -506,7 +506,7 @@ export function albumSheet(s,photos,{example=false,preview,publish}={}) {
   const base = example?"/example":"/m/"+s.id, navigation = preview||base;
   return (preview?previewBar(s,publish,preview):"")+'<section class="shell contact-album album-edition album-sheet" aria-labelledby="album-title"><header class="contact-header">'+
     '<div>'+dash(example?"虚构示例 / CONTACT SHEET":"纪念相册 / CONTACT SHEET")+'<h1 id="album-title">'+h(s.name)+'的相册</h1></div>'+link(navigation+'#album',"返回纪念页","outline","back")+'</header>'+
-    '<p class="quiet album-sheet-count">'+(photos.length?"共 "+photos.length+" 张照片。选择一张，便可打开大图。":"这里还没有照片。")+'</p>'+
+    '<p class="quiet album-sheet-count">'+(photos.length?"共 "+photos.length+" 张照片":"这里还没有照片。")+'</p>'+
     (photos.length?photoList(photos,base,false,preview,{fromSheet:true}):"")+'</section>';
 }
 
@@ -595,9 +595,9 @@ const workspaceTabs = [
 function workspaceAccess(s,{totals,restricted,pilot},base,href) {
   const active = totals.invites, isPublic = s.visibility==="public"&&!pilot&&!restricted;
   const title = restricted?"分享已暂停":isPublic?"任何人都能访问":active?"受邀亲友可以访问":"没有有效的亲友邀请";
-  const detail = restricted?"目前只有负责人能访问。故事、照片和回忆仍保留。":
-    isPublic?"知道网址的人无需邀请即可访问，也可能从搜索结果找到这个空间。":
-    active?"目前有 "+active+" 条有效邀请。拿到有效链接的人都能打开，包括收到转发的人。":"目前只有你和已加入的协管可以访问。";
+  const detail = restricted?"目前只有负责人能访问。":
+    isPublic?"无需邀请，搜索引擎可能收录。":
+    active?active+" 条有效邀请 · 转发后仍可访问。":"只有你和已加入的协管可见。";
   return '<section class="workspace-access" aria-labelledby="workspace-access-title"><div><span class="access-mark">'+
     icon(isPublic?"globe":"lock")+'</span><div><h2 id="workspace-access-title">'+title+'</h2><p>'+detail+'</p></div></div>'+
     (restricted?'':'<div class="page-actions">'+link(href("sharing"),isPublic?"管理公开地址":active?"管理邀请":"邀请亲友","primary","sharing")+
@@ -606,21 +606,16 @@ function workspaceAccess(s,{totals,restricted,pilot},base,href) {
 
 
 function workspaceOverview(s, options, href) {
-  const {totals,role,cover,stored}=options;
+  const {totals,role,stored}=options;
   const owner=role==="owner";
-  const excerpt=Array.from(s.story?.trim()||"");
-  const summary=excerpt.slice(0,62).join("")+(excerpt.length>62?"…":"");
-  const row=(key,label,note,art,address=href(key))=>'<li>'+icon(art)+
-    '<span><a href="'+address+'">'+label+'</a><small>'+h(note)+'</small></span>'+icon("arrow")+'</li>';
-  const moderation=row("moderation",totals.pending?"审核回忆 · "+totals.pending+" 条待审核":"亲友回忆",
-    totals.pending?"亲友写下了回忆，核对后再决定是否展示。":"暂无待审核的回忆。","moderation");
-  return '<div class="workspace-overview"><h2>'+(owner?"整理纪念空间":"与你的家人一起整理")+'</h2>'+
-    (owner?"":'<p class="quiet">你可以整理相册和审核回忆。分享与空间设置由负责人管理。</p>')+
-    '<ul class="workspace-index">'+(totals.pending?moderation:"")+
-    (owner&&stored?row("details","继续私人草稿","仅自己可见，尚未更新纪念页。","book",href("details")+"&amp;draft=open"):"")+
-    row("photos",totals.photos?"整理相册 · "+totals.photos+" 张":"添加封面照片",
-      cover?cover.caption||"更换封面、整理顺序或补充照片说明。":"第一张照片会成为封面，以后可以更换。","photo")+
-    (owner?row("details",summary?"编辑故事":"写下故事",summary||"从一句常说的话，或一件小事写起。","book"):"")+
+  const row=(key,label,state,art,address=href(key))=>'<li>'+icon(art)+
+    '<a href="'+address+'">'+label+'</a><small>'+state+'</small>'+icon("arrow")+'</li>';
+  const moderation=row("moderation",totals.pending?"审核回忆":"亲友回忆",totals.pending?totals.pending+" 条待审核":"暂无待审核","moderation");
+  return '<div class="workspace-overview"><ul class="workspace-index" aria-label="'+(owner?"整理纪念空间":"协管事项")+'">'+
+    (totals.pending?moderation:"")+
+    (owner&&stored?row("details","继续私人草稿","仅自己可见","book",href("details")+"&amp;draft=open"):"")+
+    row("photos",totals.photos?"整理相册":"添加封面照片",totals.photos?totals.photos+" 张":"","photo")+
+    (owner?row("details",s.story?"编辑故事":"写下故事",s.story?Array.from(s.story.trim()).length+" 字":"","book"):"")+
     (!totals.pending?moderation:"")+'</ul></div>'+
     (owner?annualLink("/spaces/"+s.id+"/yearbook")+workspaceAccess(s,options,"/spaces/"+s.id,href):link("/spaces/"+s.id+"/team/leave","退出协管","quiet-button"));
 }
@@ -681,9 +676,9 @@ function workspaceSharing(s, {invites,expiredInvites,fresh,restricted,inviteTick
     '<a class="text-link" href="'+h(publicAddress)+'" target="_blank" rel="noopener">打开公开页（新标签页）</a></div></section>':"";
   const share = fresh ? '<div class="invite-result share-ready"><h3>邀请链接已就绪</h3><p><strong>'+h(fresh.label||"未命名邀请")+'</strong> · 有效至 '+preciseDate(fresh.expires)+'</p><label class="field"><span>复制这条邀请链接</span><input id="invite-address" aria-describedby="invite-link-help" readonly value="'+h(fresh.address)+'"></label><div class="page-actions" data-share-tools>'+
     shareTools("invite-address",{copy:"复制链接",confirmation:"邀请链接已复制",share:"发给亲友",title:"念归 · 亲友邀请"})+
-    link(base+'/invites/'+fresh.id+'/scan',"当面扫码","outline")+'</div><p class="quiet" id="invite-link-help">可把同一条链接再发给信任的亲友。只要未过期、未撤销，就能从列表重新打开。</p>'+invitationMessage(fresh.address)+'</div>' : "";
-  return share+publicShare+'<h3>邀请亲友</h3><p>拿到有效链接的人无需注册，即使链接是别人转发的，也能打开。请只发给信任的亲友。'+
-    (publicAddress?"改回私密后，亲友仍可凭有效邀请进入。":"生成邀请不会将空间设为公开。")+'</p><p class="quiet">有效期从生成时计算；复制或再次发送不会延长。</p>'+
+    link(base+'/invites/'+fresh.id+'/scan',"当面扫码","outline")+'</div><p class="quiet" id="invite-link-help">有效期内可再次分享，请只发给信任的亲友。</p>'+invitationMessage(fresh.address)+'</div>' : "";
+  return share+publicShare+'<h3>邀请亲友</h3><p>免注册，即使链接是别人转发的也能打开。'+
+    (publicAddress?"改回私密后，亲友仍可凭有效邀请进入。":"生成邀请不会将空间设为公开。")+'</p><p class="quiet">自生成起计时，转发不续期。</p>'+
     '<p><a class="text-link" href="'+base+'/preview">先预览访客视角</a></p>'+
     form(base+'/invites',hidden("invite_ticket",inviteTicket)+input("邀请备注 · 仅你可见","label",inviteLabel,'maxlength="40" placeholder="例如：家人群、老同学"')+
       inviteDuration(inviteDays===undefined?7:Number(inviteDays))+
@@ -847,21 +842,21 @@ export function manage(s, options) {
     overview:()=>workspaceOverview(s,options,href), details:()=>workspaceDetails(s,options,base,href),
     sharing:()=>workspaceSharing(s,options,base), moderation:()=>workspaceModeration(options.moderation,base,options.restricted?"restricted":options.pilot?"private":s.visibility),
     photos:()=>'<div class="album-counter"><span class="print-number">'+String(photos.length).padStart(2,"0")+' / 24</span><span data-album-count-label>相册已保存</span></div>'+
-      (!photos.length?'<p class="quiet" data-album-empty>相册是空的。第一张照片会用作封面，之后可以更换。</p>':'')+
+      (!photos.length?'<p class="quiet" data-album-empty>第一张照片会用作封面，可更换。</p>':'')+
       (photos.length<24?form(base+'/photos/upload',hidden("upload_ticket",uploadTicket)+'<p class="quiet" id="photo-audience" data-photo-audience>'+
       photoAudience(s.visibility,restricted)+'</p><label class="field photo-picker"><span>选择照片</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple required aria-describedby="photo-audience"></label>'+
       '<p class="notice error" hidden tabindex="-1" data-upload-error role="alert"></p>'+
-      '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><small class="quiet">可分次选择。预览只留在本机，点击上传后才会保存。</small><ol role="list" data-selection-list></ol></div>'+
+      '<div class="photo-selection" data-selection hidden><p data-selection-status role="status"></p><small class="quiet">仅本机预览，上传后保存。</small><ol role="list" data-selection-list></ol></div>'+
       '<div class="single-caption">'+input("照片说明 · 选填","caption",photoCaption,'maxlength="120" placeholder="这是什么时候拍的？"',"此处仅用于单张上传。")+'</div>'+
       '<div class="page-actions">'+button(reviewPhotoScope?"确认范围并上传":"上传照片","primary")+'<a class="button outline" href="'+href("photos")+'" target="_blank" rel="noopener" hidden data-upload-review>在新标签页核对相册</a><span class="quiet" data-upload-status role="status"></span></div>'+
       '<progress hidden data-upload-progress max="100" aria-label="照片上传进度"></progress>'+
       '<details class="photo-upload-help"><summary>照片格式与上传限制</summary><p>支持 JPG、PNG 和静态 WebP。一次最多 6 张，单张不超过 8 MB，一批总计不超过 24 MB。上传时会移除照片的原始元数据。</p>'+
       '<p id="photo-formats">如果手机照片是 HEIC，请先另存为 JPG 或 PNG。</p></details>',
       'class="stack photo-upload" enctype="multipart/form-data" data-photo-upload data-remaining="'+(24-photos.length)+'"'):'<p class="quiet">相册已满。移除一张照片后，可以继续上传。</p>')+
-      (photos.length?'<section class="managed-album" aria-labelledby="managed-album-title"><h3 id="managed-album-title">已入册的照片</h3><p class="quiet">可为每张照片补充画面描述，让看不清照片的亲友也能了解画面。</p>'+
-      (photos.length>1?'<p class="quiet">可逐张移动，也可直接选择目标位置。顺序改变不会更换封面。</p>'+
-        '<div class="album-finder" data-album-finder hidden><label class="field"><span>查找已入册的照片</span><input type="search" autocomplete="off" placeholder="例如：饭桌、12" aria-describedby="album-finder-help"></label>'+
-        '<p class="quiet" id="album-finder-help">输入说明、画面描述或照片序号，只筛选本页，不影响相册顺序。</p><p class="quiet" data-album-matches role="status"></p></div>':"")+
+      (photos.length?'<section class="managed-album" aria-labelledby="managed-album-title"><h3 id="managed-album-title">已入册的照片</h3>'+
+      (photos.length>1?'<p class="quiet">排序不改变封面。</p>'+
+        '<div class="album-finder" data-album-finder hidden><label class="field"><span>查找已入册的照片</span><input type="search" autocomplete="off" placeholder="说明、画面描述或序号"></label>'+
+        '<p class="quiet" data-album-matches role="status"></p></div>':"")+
       photoList(photos,memorial,{base,photoDraft,orderProof})+'</section>':''),
     handover:()=>workspaceHandover(options,base),
     team:()=>workspaceTeam(options,base),
@@ -1006,7 +1001,6 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
     '<span class="quiet">第 '+memoryPage+' / '+pages+' 页</span>'+
     (memoryPage<pages?link(memoryHref(memoryPage+1),"下一页","outline","arrow"):"")+'</nav>':"";
   return (preview?previewBar(s,publish,preview):"")+'<article class="remembrance reading-edition'+(example?' edition-example':'')+'"><header class="remembrance-header edition-cover'+(art?' has-cover':'')+'"><div class="memorial-identity">'+dash(scope)+'<h1>'+h(s.name)+'</h1>'+(s.years?'<p class="years">'+h(s.years)+'</p>':"")+
-    (example?'<p class="remembrance-note">人物与故事为虚构示例。</p>':'')+
     '<div class="page-actions memorial-shortcuts">'+(holding?link("/","了解念归开放状态","quiet-button","arrow"):example?link("/login?next=create","创建自己的空间","quiet-button","arrow"):link("#write","写一段回忆","quiet-button","arrow"))+
     (manager?link("/spaces/"+s.id+"/edit","管理空间","outline"):'')+
     (example&&!holding?link("/example/yearbook","翻阅岁末年册","quiet-button","book"):"")+'</div>'+
@@ -1017,10 +1011,10 @@ export function memorial(s, {owner, manager, example = false, holding, preview, 
     '<div class="shell folio"><nav class="folio-index" aria-label="纪念空间章节"><p>目录 / INDEX</p><ol>'+chapters.map(([id,label],i)=>'<li><a href="#'+id+'"><span aria-hidden="true" class="print-number">0'+(i+1)+'</span>'+label+'</a></li>').join("")+'</ol></nav><div class="folio-content">'+
     '<section class="memorial-section" id="story">'+dash("01 · STORY")+'<h2>记得的那些日子</h2>'+(s.story?'<p class="story">'+h(s.story)+'</p>':'<p class="quiet">关于这个人的故事，还在慢慢整理。</p>')+'</section>'+
     '<section class="memorial-section" id="album">'+dash("02 · ALBUM")+'<h2>留下来的照片</h2>'+(photos.length?
-      (photos.length>memorialAlbumPreviewSize?'<div class="album-preview-tools"><p class="quiet">先翻看前 '+memorialAlbumPreviewSize+' 张，完整相册共 '+photos.length+' 张。</p>'+link((preview||base)+'/album',"查看全部照片","outline","arrow")+'</div>':"")+
+      (photos.length>memorialAlbumPreviewSize?'<div class="album-preview-tools"><p class="quiet">完整相册共 '+photos.length+' 张</p>'+link((preview||base)+'/album',"查看全部照片","outline","arrow")+'</div>':"")+
       photoList(photos.slice(0,memorialAlbumPreviewSize),base,false,preview):'<p class="quiet">这里还没有照片。</p>')+'</section>'+
     '<section class="memorial-section remembrance-section" id="remember">'+dash("03 · REMEMBRANCE")+'<h2>想念的时候</h2>'+
-    '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker" aria-hidden="true">MEMORA / 03</span><h3 tabindex="-1" data-light-title'+(lit&&lightNotice?' data-notice-focus':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p data-light-description>'+(lit?"愿这盏灯陪你安静地待一会儿。":"不必写下什么。点灯状态只在自己的浏览器里显示。")+'</p>'+
+    '<div class="light-panel'+(lit?" lit":"")+'" id="light"><div class="light-photo" aria-hidden="true"><img src="/assets/evening-lamp.webp" alt="" width="720" height="480" loading="lazy"></div><div class="light-content"><span class="light-kicker" aria-hidden="true">MEMORA / 03</span><h3 tabindex="-1" data-light-title'+(lit&&lightNotice?' data-notice-focus':"")+'>'+(lit?"今天的灯已经亮了":"点一盏灯")+'</h3><p data-light-description>'+(lit?"愿这盏灯陪你安静地待一会儿。":"仅当前浏览器可见。")+'</p>'+
     '<span class="light-state" data-light-confirmed'+(lit?"":" hidden")+'>已点亮</span>'+
     (lit?"":preview?'<span class="light-state">预览中不点灯</span>':example?'<span class="light-state">示例空间 · 不保存</span>':
       (panel==="light"?notice(error,"error"):"")+form(base+'/light',(lightTicket?hidden("light_ticket",lightTicket):"")+

@@ -391,7 +391,7 @@ if (reading) {
     art.append(img);
     const content=node("div",undefined,"light-content"), label=node("p","MEMORA / 03","light-kicker");
     label.setAttribute("aria-hidden","true");
-    const heading=node("h2","点一盏灯"), description=node("p","不必写下什么。点灯状态只在自己的浏览器里显示。");
+    const heading=node("h2","点一盏灯"), description=node("p","仅当前浏览器可见。");
     heading.tabIndex=-1;
     const button=node("button","点亮这盏灯","button light-button"), confirmed=node("span","已点亮","light-state");
     const progress=node("p",undefined,"light-note"), problem=node("p",undefined,"light-note light-error");

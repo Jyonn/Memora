@@ -189,7 +189,7 @@ async function smoke(revision,upgrade) {
     await css.arrayBuffer();
     const example = await get("/example");
     assert.equal(example.status,200);
-    assert.match(await example.text(),/人物与故事为虚构示例/);
+    assert.match(await example.text(),/虚构纪念示例/);
     const sitemap = await get("/sitemap.xml");
     assert.equal(sitemap.status,404);
     await sitemap.text();

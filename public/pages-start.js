@@ -7,7 +7,7 @@ if (root) {
   const heading=root.closest(".auth-content").querySelector("[data-auth-title]"), intro=root.closest(".auth-content").querySelector("[data-auth-intro]");
   const entryCopy=[heading.textContent,intro.textContent];
   const stepCopy={code:["查看你的邮箱","输入最新的六位验证码。回到这个页面时，不需要重新发信。"],
-    ready:["欢迎回到念归",""],create:["先写下一个名字","只有你能看到刚创建的空间。照片、年份和故事可以以后再补。"]};
+    ready:["欢迎回到念归",""],create:["先写下一个名字","新空间仅你可见。"]};
   const frienden=root.querySelector("[data-start-frienden]"), fallback=root.querySelector("[data-start-fallback]");
   let friendenAvailable=false, friendenOnly=false;
   if (createNext) frienden.querySelector("a").href=api+"/auth/frienden/web?next=create";

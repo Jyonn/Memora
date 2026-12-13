@@ -49,8 +49,7 @@ if (book) {
     });
     for (const part of parts) part.classList.toggle("omit",!part.querySelector(".book-leaf:not(.omit)"));
     find("#letter").classList.toggle("no-letter",!text);
-    count.textContent=(leaves.length?"已选 "+selected.length+" / "+leaves.length+" 篇":"")+
-      (text?(leaves.length?"，另附一封信。":"已写好一封信。"):leaves.length?"。":"写好信后，就能在这里预览和打印。");
+    count.textContent=[leaves.length?"已选 "+selected.length+" / "+leaves.length+" 篇":"",text?"附信 1 封":""].filter(Boolean).join(" · ")||"写信后即可打印";
     check.disabled=!selected.length&&!text;
     if (curate) {
       curate.dataset.count=selected.length+" / "+leaves.length;
@@ -84,6 +83,7 @@ if (book) {
       const sentence=prefix+prompt.textContent+"，";
       if (writing.value.length+sentence.length<=writing.maxLength) {
         writing.value+=sentence;
+        prompt.closest("details").open=false;
         updateBook();
       } else {
         find("[data-length]").textContent="剩余字数不足，请先删减一些文字。";

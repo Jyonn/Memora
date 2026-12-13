@@ -190,7 +190,11 @@ test("yearbook: curate, write locally, proof and print on a phone",{timeout:3000
   await page.locator("[data-bulk]").click();
   const first=page.locator("[data-leaf]").first();
   await first.getByRole("checkbox").uncheck();
-  await page.locator("[data-prompt]").first().click();
+  const prompts=page.locator(".letter-prompts");
+  assert.equal(await prompts.locator("button").first().isVisible(),false);
+  await prompts.locator("summary").click();
+  await prompts.locator("button").first().click();
+  assert.equal(await prompts.locator("button").first().isVisible(),false);
   const letter=page.locator("textarea");
   assert.match(await letter.inputValue(),/今年/);
   await letter.fill("外婆，<img src=not-an-image>\n又是冬天了。");
